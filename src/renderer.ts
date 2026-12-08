@@ -1,5 +1,5 @@
-import type { Vector3 } from "three/webgpu";
-import { Color, PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
+import type { Frustum, Vector3 } from "three/webgpu";
+import { Color, Matrix4, PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
 
@@ -63,6 +63,16 @@ export function toScreen(position: Vector3): { x: number; y: number }
     camera.updateMatrixWorld();
     const ndc = position.clone().project(camera);
     return { x: (ndc.x + 1) / 2 * canvas.width, y: (1 - ndc.y) / 2 * canvas.height };
+}
+
+const viewProjection = new Matrix4();
+
+/** The camera's view volume in scene space, written into target. */
+export function viewFrustum(target: Frustum): Frustum
+{
+    camera.updateMatrixWorld();
+    viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    return target.setFromProjectionMatrix(viewProjection, camera.coordinateSystem, camera.reversedDepth);
 }
 
 /** Draws the scene. */

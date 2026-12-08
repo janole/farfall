@@ -10,19 +10,24 @@
 - `src/world.ts` - world positions (64-bit, metres, centred on the planet) and the bodies that live at them.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection.
-- `src/planet.ts` - the planet's radius, its ground height function and its placeholder sphere.
-- `src/scenery.ts` - the planet, the rock field and markers to fly over, the stars and the lights.
+- `src/terrain.ts` - the planet's shape in 64 bits: radius, cube-sphere mapping, seeded height noise, ground colours and the patch builder. No three.js, so it runs in the worker and in Node.
+- `src/quadtree.ts` - the per-face quadtrees and the split and merge of levels for a camera position.
+- `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
+- `src/planet.ts` - the planet on screen: culling, requests to the worker, the patch cache, what is drawn, and `groundHeight`.
+- `src/scenery.ts` - the rock field and markers to fly over, the stars and the lights.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, place every body relative to the camera, draw.
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, refine the planet's quadtrees, request and choose the patches to draw, place every body relative to the camera, draw.
 
 ## Invariants
 
 - One world unit is one metre. World positions are plain JS numbers and never reach the GPU directly.
 - The camera stays at the scene's origin and only rotates. Every body's scene position is its world position minus the camera's, subtracted in 64 bits in `src/origin.ts` and nowhere else.
 - The simulation only advances in fixed 1/60 s steps; drawing never changes it, so the checks can step it exactly.
-- The flight model's ground is `groundHeight` in `src/planet.ts`, the same function the planet is drawn from.
+- The flight model's ground is `groundHeight` in `src/planet.ts`: the height function the patches are built from, at the deepest level's spacing, so the deepest patches are exactly that ground.
+- Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
+- Patch vertices are relative to the patch's own origin, worked out in 64 bits; the patch is a body like every other object.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10,000 km) on both backends.

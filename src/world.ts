@@ -39,3 +39,10 @@ export function addBody(object: Object3D, position: WorldVec): Body
     bodies.push(body);
     return body;
 }
+
+/** Takes a body out of the world. */
+export function removeBody(body: Body): void
+{
+    const index = bodies.indexOf(body);
+    if (index >= 0) {bodies.splice(index, 1);}
+}

@@ -9,7 +9,8 @@ import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, take
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
 import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, speedLimit, stepShip } from "./flight.ts";
 import { placeBodies, toScene } from "./origin.ts";
-import { planetRadius } from "./planet.ts";
+import type { PlanetStats } from "./planet.ts";
+import { groundHeight, planetRadius, planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
@@ -36,6 +37,10 @@ interface CheckHandle {
     step: (count: number, input?: Partial<FlightInput>) => void;
     settings: FlightSettings;
     screenOf: (position: WorldVec) => { x: number; y: number };
+    /** What the planet drew in the last frame, with peaks and build times. */
+    planet: () => PlanetStats;
+    /** Starts the planet's peaks and build times afresh. */
+    resetPlanet: () => void;
 }
 
 declare global
@@ -61,7 +66,7 @@ const modelBody = addBody(model, ship.position);
 function jump(height: number): void
 {
     const p = ship.position;
-    const scale = (planetRadius + height) / Math.hypot(p.x, p.y, p.z);
+    const scale = (planetRadius + groundHeight(p) + height) / Math.hypot(p.x, p.y, p.z);
     ship.position = { x: p.x * scale, y: p.y * scale, z: p.z * scale };
     ship.velocity.set(0, 0, 0);
     ship.spin.set(0, 0, 0);
@@ -111,6 +116,7 @@ function onOff(on: boolean): string
 function writeHud(throttle: number): void
 {
     const height = heightAboveGround(pose.position);
+    const terrain = planetStats();
     if (hud)
     {
         hud.textContent = [
@@ -120,6 +126,7 @@ function writeHud(throttle: number): void
             `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,
             `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
             `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
+            `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
         ].join("\n");
     }
     if (status)
@@ -132,6 +139,7 @@ function writeHud(throttle: number): void
 
 function draw(): void
 {
+    updatePlanet();
     placeBodies();
     render();
 }
@@ -190,5 +198,7 @@ window.farfall = {
     },
     settings,
     screenOf: position => toScreen(toScene(position)),
+    planet: planetStats,
+    resetPlanet: resetPlanetStats,
 };
 requestAnimationFrame(frame);

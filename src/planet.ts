@@ -1,21 +1,221 @@
-import { Mesh, MeshStandardMaterial, SphereGeometry } from "three/webgpu";
+import { BufferAttribute, BufferGeometry, Frustum, Mesh, MeshStandardMaterial, Sphere } from "three/webgpu";
 
-import { color } from "./palette.ts";
-import type { WorldVec } from "./world.ts";
+import { eye, toScene } from "./origin.ts";
+import PlanetWorker from "./planet-worker.ts?worker&inline";
+import type { QuadNode } from "./quadtree.ts";
+import { makeRoots, nodeDistance, refine } from "./quadtree.ts";
+import { scene, viewFrustum } from "./renderer.ts";
+import type { PatchData, PatchRequest } from "./terrain.ts";
+import { finestSpacing, heightAt, heightRange, patchIndices, patchTriangles, planetRadius } from "./terrain.ts";
+import type { Body, WorldVec } from "./world.ts";
+import { addBody, removeBody } from "./world.ts";
 
-// The planet as a plain flat-shaded sphere until the quadtree planet replaces it. Its poles are on
-// the world frame's y axis, so the north pole is an exact vertex to stand on. The sphere is cut
-// finely enough that its flat faces sit at most about 3 m inside the true surface the flight model
-// stops the ship at.
+// The planet on screen: the quadtrees from src/quadtree.ts, drawn with patches the worker builds.
+// Each frame the trees are refined for the camera, every node is tested against the horizon and
+// the view, and the visible ones without a patch are requested, coarse levels first. A node is drawn
+// in place of its children until all four of them can be drawn, so no hole opens while patches are
+// on their way. Built patches stay cached for a while after they leave the screen.
 
-/** The planet's radius in metres: a tenth of Earth's. Change it to try another size. */
-export const planetRadius = 600_000;
+export { planetRadius };
 
 /** The ground's height above the planet's radius, in metres, in the direction of a world position. */
-export const groundHeight: (direction: WorldVec) => number = () => 0;
-
-/** A plain sphere of the planet's radius, centred on its own origin. */
-export function makePlanet(): Mesh
+export function groundHeight(position: WorldVec): number
 {
-    return new Mesh(new SphereGeometry(planetRadius, 1024, 512), new MeshStandardMaterial({ color: color("planetLand"), flatShading: true, roughness: 1 }));
+    const r = Math.hypot(position.x, position.y, position.z);
+    return heightAt(position.x / r, position.y / r, position.z / r, finestSpacing);
+}
+
+/** What the planet drew in the last frame, and the worst so far. */
+export interface PlanetStats {
+    patches: number;
+    triangles: number;
+    /** Visible leaves that neither they nor an ancestor could cover; only before the roots arrive. */
+    holes: number;
+    peakPatches: number;
+    peakTriangles: number;
+    /** Patches built, and the worker's mean and worst time per patch. */
+    built: number;
+    meanBuildMs: number;
+    worstBuildMs: number;
+    cached: number;
+    waiting: number;
+}
+
+interface Patch {
+    mesh: Mesh;
+    body: Body;
+    level: number;
+    /** The last frame a node needed it. */
+    used: number;
+}
+
+// How a node stands to the camera: hidden, near enough to the view to build ahead of a turn, or
+// in view and drawn.
+const hidden = 0, nearView = 1, inView = 2;
+type Sight = typeof hidden | typeof nearView | typeof inView;
+
+/** Requests kept in flight; enough to keep the worker busy, few enough that priorities stay fresh. */
+const inFlight = 8;
+/** Patches kept built; level 0 is never dropped, so there is always something to draw. */
+const cacheLimit = 1500;
+/** Requests also go out for patches this many of their distances outside the view, ahead of turns. */
+const lookAhead = 0.5;
+
+const worker = new PlanetWorker();
+const material = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+const indices = patchIndices();
+const roots = makeRoots();
+const patches = new Map<string, Patch>();
+const waiting = new Set<string>();
+const arrived: PatchData[] = [];
+const sight = new Map<QuadNode, Sight>();
+const coverable = new Set<QuadNode>();
+const frustum = new Frustum();
+const sphere = new Sphere();
+let frame = 0;
+let drawn: Patch[] = [];
+const stats: PlanetStats = { patches: 0, triangles: 0, holes: 0, peakPatches: 0, peakTriangles: 0, built: 0, meanBuildMs: 0, worstBuildMs: 0, cached: 0, waiting: 0 };
+
+worker.addEventListener("message", (event: MessageEvent<PatchData>) =>
+{
+    arrived.push(event.data);
+});
+
+function request(node: QuadNode): void
+{
+    const message: PatchRequest = { key: node.key, face: node.face, level: node.level, x: node.x, y: node.y };
+    worker.postMessage(message);
+    waiting.add(node.key);
+}
+
+function level(key: string): number
+{
+    return Number(key.split("/")[1]);
+}
+
+function store(data: PatchData): void
+{
+    waiting.delete(data.key);
+    stats.meanBuildMs = (stats.meanBuildMs * stats.built + data.milliseconds) / (stats.built + 1);
+    stats.worstBuildMs = Math.max(stats.worstBuildMs, data.milliseconds);
+    stats.built++;
+    if (patches.has(data.key)) {return;}
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(data.positions, 3));
+    geometry.setAttribute("normal", new BufferAttribute(data.normals, 3));
+    geometry.setAttribute("color", new BufferAttribute(data.colours, 3));
+    geometry.setIndex(new BufferAttribute(indices, 1));
+    const mesh = new Mesh(geometry, material);
+    // The quadtree culls against the view; three.js needn't test again.
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    scene.add(mesh);
+    const [x, y, z] = data.origin;
+    patches.set(data.key, { mesh, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame });
+}
+
+function drop(key: string, patch: Patch): void
+{
+    scene.remove(patch.mesh);
+    removeBody(patch.body);
+    patch.mesh.geometry.dispose();
+    patches.delete(key);
+}
+
+// Behind the horizon of the lowest ground, or outside the view.
+function look(node: QuadNode): Sight
+{
+    const { centre, radius } = node;
+    const distance = Math.hypot(centre.x - eye.x, centre.y - eye.y, centre.z - eye.z);
+    const occluder = planetRadius + heightRange.min;
+    const horizon = (r: number): number => Math.sqrt(Math.max(0, r * r - occluder * occluder));
+    const reach = horizon(Math.hypot(eye.x, eye.y, eye.z)) + horizon(Math.hypot(centre.x, centre.y, centre.z) + radius);
+    if (distance - radius > reach) {return hidden;}
+    toScene(centre, sphere.center);
+    sphere.radius = radius;
+    if (frustum.intersectsSphere(sphere)) {return inView;}
+    sphere.radius = radius + lookAhead * distance;
+    return frustum.intersectsSphere(sphere) ? nearView : hidden;
+}
+
+// Notes each node's sight, collects requests, and works out bottom-up which nodes could be drawn
+// in full: a leaf with its patch, or a node whose children all could be, or that has its own.
+function survey(node: QuadNode, wanted: QuadNode[]): boolean
+{
+    const seen = look(node);
+    sight.set(node, seen);
+    if (seen === hidden) {return true;}
+    const patch = patches.get(node.key);
+    if (patch) {patch.used = frame;}
+    else if (!waiting.has(node.key)) {wanted.push(node);}
+    let children = node.children !== null;
+    for (const child of node.children ?? []) {children = survey(child, wanted) && children;}
+    if (children) {coverable.add(node);}
+    return children || patch !== undefined || seen !== inView;
+}
+
+function emit(node: QuadNode): void
+{
+    if (sight.get(node) !== inView) {return;}
+    const patch = patches.get(node.key);
+    if (node.children && (coverable.has(node) || !patch))
+    {
+        if (!patch && !coverable.has(node)) {stats.holes++;}
+        for (const child of node.children) {emit(child);}
+    }
+    else if (patch) {drawn.push(patch);}
+    else {stats.holes++;}
+}
+
+function evict(): void
+{
+    if (patches.size <= cacheLimit) {return;}
+    const old = [...patches].filter(([, patch]) => patch.used < frame && patch.level > 0).sort((a, b) => a[1].used - b[1].used);
+    for (const [key, patch] of old.slice(0, patches.size - cacheLimit)) {drop(key, patch);}
+}
+
+/** Chooses, requests and shows the patches for the camera's current pose; call once per frame before drawing. */
+export function updatePlanet(): void
+{
+    frame++;
+    for (const data of arrived.splice(0)) {store(data);}
+    viewFrustum(frustum);
+    sight.clear();
+    coverable.clear();
+    const wanted: QuadNode[] = [];
+    for (const root of roots)
+    {
+        refine(root, eye);
+        // The roots are always built, so the planet always has something to fall back on.
+        if (!patches.has(root.key) && !waiting.has(root.key)) {request(root);}
+        survey(root, wanted);
+    }
+    wanted.sort((a, b) => a.level - b.level || nodeDistance(a, eye) - nodeDistance(b, eye));
+    for (const node of wanted.slice(0, Math.max(0, inFlight - waiting.size))) {request(node);}
+
+    for (const patch of drawn) {patch.mesh.visible = false;}
+    drawn = [];
+    stats.holes = 0;
+    for (const root of roots) {emit(root);}
+    for (const patch of drawn) {patch.mesh.visible = true;}
+
+    stats.patches = drawn.length;
+    stats.triangles = drawn.length * patchTriangles;
+    stats.peakPatches = Math.max(stats.peakPatches, stats.patches);
+    stats.peakTriangles = Math.max(stats.peakTriangles, stats.triangles);
+    stats.cached = patches.size;
+    stats.waiting = waiting.size;
+    evict();
+}
+
+/** A copy of the planet's drawing numbers. */
+export function planetStats(): PlanetStats
+{
+    return { ...stats };
+}
+
+/** Starts the peaks and build times afresh, for a measurement. */
+export function resetPlanetStats(): void
+{
+    Object.assign(stats, { peakPatches: stats.patches, peakTriangles: stats.triangles, built: 0, meanBuildMs: 0, worstBuildMs: 0 });
 }
