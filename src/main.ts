@@ -7,22 +7,25 @@ import { advanceClock, setClock } from "./clock.ts";
 import type { Action } from "./controls.ts";
 import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
-import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, speedLimit, stepShip } from "./flight.ts";
+import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, referenceBody, settleReference, speedLimit, stepShip } from "./flight.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
-import { groundHeight, planetRadius, planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
+import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
 import { atmosphereShown, setAtmosphere, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import type { Planet } from "./system.ts";
+import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
 
 // The frame loop: read the controls, step the flight model at a fixed 60 Hz, draw the pose between
-// the last two steps, and write the HUD. The ship starts 2,000 km above the north pole with its
-// nose on the planet; 1-5 jump it to set heights over the spot it is above, and T moves the sun.
+// the last two steps, and write the HUD. The ship starts 2,000 km above the home planet's north
+// pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
+// above each planet's north pole, and T moves the sun.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -48,8 +51,14 @@ interface CheckHandle {
     resetPlanet: () => void;
     /** The most patches and triangles the planet may draw in a frame. */
     budget: { patches: number; triangles: number };
-    /** The point on the ground straight below or above a world position. */
+    /** The point on the ground straight below or above a world position, on the planet whose surface is nearest it. */
     ground: (position: WorldVec) => WorldVec;
+    /** Every planet's name, centre and radius, in jump-key order. */
+    bodies: { name: string; centre: WorldVec; radius: number }[];
+    /** The name of the planet height, gravity and the HUD measure from. */
+    reference: () => string;
+    /** Puts the ship at rest a height above a planet's radius over its north pole, nose down. */
+    jumpTo: (name: string, height: number) => void;
     /** Sets the sun's angle from overhead at the north pole, in degrees. */
     setSun: (degrees: number) => void;
     /** Turns the atmosphere on or off. */
@@ -67,10 +76,18 @@ declare global
 const sunStep = 15;
 /** The heights the jump keys put the ship at, in metres above the ground. */
 const jumpHeights = [50, 1000, 10_000, 100_000, 2_000_000] as const;
+/** How high a planet jump puts the ship above the radius, in radii: 2,000 km over the home planet. */
+const orbitRadii = 10 / 3;
 const noseDown = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 
+/** A world position a height above a planet's radius over its north pole. */
+function abovePole(body: Planet, height: number): WorldVec
+{
+    return { x: body.position.x, y: body.position.y + body.radius + height, z: body.position.z };
+}
+
 const settings: FlightSettings = { mode: "assisted", gravity: true, air: true };
-const ship = makeShip({ x: 0, y: planetRadius + jumpHeights[4], z: 0 }, noseDown);
+const ship = makeShip(abovePole(home, jumpHeights[4]), noseDown);
 const previous = makeShip(ship.position);
 copyShip(ship, previous);
 const pose = makeShip(ship.position);
@@ -78,15 +95,30 @@ const model = makeShipModel();
 scene.add(model);
 const modelBody = addBody(model, ship.position);
 
-function jump(height: number): void
+function stop(): void
 {
-    const p = ship.position;
-    const scale = (planetRadius + groundHeight(p) + height) / Math.hypot(p.x, p.y, p.z);
-    ship.position = { x: p.x * scale, y: p.y * scale, z: p.z * scale };
     ship.velocity.set(0, 0, 0);
     ship.spin.set(0, 0, 0);
     setThrottle(0);
     copyShip(ship, previous);
+}
+
+function jump(height: number): void
+{
+    const body = settleReference(ship.position);
+    const ground = groundPoint(body, ship.position);
+    const up = relative(body, ground);
+    const scale = height / Math.hypot(up.x, up.y, up.z);
+    ship.position = { x: ground.x + up.x * scale, y: ground.y + up.y * scale, z: ground.z + up.z * scale };
+    stop();
+}
+
+function jumpTo(body: Planet, height = orbitRadii * body.radius): void
+{
+    ship.position = abovePole(body, height);
+    ship.orientation.copy(noseDown);
+    settleReference(ship.position);
+    stop();
 }
 
 function act(action: Action): void
@@ -97,6 +129,7 @@ function act(action: Action): void
     else if (action === "view") {toggleView();}
     else if (action === "zeroThrottle") {setThrottle(0);}
     else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
+    else if (action.startsWith("planet")) {jumpTo(planets[Number(action.slice(6)) - 1] ?? home);}
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
 
@@ -137,12 +170,12 @@ function writeHud(throttle: number): void
     {
         hud.textContent = [
             `Speed     ${speed(pose.velocity.length())} / ${speed(speedLimit(height))}`,
-            `Height    ${distance(height)}`,
+            `Height    ${distance(height)} above ${referenceBody().name}`,
             `Throttle  ${(throttle * 100).toFixed(0)} %`,
             `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,
             `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
             `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
-            `Sun       ${sunAngleNow().toFixed(0)}° from overhead at the pole${atmosphereShown() ? "" : " · no air"}`,
+            `Sun       ${sunAngleNow().toFixed(0)}° from overhead at Home's pole${atmosphereShown() ? "" : " · no air"}`,
             `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
         ].join("\n");
     }
@@ -238,10 +271,14 @@ window.farfall = {
     planet: planetStats,
     resetPlanet: resetPlanetStats,
     budget: { patches: patchBudget, triangles: triangleBudget },
-    ground: position =>
+    ground: position => groundPoint(chooseReference(position, home), position),
+    bodies: planets.map(({ name, position, radius }) => ({ name, centre: { ...position }, radius })),
+    reference: () => referenceBody().name,
+    jumpTo: (name, height) =>
     {
-        const scale = (planetRadius + groundHeight(position)) / Math.hypot(position.x, position.y, position.z);
-        return { x: position.x * scale, y: position.y * scale, z: position.z * scale };
+        const body = planets.find(planet => planet.name === name);
+        if (!body) {throw new Error(`No planet named ${name}.`);}
+        jumpTo(body, height);
     },
     setSun: setSunAngle,
     setAtmosphere,

@@ -1,31 +1,26 @@
 import { BufferAttribute, BufferGeometry, Frustum, Mesh, MeshStandardMaterial, Sphere } from "three/webgpu";
 
-import { eye, toScene } from "./origin.ts";
+import { eye } from "./origin.ts";
 import PlanetWorker from "./planet-worker.ts?worker&inline";
 import type { QuadNode } from "./quadtree.ts";
 import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
+import type { Planet } from "./system.ts";
+import { planets, relative } from "./system.ts";
 import type { PatchData, PatchRequest } from "./terrain.ts";
-import { finestSpacing, heightAt, patchIndices, patchTriangles, planetRadius } from "./terrain.ts";
+import { patchIndices, patchTriangles } from "./terrain.ts";
 import type { Body, WorldVec } from "./world.ts";
 import { addBody, removeBody } from "./world.ts";
 
-// The planet on screen: the quadtrees from src/quadtree.ts, drawn with patches the worker builds.
-// Each frame the trees are refined for the camera, every node is tested against the horizon and
-// the view, and the visible ones without a patch are requested, coarse levels first. A node is drawn
-// in place of its children until all four of them can be drawn, so no hole opens while patches are
-// on their way. Built patches stay cached for a while after they leave the screen.
+// The planets on screen: each one's quadtrees from src/quadtree.ts, drawn with patches the worker
+// builds. Each frame every tree is refined for the camera, every node is tested against the
+// horizon and the view, and the visible ones without a patch are requested, coarse levels first. A
+// node is drawn in place of its children until all four of them can be drawn, so no hole opens
+// while patches are on their way. Built patches stay cached for a while after they leave the screen.
+// A far planet's trees never split, so it is drawn with its six root patches. The trees work
+// relative to their planet's centre; the camera's offset from it is taken in 64 bits once a frame.
 
-export { planetRadius };
-
-/** The ground's height above the planet's radius, in metres, in the direction of a world position. */
-export function groundHeight(position: WorldVec): number
-{
-    const r = Math.hypot(position.x, position.y, position.z);
-    return heightAt(position.x / r, position.y / r, position.z / r, finestSpacing);
-}
-
-/** What the planet drew in the last frame, and the worst so far. */
+/** What the planets drew in the last frame, and the worst so far. */
 export interface PlanetStats {
     patches: number;
     triangles: number;
@@ -64,11 +59,13 @@ const lookAhead = 0.5;
 const worker = new PlanetWorker();
 const material = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
 const indices = patchIndices();
-const roots = makeRoots();
+const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
 const waiting = new Set<string>();
 const arrived: PatchData[] = [];
 const sight = new Map<QuadNode, Sight>();
+/** The camera relative to the centre of the planet being surveyed. */
+let localEye: WorldVec = { x: 0, y: 0, z: 0 };
 const coverable = new Set<QuadNode>();
 const frustum = new Frustum();
 const sphere = new Sphere();
@@ -81,16 +78,26 @@ worker.addEventListener("message", (event: MessageEvent<PatchData>) =>
     arrived.push(event.data);
 });
 
+interface Wanted {
+    node: QuadNode;
+    distance: number;
+}
+
 function request(node: QuadNode): void
 {
-    const message: PatchRequest = { key: node.key, face: node.face, level: node.level, x: node.x, y: node.y };
+    const message: PatchRequest = { key: node.key, body: node.body, face: node.face, level: node.level, x: node.x, y: node.y };
     worker.postMessage(message);
     waiting.add(node.key);
 }
 
 function level(key: string): number
 {
-    return Number(key.split("/")[1]);
+    return Number(key.split("/")[2]);
+}
+
+function bodyOf(key: string): Planet
+{
+    return planets[Number(key.split("/")[0])] ?? planets[0] as Planet;
 }
 
 function store(data: PatchData): void
@@ -110,7 +117,8 @@ function store(data: PatchData): void
     mesh.frustumCulled = false;
     mesh.visible = false;
     scene.add(mesh);
-    const [x, y, z] = data.origin;
+    const centre = bodyOf(data.key).position;
+    const [x, y, z] = [centre.x + data.origin[0], centre.y + data.origin[1], centre.z + data.origin[2]];
     patches.set(data.key, { mesh, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame });
 }
 
@@ -125,25 +133,25 @@ function drop(key: string, patch: Patch): void
 // Behind the horizon of the lowest ground, or outside the view.
 function look(node: QuadNode): Sight
 {
-    if (beyondHorizon(node, eye)) {return hidden;}
+    if (beyondHorizon(node, localEye)) {return hidden;}
     const { centre, radius } = node;
-    toScene(centre, sphere.center);
+    sphere.center.set(centre.x - localEye.x, centre.y - localEye.y, centre.z - localEye.z);
     sphere.radius = radius;
     if (frustum.intersectsSphere(sphere)) {return inView;}
-    sphere.radius = radius + lookAhead * Math.hypot(centre.x - eye.x, centre.y - eye.y, centre.z - eye.z);
+    sphere.radius = radius + lookAhead * sphere.center.length();
     return frustum.intersectsSphere(sphere) ? nearView : hidden;
 }
 
 // Notes each node's sight, collects requests, and works out bottom-up which nodes could be drawn
 // in full: a leaf with its patch, or a node whose children all could be, or that has its own.
-function survey(node: QuadNode, wanted: QuadNode[]): boolean
+function survey(node: QuadNode, wanted: Wanted[]): boolean
 {
     const seen = look(node);
     sight.set(node, seen);
     if (seen === hidden) {return true;}
     const patch = patches.get(node.key);
     if (patch) {patch.used = frame;}
-    else if (!waiting.has(node.key)) {wanted.push(node);}
+    else if (!waiting.has(node.key)) {wanted.push({ node, distance: nodeDistance(node, localEye) });}
     let children = node.children !== null;
     for (const child of node.children ?? []) {children = survey(child, wanted) && children;}
     if (children) {coverable.add(node);}
@@ -178,21 +186,25 @@ export function updatePlanet(): void
     viewFrustum(frustum);
     sight.clear();
     coverable.clear();
-    const wanted: QuadNode[] = [];
-    for (const root of roots)
+    const wanted: Wanted[] = [];
+    for (const { body, roots } of trees)
     {
-        refine(root, eye);
-        // The roots are always built, so the planet always has something to fall back on.
-        if (!patches.has(root.key) && !waiting.has(root.key)) {request(root);}
-        survey(root, wanted);
+        localEye = relative(body, eye);
+        for (const root of roots)
+        {
+            refine(root, localEye);
+            // The roots are always built, so every planet always has something to fall back on.
+            if (!patches.has(root.key) && !waiting.has(root.key)) {request(root);}
+            survey(root, wanted);
+        }
     }
-    wanted.sort((a, b) => a.level - b.level || nodeDistance(a, eye) - nodeDistance(b, eye));
-    for (const node of wanted.slice(0, Math.max(0, inFlight - waiting.size))) {request(node);}
+    wanted.sort((a, b) => a.node.level - b.node.level || a.distance - b.distance);
+    for (const { node } of wanted.slice(0, Math.max(0, inFlight - waiting.size))) {request(node);}
 
     for (const patch of drawn) {patch.mesh.visible = false;}
     drawn = [];
     stats.holes = 0;
-    for (const root of roots) {emit(root);}
+    for (const { roots } of trees) {for (const root of roots) {emit(root);}}
     for (const patch of drawn) {patch.mesh.visible = true;}
 
     stats.patches = drawn.length;
@@ -204,7 +216,7 @@ export function updatePlanet(): void
     evict();
 }
 
-/** A copy of the planet's drawing numbers. */
+/** A copy of the planets' drawing numbers. */
 export function planetStats(): PlanetStats
 {
     return { ...stats };

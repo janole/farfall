@@ -3,13 +3,13 @@ import type { Node } from "three/webgpu";
 import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SphereGeometry, Vector2, Vector3 } from "three/webgpu";
 
 import { atmosphereTop, scaleHeight } from "./flight.ts";
-import { eye } from "./origin.ts";
+import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
-import { planetRadius } from "./planet.ts";
 import { camera, scene } from "./renderer.ts";
+import { home, placeSun, startSunAngle, sun } from "./system.ts";
 import { addBody } from "./world.ts";
 
-// The sky: the sun, and an atmosphere 60 km deep shaded in TSL by integrating Rayleigh and Mie
+// The sky: the sun, and the home planet's atmosphere, 60 km deep, shaded in TSL by integrating Rayleigh and Mie
 // scattering along the view ray in a few steps, each lit through a short march towards the sun.
 //
 // Three places use the same integral. A shell at the atmosphere's top, drawn from inside (back
@@ -17,12 +17,14 @@ import { addBody } from "./world.ts";
 // the ground, warm towards the sunset line. It is blended over the stars and grows opaque where the
 // sky is bright, so stars fade out in daylight. The scene's fog node gives every lit object the
 // haze between it and the camera, and darkens it by the air and planet between it and the sun, so
-// the planet has a night side and the ground warms at sunset. The sun's disc is drawn behind
-// everything but the shell, dimmed and reddened by the air in front of it.
+// the planet has a night side and the ground warms at sunset. The sun's disc is drawn where the sun
+// is, behind everything but the shell, dimmed and reddened by the air in front of it. The light
+// comes from the sun's position as seen from the camera.
 //
-// Shader maths runs in units of the planet's radius, so 32-bit floats keep the camera's height to
+// Shader maths runs in units of the home planet's radius, so 32-bit floats keep the camera's height to
 // a few centimetres; the camera's distances to the two spheres are worked out in 64 bits here.
 
+const planetRadius = home.radius;
 const top = 1 + atmosphereTop / planetRadius;
 const rayleighHeight = scaleHeight / planetRadius;
 const mieHeight = 1200 / planetRadius;
@@ -41,13 +43,10 @@ const sunPower = 8;
 const shadowFloor = 0.7;
 /** How soft the planet's shadow edge is, in planet radii (about 3 km). */
 const shadowSoftness = 0.005;
-const sunDistance = 8_000_000;
-/** The disc's angular radius; larger than the real sun's so it reads at this resolution. */
-const sunRadius = 0.012;
 
 // In the render group, so a change reaches every material at the next render, not only moved objects.
 const sunDirection = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
-/** The camera's position relative to the planet's centre, in planet radii. */
+/** The camera's position relative to the home planet's centre, in planet radii. */
 const eyeAt = uniform(new Vector3()).setGroup(renderGroup);
 /** The camera's squared distance from the centre minus the squared radius of the planet and of the atmosphere's top. */
 const eyeOffsets = uniform(new Vector2()).setGroup(renderGroup);
@@ -150,7 +149,7 @@ const shell = new Mesh(new SphereGeometry(planetRadius * top * 1.01, 128, 64), s
 shell.frustumCulled = false;
 shell.renderOrder = 1;
 scene.add(shell);
-addBody(shell, { x: 0, y: 0, z: 0 });
+addBody(shell, home.position);
 
 const sunColour = uniform(new Color(color("sunlight")));
 // The sun's disc and a soft glow round it, a camera-facing square drawn after the shell. The disc
@@ -167,7 +166,8 @@ discMaterial.colorNode = Fn(() =>
     const { through } = scatter(positionWorld.normalize(), float(1e3), 8, 1);
     return vec4(through.mul(sunColour).mul(core.add(glow)), core);
 })();
-const discSize = 8 * sunDistance * Math.tan(sunRadius);
+// The square is eight of the sun's radii across: the disc fills its middle quarter.
+const discSize = 8 * sun.radius;
 const disc = new Mesh(new PlaneGeometry(discSize, discSize), discMaterial);
 disc.frustumCulled = false;
 disc.renderOrder = 2;
@@ -189,21 +189,17 @@ const haze = Fn(() =>
 const sunLight = new DirectionalLight(color("sunlight"), 3);
 scene.add(sunLight, sunLight.target, new HemisphereLight(color("spaceFill"), color("space"), 2));
 
-let sunAngle = 0;
+let sunAngle = startSunAngle;
 let atmosphereOn = true;
 
-/** Sets the sun's angle from overhead at the north pole, in degrees; 90 is sunset there, 180 midnight. */
+/** Moves the sun round the home planet to an angle from overhead at its north pole, in degrees; 90 is sunset there, 180 midnight. */
 export function setSunAngle(degrees: number): void
 {
     sunAngle = ((degrees % 360) + 360) % 360;
-    const a = sunAngle * Math.PI / 180;
-    // The sun sets over the pole towards this bearing.
-    const bearing = 0.6;
-    sunDirection.value.set(Math.sin(a) * Math.cos(bearing), Math.cos(a), Math.sin(a) * Math.sin(bearing));
-    sunLight.position.copy(sunDirection.value);
+    placeSun(sunAngle);
 }
 
-/** The sun's angle from overhead at the north pole, in degrees. */
+/** The sun's angle from overhead at the home planet's north pole, in degrees. */
 export function sunAngleNow(): number
 {
     return sunAngle;
@@ -226,14 +222,16 @@ export function atmosphereShown(): boolean
 /** Updates the sky for the camera's current pose; call once per frame after the camera is placed. */
 export function updateSky(): void
 {
-    const r = Math.hypot(eye.x, eye.y, eye.z);
-    eyeAt.value.set(eye.x / planetRadius, eye.y / planetRadius, eye.z / planetRadius);
+    const [x, y, z] = [eye.x - home.position.x, eye.y - home.position.y, eye.z - home.position.z];
+    eyeAt.value.set(x / planetRadius, y / planetRadius, z / planetRadius);
     // (r - R)(r + R) rather than r² - R², so the camera's height survives the subtraction.
-    const radii = r / planetRadius;
+    const radii = Math.hypot(x, y, z) / planetRadius;
     eyeOffsets.value.set((radii - 1) * (radii + 1), (radii - top) * (radii + top));
-    disc.position.copy(sunDirection.value).multiplyScalar(sunDistance);
+    toScene(sun.position, disc.position);
+    sunDirection.value.copy(disc.position).normalize();
+    sunLight.position.copy(sunDirection.value);
     disc.quaternion.copy(camera.quaternion);
 }
 
-setSunAngle(37);
+setSunAngle(startSunAngle);
 setAtmosphere(true);

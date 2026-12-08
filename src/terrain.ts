@@ -1,25 +1,23 @@
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 
-// The planet's shape, worked out in 64-bit JS numbers so the worker that builds patches and the
+// A planet's shape, worked out in 64-bit JS numbers so the worker that builds patches and the
 // flight model that stands on the ground agree to the last bit. Nothing here touches three.js or
-// the DOM, so it runs in the worker and in Node.
+// the DOM, so it runs in the worker and in Node. Every body with a surface has its own terrain: a
+// radius, a seed and a relief that scales its heights. Positions here are relative to the body's
+// centre; src/system.ts places the bodies in the world.
 //
-// The planet is a cube blown up into a sphere: six faces, each cut into a quadtree of square
+// Each planet is a cube blown up into a sphere: six faces, each cut into a quadtree of square
 // patches of 32 × 32 quads. Grid coordinates are dyadic fractions of a face, so two patches compute
 // a shared edge vertex from identical numbers, across faces too. Heights are seeded fractal noise
 // on the unit sphere: broad continents, ridged mountains masked by them, and fine detail down to a
 // few metres. A patch leaves out the octaves too fine for its vertex spacing, so the deepest level
 // is exactly the ground the ship stands on.
 
-/** The planet's radius in metres: a tenth of Earth's. Change it to try another size. */
-export const planetRadius = 600_000;
 /** Quads along a patch's side. */
 export const patchQuads = 32;
-/** The deepest quadtree level; its quads are about 2 m across. */
+/** The deepest quadtree level; on a 600 km planet its quads are about 2 m across. */
 export const maxLevel = 14;
-/** Bounds on the ground's height above the radius, in metres, for culling and bounds. */
-export const heightRange = { min: -2500, max: 9500 } as const;
 
 const side = patchQuads + 1;
 /** Vertices in one patch: the grid, then a skirt along each of the four edges. */
@@ -27,16 +25,33 @@ export const patchVertices = side * side + 4 * side;
 /** Triangles in one patch, skirts included. */
 export const patchTriangles = 2 * patchQuads * patchQuads + 4 * 2 * patchQuads;
 
-/** The nominal vertex spacing of a level, in metres. */
-export function levelSpacing(level: number): number
-{
-    return planetRadius * Math.PI / 2 / 2 ** level / patchQuads;
+/** What makes one planet's ground: its radius in metres, its seed and how much its heights are scaled. */
+export interface TerrainParams {
+    radius: number;
+    seed: number;
+    relief: number;
 }
 
-/** The nominal width of a level's patches, in metres. */
-export function patchSize(level: number): number
+/** A planet's ground, ready to sample: its parameters and the noise tables its seed gives. */
+export interface Terrain extends TerrainParams {
+    /** Bounds on the ground's height above the radius, in metres, for culling and bounds. */
+    heightRange: { min: number; max: number };
+    /** The finest vertex spacing, at which heightAt gives the ground the ship stands on. */
+    finestSpacing: number;
+    perm: Uint8Array;
+    offsets: number[];
+}
+
+/** The nominal vertex spacing of a level on a planet of a radius, in metres. */
+export function levelSpacing(radius: number, level: number): number
 {
-    return levelSpacing(level) * patchQuads;
+    return radius * Math.PI / 2 / 2 ** level / patchQuads;
+}
+
+/** The nominal width of a level's patches on a planet of a radius, in metres. */
+export function patchSize(radius: number, level: number): number
+{
+    return levelSpacing(radius, level) * patchQuads;
 }
 
 // Each face as its outward normal n and two in-face axes a and b with a × b = n, so triangles wound
@@ -74,9 +89,6 @@ export function gridCoordinate(level: number, line: number): number
     return -1 + 2 * line / (patchQuads * 2 ** level);
 }
 
-/** The planet's seed: the same seed always gives the same planet. */
-export const planetSeed = 20_395_831;
-
 // A seeded permutation table for gradient noise, and a random offset per octave so the octaves
 // don't line up at the origin.
 function random(seed: number): () => number
@@ -92,9 +104,11 @@ function random(seed: number): () => number
     };
 }
 
-const next = random(planetSeed);
-const perm = new Uint8Array(512);
+/** A planet's terrain: the same parameters always give the same ground. */
+export function makeTerrain(params: TerrainParams): Terrain
 {
+    const next = random(params.seed);
+    const perm = new Uint8Array(512);
     const order = Array.from({ length: 256 }, (_, i) => i);
     for (let i = 255; i > 0; i--)
     {
@@ -102,8 +116,10 @@ const perm = new Uint8Array(512);
         [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0];
     }
     for (let i = 0; i < 512; i++) {perm[i] = order[i & 255] ?? 0;}
+    const offsets = Array.from({ length: 64 }, () => 1000 * next());
+    const heightRange = { min: -2500 * params.relief, max: 9500 * params.relief };
+    return { ...params, heightRange, finestSpacing: levelSpacing(params.radius, maxLevel), perm, offsets };
 }
-const offsets = Array.from({ length: 64 }, () => 1000 * next());
 
 function fade(t: number): number
 {
@@ -124,7 +140,7 @@ function lerp(a: number, b: number, t: number): number
 }
 
 // Improved Perlin noise in three dimensions, roughly in [-1, 1].
-function noise(x: number, y: number, z: number): number
+function noise(perm: Uint8Array, x: number, y: number, z: number): number
 {
     const [fx, fy, fz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
     const [X, Y, Z] = [fx & 255, fy & 255, fz & 255];
@@ -156,9 +172,9 @@ const detail: Band = { frequency: 40, octaves: 13, gain: 0.6, seed: 16 };
 
 // How much of an octave a vertex spacing can show: all of it at a wavelength of two spacings or
 // more, none at one spacing, so octaves fade in as the levels deepen instead of aliasing.
-function octaveWeight(frequency: number, spacing: number): number
+function octaveWeight(radius: number, frequency: number, spacing: number): number
 {
-    const wavelength = planetRadius / frequency;
+    const wavelength = radius / frequency;
     return Math.min(1, Math.max(0, wavelength / spacing - 1));
 }
 
@@ -168,19 +184,19 @@ const ridgedMean = 0.6316;
 // A band's sum, scaled so that its full amplitude would be 1; `ridged` folds each octave into a
 // sharp crest. An octave a spacing can't show counts with its mean, so coarse levels keep the
 // mountains' bulk and only lose their detail.
-function bandSum(band: Band, x: number, y: number, z: number, spacing: number, ridged: boolean): number
+function bandSum(terrain: Terrain, band: Band, x: number, y: number, z: number, spacing: number, ridged: boolean): number
 {
     let [sum, amplitude, total, frequency] = [0, 1, 0, band.frequency];
     for (let o = 0; o < band.octaves; o++)
     {
         total += amplitude;
-        const weight = octaveWeight(frequency, spacing);
+        const weight = octaveWeight(terrain.radius, frequency, spacing);
         const mean = ridged ? ridgedMean : 0;
         sum += (1 - weight) * amplitude * mean;
         if (weight > 0)
         {
-            const shift = offsets[band.seed + o] ?? 0;
-            const n = noise(x * frequency + shift, y * frequency - shift, z * frequency + shift * 0.5);
+            const shift = terrain.offsets[band.seed + o] ?? 0;
+            const n = noise(terrain.perm, x * frequency + shift, y * frequency - shift, z * frequency + shift * 0.5);
             const value = ridged ? (1 - Math.abs(n)) ** 2 : n;
             sum += weight * amplitude * value;
         }
@@ -196,18 +212,15 @@ function smoothstep(edge0: number, edge1: number, x: number): number
     return t * t * (3 - 2 * t);
 }
 
-/** The ground's height above the radius at a unit direction, showing only what a vertex spacing can. */
-export function heightAt(x: number, y: number, z: number, spacing: number): number
+/** A planet's ground height above its radius at a unit direction, showing only what a vertex spacing can. */
+export function heightAt(terrain: Terrain, x: number, y: number, z: number, spacing: number): number
 {
-    const land = bandSum(continents, x, y, z, spacing, false);
+    const land = bandSum(terrain, continents, x, y, z, spacing, false);
     const highland = smoothstep(0.02, 0.3, land);
-    const crest = Math.max(0, bandSum(ridges, x, y, z, spacing, true) - 0.3) / 0.7;
-    const rough = bandSum(detail, x, y, z, spacing, false);
-    return 2200 * land + 7500 * highland * crest * crest + 260 * (0.4 + highland) * rough;
+    const crest = Math.max(0, bandSum(terrain, ridges, x, y, z, spacing, true) - 0.3) / 0.7;
+    const rough = bandSum(terrain, detail, x, y, z, spacing, false);
+    return terrain.relief * (2200 * land + 7500 * highland * crest * crest + 260 * (0.4 + highland) * rough);
 }
-
-/** The finest vertex spacing, at which heightAt gives the ground the ship stands on. */
-export const finestSpacing = levelSpacing(maxLevel);
 
 // Palette roles as linear-light RGB for vertex colours: three.js treats palette colours as sRGB
 // and vertex colours as linear.
@@ -239,9 +252,11 @@ function groundColour(height: number, slope: number, out: number[]): void
     mix(out, snow, smoothstep(4500, 5500, height) * (1 - smoothstep(0.3, 0.45, slope)));
 }
 
-/** Which patch to build: a face, a level and the patch's column and row on that level. */
+/** Which patch to build: a body, a face, a level and the patch's column and row on that level. */
 export interface PatchRequest {
     key: string;
+    /** The body's index in src/system.ts's list of planets. */
+    body: number;
     face: number;
     level: number;
     x: number;
@@ -251,7 +266,7 @@ export interface PatchRequest {
 /** A built patch: vertices relative to its origin, plus the numbers the main thread needs. */
 export interface PatchData {
     key: string;
-    /** The patch's world position, in 64-bit metres; vertices are relative to it. */
+    /** The patch's position relative to its body's centre, in 64-bit metres; vertices are relative to it. */
     origin: [number, number, number];
     positions: Float32Array;
     normals: Float32Array;
@@ -264,21 +279,22 @@ export interface PatchData {
     milliseconds: number;
 }
 
-/** A patch's identity as a string, for maps and messages. */
-export function patchKey(face: number, level: number, x: number, y: number): string
+/** A patch's identity as a string, for maps and messages; patches of different bodies never share one. */
+export function patchKey(body: number, face: number, level: number, x: number, y: number): string
 {
-    return [face, level, x, y].join("/");
+    return [body, face, level, x, y].join("/");
 }
 
 // The grid is worked out with a one-vertex border so normals at the edges see their neighbours.
 const border = side + 2;
 
-/** Builds one patch: heights, normals, colours and skirts. */
-export function buildPatch(request: PatchRequest): PatchData
+/** Builds one patch of a planet: heights, normals, colours and skirts. */
+export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
 {
     const start = performance.now();
     const { face, level, x, y } = request;
-    const spacing = levelSpacing(level);
+    const planetRadius = terrain.radius;
+    const spacing = levelSpacing(planetRadius, level);
     const world = new Float64Array(border * border * 3);
     const up = new Float64Array(border * border * 3);
     const heights = new Float64Array(border * border);
@@ -290,7 +306,7 @@ export function buildPatch(request: PatchRequest): PatchData
         {
             const u = gridCoordinate(level, x * patchQuads + i - 1);
             const [dx = 0, dy = 0, dz = 0] = faceDirection(face, u, v, direction);
-            const h = heightAt(dx, dy, dz, spacing);
+            const h = heightAt(terrain, dx, dy, dz, spacing);
             const k = j * border + i;
             heights[k] = h;
             up.set(direction, k * 3);

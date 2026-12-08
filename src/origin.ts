@@ -6,7 +6,7 @@ import { bodies } from "./world.ts";
 // The camera sits at the scene's origin and only rotates. Each frame every body's scene position
 // becomes its world position minus the camera's, subtracted here in 64 bits before three.js sees
 // it, so whatever is near the camera stays exact in 32-bit floats however far it is from the
-// planet's centre. Nothing else maps world positions to scene positions.
+// sun. Nothing else maps world positions to scene positions.
 
 /** The camera's position in the world frame. */
 export const eye: WorldVec = { x: 0, y: 0, z: 0 };

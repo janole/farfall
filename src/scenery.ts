@@ -2,15 +2,15 @@ import type { Object3D } from "three/webgpu";
 import { BoxGeometry, BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Points, PointsMaterial, Quaternion, Vector3 } from "three/webgpu";
 
 import { color } from "./palette.ts";
-import { groundHeight, planetRadius } from "./planet.ts";
 import { scene } from "./renderer.ts";
+import { groundPoint, home } from "./system.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody, worldVec } from "./world.ts";
 
-// What there is to fly over besides the planet itself: a field of rock pillars within 20 km of the
-// north pole to judge speed and height by near the ground, and marker boxes half sunk into the
-// ground 2 km, 50 km and 500 km from the pole, big enough to aim at from orbit, and the stars. The
-// sun and the atmosphere are in src/sky.ts.
+// What there is to fly over besides the planets themselves: a field of rock pillars within 20 km of
+// the home planet's north pole to judge speed and height by near the ground, and marker boxes half
+// sunk into the ground 2 km, 50 km and 500 km from the pole, big enough to aim at from orbit, and
+// the stars. The sun and the atmosphere are in src/sky.ts.
 
 // A cheap deterministic hash to [0, 1), so the stars and rocks sit in the same place on every machine.
 function hash(n: number): number
@@ -20,7 +20,7 @@ function hash(n: number): number
 }
 
 // The stars are directions, not places: they sit around the camera at the scene's origin and never
-// move, so they are not bodies. They take no haze: the sky's shell, drawn over them, fades them.
+// move, so they are not bodies. They sit beyond the sun, so every body is drawn in front of them. They take no haze: the sky's shell, drawn over them, fades them.
 function makeStars(count: number, radius: number): Points
 {
     const positions = new Float32Array(count * 3);
@@ -43,15 +43,16 @@ function add(object: Object3D, position: WorldVec): void
     addBody(object, position);
 }
 
-// The world position of the ground a surface distance from the north pole at a bearing, and the
-// rotation that stands an object upright there.
+// The world position of the home planet's ground a surface distance from its north pole at a
+// bearing, and the rotation that stands an object upright there.
 function groundSpot(distance: number, bearing: number, upright: Quaternion): WorldVec
 {
-    const angle = distance / planetRadius;
+    const angle = distance / home.radius;
     const up = new Vector3(Math.sin(angle) * Math.sin(bearing), Math.cos(angle), -Math.sin(angle) * Math.cos(bearing));
     upright.setFromUnitVectors(new Vector3(0, 1, 0), up);
-    const r = planetRadius + groundHeight(up);
-    return worldVec(up.x * r, up.y * r, up.z * r);
+    const c = home.position;
+    const r = home.radius;
+    return groundPoint(home, worldVec(c.x + up.x * r, c.y + up.y * r, c.z + up.z * r));
 }
 
 // Pillars of rock scattered evenly over a disc around the pole, as one instanced mesh placed at
@@ -84,4 +85,4 @@ for (const [distance, size] of [[2000, 200], [50_000, 5000], [500_000, 50_000]] 
     add(probe, groundSpot(distance, 0, probe.quaternion));
 }
 
-scene.add(makeStars(3000, 5_000_000));
+scene.add(makeStars(3000, 1e12));

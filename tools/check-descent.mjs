@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Flies the built game from 2,000 km above the north pole down to 50 m above the ground through
+// Flies the built game from 2,000 km above the home planet's north pole down to 50 m above the ground through
 // the `window.farfall` hooks, with the frame loop held so only the check steps and draws. It fails
 // on page errors, a position or velocity that is not a number, a hole in the ground, patches or
 // triangles over the budget, or a ground point near the resting ship that moves more than half a
@@ -31,10 +31,13 @@ try {
         const checkpoints = [];
         const settleLimit = 600;
         const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-        const length = v => Math.hypot(v.x, v.y, v.z);
+        const home = f.bodies.find(body => body.name === "Home");
+        const c = home.centre;
+        // Distance from the home planet's centre; positions are in the sun-centred world frame.
+        const fromCentre = v => Math.hypot(v.x - c.x, v.y - c.y, v.z - c.z);
         const height = () => {
             const { position } = f.ship();
-            return length(position) - length(f.ground(position));
+            return fromCentre(position) - fromCentre(f.ground(position));
         };
 
         const finite = where => {
@@ -70,7 +73,7 @@ try {
         f.settings.air = true;
         // 2,000 km above the pole with the nose on the planet, as the game starts.
         const start = f.ship();
-        start.position = { x: 0, y: f.ground({ x: 0, y: 1, z: 0 }).y + 2_000_000, z: 0 };
+        start.position = { x: c.x, y: f.ground({ x: c.x, y: c.y + home.radius, z: c.z }).y + 2_000_000, z: c.z };
         start.velocity.set(0, 0, 0);
         start.spin.set(0, 0, 0);
         start.orientation.setFromAxisAngle(start.velocity.clone().set(1, 0, 0), -Math.PI / 2);
@@ -114,7 +117,7 @@ try {
         f.poseShip(levelled);
         f.step(60);
         const forward = levelled.velocity.clone().set(0, 0, -1).applyQuaternion(f.ship().orientation);
-        const up = levelled.velocity.clone().set(levelled.position.x, levelled.position.y, levelled.position.z).normalize();
+        const up = levelled.velocity.clone().set(levelled.position.x - c.x, levelled.position.y - c.y, levelled.position.z - c.z).normalize();
         const tilt = Math.asin(forward.dot(up)) * 180 / Math.PI;
         if (Math.abs(tilt) > 2) failures.push(`the nose ended ${tilt.toFixed(1)}° from level`);
         for (const heading of [0, 90, 180, 270]) {

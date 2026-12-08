@@ -1,10 +1,10 @@
 import type { Object3D } from "three/webgpu";
 
-// World positions: plain JS numbers (64-bit) in metres, in a frame centred on the planet. They
+// World positions: plain JS numbers (64-bit) in metres, in a frame centred on the sun. They
 // never reach the GPU as they are; src/origin.ts turns them into scene positions relative to the
 // camera. Three.js vectors are 32-bit on the GPU, so they hold only directions and scene positions.
 
-/** A position in the planet-centred world frame, in metres, at full 64-bit precision. */
+/** A position in the sun-centred world frame, in metres, at full 64-bit precision. */
 export interface WorldVec {
     x: number;
     y: number;
