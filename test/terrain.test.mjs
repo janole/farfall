@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 
-import { buildPatch, faceCount, finestSpacing, heightAt, levelSpacing, patchKey, patchQuads } from "../src/terrain.ts";
+import { home } from "../src/system.ts";
+import { buildPatch, faceCount, heightAt, levelSpacing, patchKey, patchQuads } from "../src/terrain.ts";
 
 // The planet's shape must come out the same wherever it is worked out: the worker builds the
 // patches and the main thread stands the ship on the same ground. Neighbouring patches of one level
 // must meet exactly on their shared edge, across cube faces too, or the ground opens a crack.
 
 const terrainUrl = new URL("../src/terrain.ts", import.meta.url).href;
+const systemUrl = new URL("../src/system.ts", import.meta.url).href;
+const { terrain } = home;
 const side = patchQuads + 1;
 
 // Directions spread over the sphere and a spacing per level, so every octave band is exercised.
@@ -20,14 +23,14 @@ function samples()
         const y = 1 - 2 * (i + 0.5) / 64;
         const r = Math.sqrt(1 - y * y);
         const a = i * 2.399_963;
-        points.push([r * Math.cos(a), y, r * Math.sin(a), levelSpacing(i % 15)]);
+        points.push([r * Math.cos(a), y, r * Math.sin(a), levelSpacing(terrain.radius, i % 15)]);
     }
     return points;
 }
 
 function heights()
 {
-    return samples().map(([x, y, z, spacing]) => heightAt(x, y, z, spacing));
+    return samples().map(([x, y, z, spacing]) => heightAt(terrain, x, y, z, spacing));
 }
 
 test("the same seed gives the same heights, call after call and in a fresh worker", async () =>
@@ -39,12 +42,12 @@ test("the same seed gives the same heights, call after call and in a fresh worke
 
     const code = `
         const { parentPort, workerData } = require("node:worker_threads");
-        import(workerData.url).then(({ heightAt }) =>
-            parentPort.postMessage(workerData.points.map(([x, y, z, s]) => heightAt(x, y, z, s))));
+        Promise.all([import(workerData.url), import(workerData.system)]).then(([{ heightAt }, { home }]) =>
+            parentPort.postMessage(workerData.points.map(([x, y, z, s]) => heightAt(home.terrain, x, y, z, s))));
     `;
     const there = await new Promise((resolve, reject) =>
     {
-        const worker = new Worker(code, { eval: true, workerData: { url: terrainUrl, points: samples() } });
+        const worker = new Worker(code, { eval: true, workerData: { url: terrainUrl, system: systemUrl, points: samples() } });
         worker.once("message", resolve);
         worker.once("error", reject);
     });
@@ -53,15 +56,15 @@ test("the same seed gives the same heights, call after call and in a fresh worke
 
 test("a patch builds the same twice", () =>
 {
-    const request = { key: patchKey(2, 9, 256, 255), face: 2, level: 9, x: 256, y: 255 };
-    const [first, second] = [buildPatch(request), buildPatch(request)];
+    const request = { key: patchKey(0, 2, 9, 256, 255), body: 0, face: 2, level: 9, x: 256, y: 255 };
+    const [first, second] = [buildPatch(terrain, request), buildPatch(terrain, request)];
     first.milliseconds = second.milliseconds = 0;
     assert.deepEqual(second, first);
 });
 
 function build(face, level, x, y)
 {
-    return buildPatch({ key: patchKey(face, level, x, y), face, level, x, y });
+    return buildPatch(terrain, { key: patchKey(0, face, level, x, y), body: 0, face, level, x, y });
 }
 
 // The world positions of a patch's grid edge vertices, skirts left out.
@@ -117,5 +120,5 @@ test("the deepest patches meet exactly, inside a face and across a cube edge", (
     assert.equal(shared(build(2, 14, last, 9000), build(0, 14, 9000, last)), side);
     assert.equal(shared(build(2, 14, 8192, 8192), build(2, 14, 8193, 8192)), side);
     assert.equal(shared(build(2, 14, 8192, 8192), build(2, 14, 8192, 8191)), side);
-    assert.ok(levelSpacing(14) === finestSpacing);
+    assert.ok(levelSpacing(terrain.radius, 14) === terrain.finestSpacing);
 });

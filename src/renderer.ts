@@ -7,9 +7,10 @@ import { color } from "./palette.ts";
 // browser has it and falls back to WebGL 2 where it doesn't; `?renderer=webgl` forces the
 // fallback, so both paths can be compared on one machine.
 //
-// Depth: one frame holds a ship a couple of metres away and a planet 2,000 km away, so the near
-// plane is 1 m and the far plane 10,000 km. A reversed depth buffer (a 32-bit float depth target,
-// 1 at the near plane falling towards 0) keeps about the same relative precision at every distance,
+// Depth: one frame holds a ship a couple of metres away and planets millions of kilometres off, so
+// the near plane is 1 m and the far plane, at ten billion kilometres beyond the sun and the stars,
+// is as good as infinite. A reversed depth buffer (a 32-bit float depth target, 1 at the near plane
+// falling towards 0 as near / distance) keeps about the same relative precision at every distance,
 // which is enough for that range on both backends. On WebGL 2 it needs EXT_clip_control; without it
 // three.js falls back to an ordinary depth buffer and warns.
 
@@ -29,7 +30,7 @@ export const scene = new Scene();
 scene.background = new Color(color("space"));
 
 /** The camera the frame is drawn from. It stays at the scene's origin and only rotates. */
-export const camera = new PerspectiveCamera(60, 1, 1, 10_000_000);
+export const camera = new PerspectiveCamera(60, 1, 1, 1e13);
 
 // Above two device pixels per CSS pixel the extra fill cost buys nothing visible.
 const maxPixelRatio = 2;

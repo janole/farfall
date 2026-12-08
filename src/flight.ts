@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from "three/webgpu";
 
-import { groundHeight, planetRadius } from "./planet.ts";
+import type { Planet } from "./system.ts";
+import { centreDistance, chooseReference, groundHeight, home, relative } from "./system.ts";
 import type { WorldVec } from "./world.ts";
 
 // The ship's flight model: a hand-written rigid body stepped at a fixed 60 Hz. Thrust acts along
@@ -10,7 +11,8 @@ import type { WorldVec } from "./world.ts";
 // Newtonian mode keeps velocity and spin until thrust cancels them.
 //
 // One speed limit grows with the height above the ground, so the same controls can cross 2,000 km
-// of space in minutes and still creep along the ground; the thrust scales with it.
+// of space in minutes and still creep along the ground; the thrust scales with it. Height,
+// gravity and drag all measure from the reference body, chosen afresh each step.
 
 /** The simulation's fixed time step, in seconds. */
 export const fixedStep = 1 / 60;
@@ -47,8 +49,6 @@ export interface FlightSettings {
     air: boolean;
 }
 
-/** Gravity at the ground, in m/s²; it falls off with the inverse square of the distance to the centre. */
-const surfaceGravity = 9.81;
 /** The atmosphere's top above the ground, in metres; above it there is no drag. */
 export const atmosphereTop = 60_000;
 /** How far up the air thins by a factor of e, in metres. */
@@ -78,10 +78,25 @@ function thrustAcceleration(height: number): number
     return Math.max(40, 0.5 * speedLimit(height));
 }
 
-/** The height of a world position above the ground under it, in metres. */
+let reference: Planet = home;
+
+/** The body height, gravity and drag measure from: the one whose surface is nearest the ship. */
+export function referenceBody(): Planet
+{
+    return reference;
+}
+
+/** Chooses the reference body for a world position, keeping the current one until another is clearly nearer. */
+export function settleReference(position: WorldVec): Planet
+{
+    reference = chooseReference(position, reference);
+    return reference;
+}
+
+/** The height of a world position above the reference body's ground under it, in metres. */
 export function heightAboveGround(position: WorldVec): number
 {
-    return Math.hypot(position.x, position.y, position.z) - planetRadius - groundHeight(position);
+    return centreDistance(reference, position) - reference.radius - groundHeight(reference, position);
 }
 
 /** The air's density relative to the ground's at a height, zero at the atmosphere's top. */
@@ -92,11 +107,13 @@ function airDensity(height: number): number
     return (Math.exp(-Math.max(height, 0) / scaleHeight) - top) / (1 - top);
 }
 
+// Gravity from the reference body only, falling off with the inverse square of the distance to its centre.
 function gravityAt(position: WorldVec, target: Vector3): Vector3
 {
-    const r = Math.hypot(position.x, position.y, position.z);
-    const pull = -surfaceGravity * planetRadius * planetRadius / (r * r * r);
-    return target.set(position.x * pull, position.y * pull, position.z * pull);
+    const { x, y, z } = relative(reference, position);
+    const r = Math.hypot(x, y, z);
+    const pull = -reference.gravity * reference.radius * reference.radius / (r * r * r);
+    return target.set(x * pull, y * pull, z * pull);
 }
 
 function approach(current: number, target: number, lag: number, limit: number, dt: number): number
@@ -136,11 +153,12 @@ function steer(ship: Ship, input: FlightInput, mode: FlightMode, dt: number): vo
 export function stepShip(ship: Ship, input: FlightInput, settings: FlightSettings, dt = fixedStep): void
 {
     steer(ship, input, settings.mode, dt);
+    settleReference(ship.position);
 
     const height = heightAboveGround(ship.position);
     const limit = speedLimit(height);
     const thrustLimit = thrustAcceleration(height);
-    const density = settings.air ? airDensity(height) : 0;
+    const density = settings.air ? reference.air * airDensity(height) : 0;
     if (settings.gravity) {gravityAt(ship.position, gravity);}
     else {gravity.set(0, 0, 0);}
 
@@ -174,8 +192,9 @@ function land(ship: Ship): void
 {
     const height = heightAboveGround(ship.position);
     if (height >= clearance) {return;}
-    const r = Math.hypot(ship.position.x, ship.position.y, ship.position.z);
-    up.set(ship.position.x / r, ship.position.y / r, ship.position.z / r);
+    const { x, y, z } = relative(reference, ship.position);
+    const r = Math.hypot(x, y, z);
+    up.set(x / r, y / r, z / r);
     const lift = clearance - height;
     ship.position.x += up.x * lift;
     ship.position.y += up.y * lift;

@@ -4,12 +4,14 @@ import { test } from "node:test";
 import { Frustum, Matrix4, PerspectiveCamera, Quaternion, Sphere, Vector3 } from "three";
 
 import { beyondHorizon, makeRoots, patchBudget, refine, triangleBudget } from "../src/quadtree.ts";
-import { faceDirection, finestSpacing, heightAt, patchTriangles, planetRadius } from "../src/terrain.ts";
+import { home } from "../src/system.ts";
+import { faceDirection, heightAt, patchTriangles } from "../src/terrain.ts";
 
 // The quadtree's choice of levels must stay within the patch budget wherever the camera is. A
 // frame draws the leaves in front of the horizon and inside the view, counted here with the game's
 // camera (60° high, 16:9) looking level, a little down and straight down in eight headings.
 
+const { terrain } = home;
 const camera = new PerspectiveCamera(60, 16 / 9, 1, 10_000_000);
 const frustum = new Frustum();
 const sphere = new Sphere();
@@ -20,7 +22,7 @@ const xAxis = new Vector3(1, 0, 0);
 function eyeAbove(face, u, v, height)
 {
     const [x, y, z] = faceDirection(face, u, v, [0, 0, 0]);
-    const r = planetRadius + heightAt(x, y, z, finestSpacing) + height;
+    const r = terrain.radius + heightAt(terrain, x, y, z, terrain.finestSpacing) + height;
     return { x: x * r, y: y * r, z: z * r };
 }
 
@@ -73,7 +75,7 @@ test("a fresh tree stays within the patch budget at every height", () =>
     {
         for (const height of heights)
         {
-            const roots = makeRoots();
+            const roots = makeRoots(0, terrain);
             const eye = eyeAbove(face, u, v, height);
             for (const root of roots) {refine(root, eye);}
             const patches = worstView(roots, eye);
@@ -86,7 +88,7 @@ test("a fresh tree stays within the patch budget at every height", () =>
 
 test("a tree carried down and back up stays within the budget and merges back", () =>
 {
-    const roots = makeRoots();
+    const roots = makeRoots(0, terrain);
     const path = [];
     for (let height = 2_000_000; height > 50; height *= 0.8) {path.push(height);}
     path.push(50);
@@ -100,7 +102,7 @@ test("a tree carried down and back up stays within the budget and merges back", 
         peak = Math.max(peak, patches);
     }
     const eye = eyeAbove(2, 0.999, 0.999, 2_000_000);
-    const fresh = makeRoots();
+    const fresh = makeRoots(0, terrain);
     for (const root of fresh) {refine(root, eye);}
     const count = nodes => nodes.reduce((sum, node) => sum + 1 + count(node.children ?? []), 0);
     assert.equal(count(roots), count(fresh), "back in orbit the tree is as coarse as a fresh one");
