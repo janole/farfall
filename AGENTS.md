@@ -57,29 +57,23 @@ Farfall is one browser game in a single root package, not a workspace:
 
 ## Working Agreement
 
-- Every change lands through a pull request against `main`. Branch from a
-  fresh `origin/main`, ideally in a worktree of its own. Hand-made branches
-  use the house prefixes (`feat/…`, `fix/…`, `refactor/…`, `chore/…`,
-  `docs/…`); an agent workspace keeps the `agent/…` branch it was created
-  with. One branch per change: never open a second one for the same work.
-- Write the PR body from `.github/PULL_REQUEST_TEMPLATE.md`; `gh pr create
-  --body-file` skips the template, so load it deliberately. Open PRs as
-  ready, not drafts.
-- Agents do the whole loop themselves with plain `gh`, under the owner's
-  login: `gh pr create`, then `gh pr merge <n> --squash`. No review or
-  approval step, no bot account, and no generic PR skill (such as
-  `open-pr`) whose rules would override these.
-- Merge with squash once `pnpm run ok` has passed locally; don't wait for CI.
-  The squash commit on `main` takes the PR title as its subject and the PR
-  body as its message, so name what the change covers in the title and keep
-  the body accurate up to the merge. GitHub deletes the head branch on merge.
-- If the branch falls behind `main`, merge `main` into it. Never rebase a
-  pushed branch, never force-push, never push to `main` directly.
-- Keep mechanical reformatting in its own PR, apart from hand-written changes.
+While the flight spike runs, changes go straight to `main`, with no branch
+and no pull request. Pull requests come back once the spike has ended and
+the game's scope is chosen.
+
+- Work in the main checkout on `main`, one piece of work at a time. Start
+  from a clean tree and `git pull --ff-only`.
+- One commit per piece of work, holding only its files. The subject says
+  what the change covers; the body says what was checked.
+- Run `pnpm run ok` before the commit, then push. If the push is refused
+  because `main` moved, `git pull --rebase`, rerun `pnpm run ok` and push
+  again. Never force-push.
+- Keep mechanical reformatting in its own commit, apart from hand-written
+  changes.
 - Check each change in the built game in a browser, not just with the gate.
-- Run `pnpm run ok` before every PR. Run the manual browser checks that the
-  change calls for (see Quality Gate) once, near the end, rather than while
-  iterating, and say in the PR which ones ran.
+- Run the manual browser checks that the change calls for (see Quality Gate)
+  once, near the end, rather than while iterating, and say in the commit
+  message which ones ran.
 
 ## Architecture Guardrails
 
