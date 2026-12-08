@@ -21,6 +21,11 @@ export interface QuadNode {
     children: QuadNode[] | null;
 }
 
+/** The most patches the planet may draw in one frame. */
+export const patchBudget = 400;
+/** The most planet triangles in one frame. */
+export const triangleBudget = 800_000;
+
 /** A node splits when the camera is nearer its bounding sphere than this many patch widths. */
 export const splitFactor = 1.6;
 /** It merges back beyond this many. */
@@ -74,6 +79,16 @@ export function nodeDistance(node: QuadNode, eye: WorldVec): number
 {
     const { centre } = node;
     return Math.max(0, Math.hypot(centre.x - eye.x, centre.y - eye.y, centre.z - eye.z) - node.radius);
+}
+
+/** Whether a node lies wholly behind the horizon of the lowest possible ground, seen from a world position. */
+export function beyondHorizon(node: QuadNode, eye: WorldVec): boolean
+{
+    const { centre, radius } = node;
+    const distance = Math.hypot(centre.x - eye.x, centre.y - eye.y, centre.z - eye.z);
+    const occluder = planetRadius + heightRange.min;
+    const horizon = (r: number): number => Math.sqrt(Math.max(0, r * r - occluder * occluder));
+    return distance - radius > horizon(Math.hypot(eye.x, eye.y, eye.z)) + horizon(Math.hypot(centre.x, centre.y, centre.z) + radius);
 }
 
 /** Splits and merges a node's subtree for a camera position. */

@@ -3,10 +3,10 @@ import { BufferAttribute, BufferGeometry, Frustum, Mesh, MeshStandardMaterial, S
 import { eye, toScene } from "./origin.ts";
 import PlanetWorker from "./planet-worker.ts?worker&inline";
 import type { QuadNode } from "./quadtree.ts";
-import { makeRoots, nodeDistance, refine } from "./quadtree.ts";
+import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
 import type { PatchData, PatchRequest } from "./terrain.ts";
-import { finestSpacing, heightAt, heightRange, patchIndices, patchTriangles, planetRadius } from "./terrain.ts";
+import { finestSpacing, heightAt, patchIndices, patchTriangles, planetRadius } from "./terrain.ts";
 import type { Body, WorldVec } from "./world.ts";
 import { addBody, removeBody } from "./world.ts";
 
@@ -125,16 +125,12 @@ function drop(key: string, patch: Patch): void
 // Behind the horizon of the lowest ground, or outside the view.
 function look(node: QuadNode): Sight
 {
+    if (beyondHorizon(node, eye)) {return hidden;}
     const { centre, radius } = node;
-    const distance = Math.hypot(centre.x - eye.x, centre.y - eye.y, centre.z - eye.z);
-    const occluder = planetRadius + heightRange.min;
-    const horizon = (r: number): number => Math.sqrt(Math.max(0, r * r - occluder * occluder));
-    const reach = horizon(Math.hypot(eye.x, eye.y, eye.z)) + horizon(Math.hypot(centre.x, centre.y, centre.z) + radius);
-    if (distance - radius > reach) {return hidden;}
     toScene(centre, sphere.center);
     sphere.radius = radius;
     if (frustum.intersectsSphere(sphere)) {return inView;}
-    sphere.radius = radius + lookAhead * distance;
+    sphere.radius = radius + lookAhead * Math.hypot(centre.x - eye.x, centre.y - eye.y, centre.z - eye.z);
     return frustum.intersectsSphere(sphere) ? nearView : hidden;
 }
 

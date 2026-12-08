@@ -11,6 +11,7 @@ import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, speedLim
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { groundHeight, planetRadius, planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
+import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
@@ -28,7 +29,10 @@ interface CheckHandle {
     canvas: HTMLCanvasElement;
     backend: Backend;
     depthReversed: boolean;
+    /** Draws the ship's current state with the camera settled behind it. */
     draw: () => void;
+    /** Stops or restarts the frame loop's own steps and drawing, so only the check moves and draws. */
+    hold: (on: boolean) => void;
     setClock: (time: Partial<SceneClock>) => void;
     /** A copy of the ship's current state. */
     ship: () => Ship;
@@ -42,6 +46,10 @@ interface CheckHandle {
     planet: () => PlanetStats;
     /** Starts the planet's peaks and build times afresh. */
     resetPlanet: () => void;
+    /** The most patches and triangles the planet may draw in a frame. */
+    budget: { patches: number; triangles: number };
+    /** The point on the ground straight below or above a world position. */
+    ground: (position: WorldVec) => WorldVec;
     /** Sets the sun's angle from overhead at the north pole, in degrees. */
     setSun: (degrees: number) => void;
     /** Turns the atmosphere on or off. */
@@ -156,9 +164,16 @@ function draw(): void
 
 let last: number | null = null;
 let accumulator = 0;
+let held = false;
 
 function frame(now: number): void
 {
+    if (held)
+    {
+        last = null;
+        requestAnimationFrame(frame);
+        return;
+    }
     // A background tab can hand back seconds at once; motion shouldn't leap.
     const dt = Math.min((now - (last ?? now)) / 1000, 0.1);
     last = now;
@@ -186,7 +201,19 @@ window.farfall = {
     canvas,
     backend,
     depthReversed: depthReversed(),
-    draw,
+    draw: () =>
+    {
+        copyShip(ship, pose);
+        modelBody.position = pose.position;
+        model.quaternion.copy(pose.orientation);
+        placeView(pose, model, Infinity);
+        draw();
+    },
+    hold: on =>
+    {
+        held = on;
+        accumulator = 0;
+    },
     setClock,
     ship: () =>
     {
@@ -210,6 +237,12 @@ window.farfall = {
     screenOf: position => toScreen(toScene(position)),
     planet: planetStats,
     resetPlanet: resetPlanetStats,
+    budget: { patches: patchBudget, triangles: triangleBudget },
+    ground: position =>
+    {
+        const scale = (planetRadius + groundHeight(position)) / Math.hypot(position.x, position.y, position.z);
+        return { x: position.x * scale, y: position.y * scale, z: position.z * scale };
+    },
     setSun: setSunAngle,
     setAtmosphere,
 };

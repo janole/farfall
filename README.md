@@ -30,8 +30,8 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 - Node 22 or newer and [pnpm](https://pnpm.io) (pinned in `package.json`; `corepack enable` picks it up). Run `pnpm install` once, then `pnpm exec playwright install chromium` for the browser checks.
 - `pnpm run dev` starts a local dev server.
 - `pnpm run build` writes the playable game to `dist/index.html`, with every script and the stylesheet inlined so it opens from a file. `dist/` is not committed.
-- `pnpm run ok` runs what a change must pass: build, type check and lint with fixes. `pnpm run qa` is the same without fixing lint.
-- `pnpm run boot:check` opens the built page offline in headless Chromium and fails on page errors or a blank canvas. CI runs it; locally it is run by hand.
+- `pnpm run ok` runs what a change must pass: build, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
+- `pnpm run boot:check` opens the built page offline in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter. CI runs both; locally they are run by hand.
 
 `AGENTS.md` holds the rules for changes.
 

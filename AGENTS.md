@@ -6,10 +6,13 @@ Before finishing any code, package metadata or behavior-affecting
 change, run:
 
 ```bash
-pnpm run ok  # => build + typecheck + lint:fix
+pnpm run ok  # => build + typecheck + lint:fix + test
 ```
 
-`pnpm run qa` is the same without `--fix`.
+`pnpm run qa` is the same without `--fix`. `pnpm run test` runs the Node
+tests in `test/` without a browser: the planet's heights are deterministic,
+neighbouring patches meet on their shared edge, and the quadtree's levels
+stay within the patch budget.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
@@ -20,6 +23,12 @@ rather than while iterating, and not in parallel with other sessions' checks:
 - `boot:check` - when a change touches startup, the renderer setup, the page
   or the build. It opens the built page offline on the default backend and
   on the forced WebGL 2 fallback.
+- `descent:check` - when a change touches the flight model, the planet, its
+  worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
+  down to 50 m on WebGL 2 and fails on page errors, a state that is not a
+  number, a hole in the ground, patches or triangles over the budget, or a
+  ground point ahead of the resting ship moving more than half a pixel. It
+  takes a few minutes.
 
 They need Chromium once: `pnpm exec playwright install chromium`. CI runs
 `pnpm run qa:ci`, which is `qa` plus `test:browser`. Headless Chromium has no
@@ -36,6 +45,7 @@ Farfall is one browser game in a single root package, not a workspace:
 - `src/` - strict TypeScript modules.
 - `index.html`, `style.css` - the source page; it only runs through Vite.
 - `tools/` - Node scripts for the checks, run against the built game.
+- `test/` - Node tests of the pure modules, part of the gate.
 
 ## Ground Rules
 

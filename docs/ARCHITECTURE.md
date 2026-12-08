@@ -2,7 +2,7 @@
 
 ## Modules
 
-- `src/main.ts` - the frame loop, the fixed-step simulation, the HUD and the `window.farfall` handle for the checks.
+- `src/main.ts` - the frame loop, the fixed-step simulation, the HUD and the `window.farfall` handle for the checks, which can hold the loop so only a check steps and draws.
 - `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag, the height-based speed limit and the ground.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/view.ts` - the chase and cockpit camera.
@@ -11,7 +11,7 @@
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection.
 - `src/terrain.ts` - the planet's shape in 64 bits: radius, cube-sphere mapping, seeded height noise, ground colours and the patch builder. No three.js, so it runs in the worker and in Node.
-- `src/quadtree.ts` - the per-face quadtrees and the split and merge of levels for a camera position.
+- `src/quadtree.ts` - the per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
 - `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
 - `src/planet.ts` - the planet on screen: culling, requests to the worker, the patch cache, what is drawn, and `groundHeight`.
 - `src/scenery.ts` - the rock field and markers to fly over, and the stars.
