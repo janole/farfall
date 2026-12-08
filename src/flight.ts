@@ -51,7 +51,8 @@ export interface FlightSettings {
 const surfaceGravity = 9.81;
 /** The atmosphere's top above the ground, in metres; above it there is no drag. */
 export const atmosphereTop = 60_000;
-const scaleHeight = 8000;
+/** How far up the air thins by a factor of e, in metres. */
+export const scaleHeight = 8000;
 const dragCoefficient = 1.5e-4;
 /** How far the ship's centre stays above the ground when it rests on it. */
 const clearance = 2;

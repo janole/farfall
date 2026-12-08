@@ -14,13 +14,14 @@ import { groundHeight, planetRadius, planetStats, resetPlanetStats, updatePlanet
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
+import { atmosphereShown, setAtmosphere, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
 
 // The frame loop: read the controls, step the flight model at a fixed 60 Hz, draw the pose between
 // the last two steps, and write the HUD. The ship starts 2,000 km above the north pole with its
-// nose on the planet; 1-5 jump it to set heights over the spot it is above.
+// nose on the planet; 1-5 jump it to set heights over the spot it is above, and T moves the sun.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -41,6 +42,10 @@ interface CheckHandle {
     planet: () => PlanetStats;
     /** Starts the planet's peaks and build times afresh. */
     resetPlanet: () => void;
+    /** Sets the sun's angle from overhead at the north pole, in degrees. */
+    setSun: (degrees: number) => void;
+    /** Turns the atmosphere on or off. */
+    setAtmosphere: (on: boolean) => void;
 }
 
 declare global
@@ -50,6 +55,8 @@ declare global
     }
 }
 
+/** How far one press of T moves the sun, in degrees. */
+const sunStep = 15;
 /** The heights the jump keys put the ship at, in metres above the ground. */
 const jumpHeights = [50, 1000, 10_000, 100_000, 2_000_000] as const;
 const noseDown = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
@@ -81,6 +88,7 @@ function act(action: Action): void
     else if (action === "air") {settings.air = !settings.air;}
     else if (action === "view") {toggleView();}
     else if (action === "zeroThrottle") {setThrottle(0);}
+    else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
 
@@ -126,6 +134,7 @@ function writeHud(throttle: number): void
             `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,
             `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
             `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
+            `Sun       ${sunAngleNow().toFixed(0)}° from overhead at the pole${atmosphereShown() ? "" : " · no air"}`,
             `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
         ].join("\n");
     }
@@ -140,6 +149,7 @@ function writeHud(throttle: number): void
 function draw(): void
 {
     updatePlanet();
+    updateSky();
     placeBodies();
     render();
 }
@@ -200,5 +210,7 @@ window.farfall = {
     screenOf: position => toScreen(toScene(position)),
     planet: planetStats,
     resetPlanet: resetPlanetStats,
+    setSun: setSunAngle,
+    setAtmosphere,
 };
 requestAnimationFrame(frame);

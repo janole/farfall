@@ -17,6 +17,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | B | B | Air drag on / off |
 | C | Y | Chase / cockpit view |
 | 1–5 | | Jump to 50 m, 1 km, 10 km, 100 km or 2,000 km above the ground |
+| T | | Move the sun on by 15° (day, sunset, night at the pole) |
 
 In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. In Newtonian flight the ship keeps its speed and spin until thrust cancels them.
 

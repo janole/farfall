@@ -14,13 +14,14 @@
 - `src/quadtree.ts` - the per-face quadtrees and the split and merge of levels for a camera position.
 - `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
 - `src/planet.ts` - the planet on screen: culling, requests to the worker, the patch cache, what is drawn, and `groundHeight`.
-- `src/scenery.ts` - the rock field and markers to fly over, the stars and the lights.
+- `src/scenery.ts` - the rock field and markers to fly over, and the stars.
+- `src/sky.ts` - the sun, its light and disc, and the atmosphere in TSL: the sky shell and the haze every lit object gets through the scene's fog node.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, refine the planet's quadtrees, request and choose the patches to draw, place every body relative to the camera, draw.
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, refine the planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw.
 
 ## Invariants
 
@@ -30,4 +31,5 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - The flight model's ground is `groundHeight` in `src/planet.ts`: the height function the patches are built from, at the deepest level's spacing, so the deepest patches are exactly that ground.
 - Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
 - Patch vertices are relative to the patch's own origin, worked out in 64 bits; the patch is a body like every other object.
+- The sky's shaders work in units of the planet's radius; the camera's offsets from the planet and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10,000 km) on both backends.
