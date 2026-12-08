@@ -2,12 +2,23 @@
 
 A 3D sci-fi flight simulator for the browser: fly a ship through deep space and down to the surface of a planet.
 
-This is the world-frame test: the 600 km planet at real scale, a box for a ship and marker boxes from 5 m to 1,000 km away, to prove that one frame can hold all of them. There is nothing to fly yet.
+This is the flight test: a placeholder ship starts 2,000 km above a 600 km planet and can fly down to a field of rock pillars at the north pole and back, with no loading screen. The top speed grows with height, from 250 m/s at the ground to about 60 km/s 2,000 km up.
 
-| Key | Does |
-| --- | --- |
-| 1–5 | Jump between 2 m, 100 m, 10 km, 100 km and 2,000 km above the ground |
-| Arrow keys | Turn the camera |
+| Key | Gamepad | Does |
+| --- | --- | --- |
+| Mouse (click to capture) or arrow keys | Right stick | Pitch and yaw |
+| Q / E | LB / RB | Roll left / right |
+| W / S | RT / LT | Throttle lever up / down |
+| X | X | Throttle to zero |
+| A / D | Left stick sideways | Slide left / right |
+| R / F | Left stick up / down | Rise / sink |
+| M | A | Assisted / Newtonian flight |
+| G | Back | Gravity on / off |
+| B | B | Air drag on / off |
+| C | Y | Chase / cockpit view |
+| 1–5 | | Jump to 50 m, 1 km, 10 km, 100 km or 2,000 km above the ground |
+
+In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. In Newtonian flight the ship keeps its speed and spin until thrust cancels them.
 
 Open `dist/index.html` directly in a desktop browser. It is one self-contained file: everything is made in code and it runs offline. Build it once with `pnpm install` and `pnpm run build`.
 

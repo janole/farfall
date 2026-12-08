@@ -6,7 +6,9 @@ const roles = {
     sunlight: 0xfff1dc,
     spaceFill: 0x1a2240,
     planetLand: 0x6f8f5a,
+    rock: 0x8a7a66,
     ship: 0x9aa3b5,
+    shipTrim: 0xd8643a,
     marker: 0xff4fd8,
 } as const;
 

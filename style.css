@@ -29,3 +29,16 @@ canvas {
     padding: 1px 8px;
     background: rgb(5 6 12 / 80%);
 }
+#hud {
+    position: absolute;
+    top: 2%;
+    left: 2%;
+    margin: 0;
+    padding: 4px 10px;
+    color: #dfe8ff;
+    background: rgb(5 6 12 / 70%);
+    font:
+        500 clamp(10px, 1.7vmin, 15px)/1.45 ui-monospace,
+        monospace;
+    pointer-events: none;
+}
