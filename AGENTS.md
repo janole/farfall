@@ -1,0 +1,131 @@
+# AGENTS.md
+
+## Quality Gate
+
+Before finishing any code, package metadata or behavior-affecting
+change, run:
+
+```bash
+pnpm run ok  # => build + typecheck + lint:fix
+```
+
+`pnpm run qa` is the same without `--fix`.
+
+The checks against the built game in a headless browser are **manual**, not
+part of the gate: they render in software and heat the machine. Run them only
+when a change touches what they cover, one at a time, once near the end
+rather than while iterating, and not in parallel with other sessions' checks:
+
+- `pnpm run test:browser` - every browser check together.
+- `boot:check` - when a change touches startup, the renderer setup, the page
+  or the build. It opens the built page offline on the default backend and
+  on the forced WebGL 2 fallback.
+
+They need Chromium once: `pnpm exec playwright install chromium`. CI runs
+`pnpm run qa:ci`, which is `qa` plus `test:browser`. Headless Chromium has no
+WebGPU here, so the checks cover the WebGL 2 fallback; look at WebGPU in a
+real browser. For a look, prefer a screenshot of the built `dist/index.html`
+in a real browser.
+
+For documentation-only changes, do not run the full gate by default.
+
+## Project Overview
+
+Farfall is one browser game in a single root package, not a workspace:
+
+- `src/` - strict TypeScript modules.
+- `index.html`, `style.css` - the source page; it only runs through Vite.
+- `tools/` - Node scripts for the checks, run against the built game.
+
+## Ground Rules
+
+- **Keep the double-click launch.** `pnpm run build` must produce one
+  self-contained `dist/index.html` that opens from a file with networking off.
+- **Three.js as the renderer, no game engine.** It is used through
+  `three/webgpu` (`WebGPURenderer`, node materials, TSL for shaders), which
+  draws with WebGPU and falls back to WebGL 2. Everything must work on both;
+  `?renderer=webgl` forces the fallback. The game loop, world, flight model
+  and checks are ours. No other runtime dependencies (no physics engine)
+  without the operator's say.
+- Everything is made in code: no model, image or audio files, system fonts,
+  no network dependencies.
+- The canvas fills the window at the display's resolution, capped at two
+  device pixels per CSS pixel.
+- Only `src/renderer.ts` talks to the GPU and owns the camera's projection.
+- Modules share nothing through globals; `window.farfall` exists only for
+  the checks in `tools/`.
+
+## Working Agreement
+
+- Every change lands through a pull request against `main`. Branch from a
+  fresh `origin/main`, ideally in a worktree of its own. Hand-made branches
+  use the house prefixes (`feat/…`, `fix/…`, `refactor/…`, `chore/…`,
+  `docs/…`); an agent workspace keeps the `agent/…` branch it was created
+  with. One branch per change: never open a second one for the same work.
+- Write the PR body from `.github/PULL_REQUEST_TEMPLATE.md`; `gh pr create
+  --body-file` skips the template, so load it deliberately. Open PRs as
+  ready, not drafts.
+- Agents do the whole loop themselves with plain `gh`, under the owner's
+  login: `gh pr create`, then `gh pr merge <n> --squash`. No review or
+  approval step, no bot account, and no generic PR skill (such as
+  `open-pr`) whose rules would override these.
+- Merge with squash once `pnpm run ok` has passed locally; don't wait for CI.
+  The squash commit on `main` takes the PR title as its subject and the PR
+  body as its message, so name what the change covers in the title and keep
+  the body accurate up to the merge. GitHub deletes the head branch on merge.
+- If the branch falls behind `main`, merge `main` into it. Never rebase a
+  pushed branch, never force-push, never push to `main` directly.
+- Keep mechanical reformatting in its own PR, apart from hand-written changes.
+- Check each change in the built game in a browser, not just with the gate.
+- Run `pnpm run ok` before every PR. Run the manual browser checks that the
+  change calls for (see Quality Gate) once, near the end, rather than while
+  iterating, and say in the PR which ones ran.
+
+## Architecture Guardrails
+
+- Keep modules small and explicit. No speculative abstractions — unless the
+  user explicitly asks for one (e.g. "extract this into a primitive", "make
+  this reusable"). User intent overrides this default.
+- Drawing code and materials ask the palette for a role, never a literal
+  colour.
+
+## Style
+
+- TypeScript strict mode is authoritative.
+- Follow the existing ESLint/style rules: Allman braces, sorted single-line
+  imports, separate type imports, 4-space indent, double quotes, semicolons
+  and trailing commas on multiline.
+- Keep the explicit `.ts` import paths; Vite and `allowImportingTsExtensions`
+  rely on them.
+- Prefer explicit, small functions over speculative abstractions.
+- Add a one-liner JSDoc comment (`/** ... */`) to every exported function, type,
+  and class — skip only when the name alone is unambiguous (e.g. `isRecord`).
+- Keep comments concise and focused on non-obvious intent. Use the
+  `clean-comments` skill to prune comments that merely restate the code — it
+  keeps intent and TODOs, tightens overstated comments to a concise line,
+  treats JSDoc on exports as tooling surface, and flags comments that
+  contradict the code as defects to investigate.
+- Do not leave dead code (unused functions, unreachable branches). If a helper
+  isn't called, remove it.
+- Do not rewrite existing code for style. Only touch code that is directly
+  required by the task.
+- Do **not** remove TODO comments unless they are implemented or fixed.
+- Do **not** remove unrelated uncommented code.
+
+## Documentation
+
+Each doc has one audience and one job. Put a fact in exactly one place:
+
+- `README.md` - the front door: pitch, controls table, how to run it. Keep it
+  to about one screen. Never describe modules in it.
+- `docs/ARCHITECTURE.md` - one line per `src/` module, the frame loop and the
+  invariants. Create it when the first real modules land.
+- The code - rationale and per-module detail live in the module's header
+  comment and the one-line JSDoc on its exports, not in a doc.
+
+Per change, update only what it touches: a new or changed control is one row
+in the README controls table; a new command or check goes into this file's
+Quality Gate. Rewrite instead of appending.
+
+Keep committed docs self-contained. A reader should not need private plans,
+local notes, or another repository to understand the rationale.

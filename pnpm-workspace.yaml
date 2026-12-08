@@ -1,0 +1,5 @@
+# Supply-chain hardening:
+# - minimumReleaseAge delays very new releases (minutes) to reduce zero-day blast radius.
+minimumReleaseAge: 5760
+# - savePrefix "" pins newly added dependencies exactly (no ^/~ drift).
+savePrefix: ""
