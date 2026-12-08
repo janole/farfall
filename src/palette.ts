@@ -6,6 +6,8 @@ const roles = {
     sunlight: 0xfff1dc,
     spaceFill: 0x1a2240,
     planetLand: 0x6f8f5a,
+    ship: 0x9aa3b5,
+    marker: 0xff4fd8,
 } as const;
 
 /** A colour's role name. */

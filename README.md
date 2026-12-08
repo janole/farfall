@@ -2,7 +2,12 @@
 
 A 3D sci-fi flight simulator for the browser: fly a ship through deep space and down to the surface of a planet.
 
-This is the scaffold: a placeholder planet in front of a starfield that proves the page, the renderer, the palette and the frame loop. There is nothing to fly yet.
+This is the world-frame test: the 600 km planet at real scale, a box for a ship and marker boxes from 5 m to 1,000 km away, to prove that one frame can hold all of them. There is nothing to fly yet.
+
+| Key | Does |
+| --- | --- |
+| 1–5 | Jump between 2 m, 100 m, 10 km, 100 km and 2,000 km above the ground |
+| Arrow keys | Turn the camera |
 
 Open `dist/index.html` directly in a desktop browser. It is one self-contained file: everything is made in code and it runs offline. Build it once with `pnpm install` and `pnpm run build`.
 

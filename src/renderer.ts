@@ -1,3 +1,4 @@
+import type { Vector3 } from "three/webgpu";
 import { Color, PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
@@ -5,6 +6,12 @@ import { color } from "./palette.ts";
 // The one place that talks to the GPU. three.js's WebGPURenderer draws with WebGPU where the
 // browser has it and falls back to WebGL 2 where it doesn't; `?renderer=webgl` forces the
 // fallback, so both paths can be compared on one machine.
+//
+// Depth: one frame holds a ship a couple of metres away and a planet 2,000 km away, so the near
+// plane is 1 m and the far plane 10,000 km. A reversed depth buffer (a 32-bit float depth target,
+// 1 at the near plane falling towards 0) keeps about the same relative precision at every distance,
+// which is enough for that range on both backends. On WebGL 2 it needs EXT_clip_control; without it
+// three.js falls back to an ordinary depth buffer and warns.
 
 const view = document.querySelector("canvas");
 if (!view) {throw new Error("Farfall needs its <canvas> in the page.");}
@@ -15,14 +22,14 @@ export const canvas: HTMLCanvasElement = view;
 export type Backend = "webgpu" | "webgl";
 
 const forceWebGL = new URLSearchParams(location.search).get("renderer") === "webgl";
-const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: "high-performance" });
+const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: "high-performance", reversedDepthBuffer: true });
 
 /** The scene everything is added to. */
 export const scene = new Scene();
 scene.background = new Color(color("space"));
 
-/** The camera the frame is drawn from. */
-export const camera = new PerspectiveCamera(60, 1, 0.1, 10_000);
+/** The camera the frame is drawn from. It stays at the scene's origin and only rotates. */
+export const camera = new PerspectiveCamera(60, 1, 1, 10_000_000);
 
 // Above two device pixels per CSS pixel the extra fill cost buys nothing visible.
 const maxPixelRatio = 2;
@@ -42,6 +49,20 @@ export async function startRenderer(): Promise<Backend>
     resize();
     window.addEventListener("resize", resize);
     return "isWebGPUBackend" in renderer.backend ? "webgpu" : "webgl";
+}
+
+/** Whether the depth buffer really is reversed; WebGL 2 without EXT_clip_control can't do it. */
+export function depthReversed(): boolean
+{
+    return renderer.reversedDepthBuffer;
+}
+
+/** Where a scene position lands on the canvas, in device pixels from the top left. */
+export function toScreen(position: Vector3): { x: number; y: number }
+{
+    camera.updateMatrixWorld();
+    const ndc = position.clone().project(camera);
+    return { x: (ndc.x + 1) / 2 * canvas.width, y: (1 - ndc.y) / 2 * canvas.height };
 }
 
 /** Draws the scene. */

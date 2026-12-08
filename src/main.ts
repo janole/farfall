@@ -1,20 +1,25 @@
-import { BufferAttribute, BufferGeometry, DirectionalLight, HemisphereLight, IcosahedronGeometry, Mesh, MeshStandardMaterial, Points, PointsMaterial } from "three/webgpu";
-
 import type { SceneClock } from "./clock.ts";
-import { advanceClock, clock, setClock } from "./clock.ts";
-import { color } from "./palette.ts";
+import { advanceClock, setClock } from "./clock.ts";
+import { placeBodies, toScene } from "./origin.ts";
 import type { Backend } from "./renderer.ts";
-import { camera, canvas, render, scene, startRenderer } from "./renderer.ts";
+import { canvas, depthReversed, render, startRenderer, toScreen } from "./renderer.ts";
+import type { View } from "./test-scene.ts";
+import { altitudes, currentView, nearMarkerPosition, setView } from "./test-scene.ts";
+import type { WorldVec } from "./world.ts";
 
-// Placeholder scene: a faceted planet turning in front of a starfield proves the page, the
-// renderer on either backend, the palette and the frame loop. The flight spike replaces it.
+// The world-frame test scene with debug keys: 1-5 jump between the ground and 2,000 km up, the
+// arrow keys turn the camera. The flight model replaces the keys.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
     canvas: HTMLCanvasElement;
     backend: Backend;
+    depthReversed: boolean;
     draw: () => void;
     setClock: (time: Partial<SceneClock>) => void;
+    setView: (view: Partial<View>) => void;
+    nearMarker: () => WorldVec;
+    screenOf: (position: WorldVec) => { x: number; y: number };
 }
 
 declare global
@@ -24,56 +29,57 @@ declare global
     }
 }
 
-// A cheap deterministic hash to [0, 1), so the stars sit in the same place on every machine.
-function hash(n: number): number
-{
-    const s = Math.sin(n * 127.1 + 311.7) * 43_758.5453;
-    return s - Math.floor(s);
-}
+// Radians per second while an arrow key is held.
+const turnRate = 0.5;
+const held = new Set<string>();
 
-function makeStars(count: number, radius: number): Points
+window.addEventListener("keydown", event =>
 {
-    const positions = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++)
-    {
-        // Uniform on a sphere: an even height and an even angle around it.
-        const y = 2 * hash(i * 2) - 1;
-        const angle = 2 * Math.PI * hash(i * 2 + 1);
-        const ring = Math.sqrt(1 - y * y);
-        positions.set([radius * ring * Math.cos(angle), radius * y, radius * ring * Math.sin(angle)], i * 3);
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new BufferAttribute(positions, 3));
-    return new Points(geometry, new PointsMaterial({ color: color("star"), sizeAttenuation: false }));
-}
+    const preset = /^Digit([1-5])$/.exec(event.code)?.[1];
+    if (preset) {setView({ altitude: altitudes[Number(preset) - 1] });}
+    else if (event.code.startsWith("Arrow")) {held.add(event.code); event.preventDefault();}
+});
+window.addEventListener("keyup", event => held.delete(event.code));
+window.addEventListener("blur", () => { held.clear(); });
 
-const planet = new Mesh(new IcosahedronGeometry(1, 3), new MeshStandardMaterial({ color: color("planetLand"), flatShading: true, roughness: 1 }));
-const sun = new DirectionalLight(color("sunlight"), 3);
-sun.position.set(5, 2, 4);
-scene.add(makeStars(3000, 5000), planet, sun, new HemisphereLight(color("spaceFill"), color("space"), 0.6));
-camera.position.set(0, 0.4, 3.2);
-camera.lookAt(0, 0, 0);
-
-function draw(): void
+function turn(dt: number): void
 {
-    planet.rotation.y = clock.play * 0.05;
-    render();
+    const step = turnRate * dt;
+    const { yaw, pitch } = currentView();
+    const right = Number(held.has("ArrowRight")) - Number(held.has("ArrowLeft"));
+    const upward = Number(held.has("ArrowUp")) - Number(held.has("ArrowDown"));
+    if (right || upward) {setView({ yaw: yaw - right * step, pitch: pitch + upward * step });}
 }
 
 const backend = await startRenderer();
-const hint = document.querySelector("#renderer");
-if (hint) {hint.textContent = backend === "webgpu" ? "WebGPU" : "WebGL 2";}
+const status = document.querySelector("#status");
+const backendName = backend === "webgpu" ? "WebGPU" : "WebGL 2";
+const depthName = depthReversed() ? "reversed depth" : "standard depth";
+
+function formatAltitude(metres: number): string
+{
+    return metres < 1000 ? `${metres.toFixed(0)} m` : `${(metres / 1000).toLocaleString("en")} km`;
+}
+
+function draw(): void
+{
+    placeBodies();
+    render();
+    if (status) {status.textContent = `Altitude ${formatAltitude(currentView().altitude)} · ${backendName} · ${depthName} · 1–5 height, arrows look`;}
+}
 
 let previous: number | null = null;
 
 function frame(now: number): void
 {
-    // A background tab can hand back seconds at once; ambient motion shouldn't leap.
-    advanceClock(Math.min((now - (previous ?? now)) / 1000, 0.1));
+    // A background tab can hand back seconds at once; motion shouldn't leap.
+    const dt = Math.min((now - (previous ?? now)) / 1000, 0.1);
     previous = now;
+    advanceClock(dt);
+    turn(dt);
     draw();
     requestAnimationFrame(frame);
 }
 
-window.farfall = { canvas, backend, draw, setClock };
+window.farfall = { canvas, backend, depthReversed: depthReversed(), draw, setClock, setView, nearMarker: nearMarkerPosition, screenOf: position => toScreen(toScene(position)) };
 requestAnimationFrame(frame);
