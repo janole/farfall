@@ -1,4 +1,4 @@
-import type { Terrain } from "./terrain.ts";
+import type { SurfaceKind, Terrain } from "./terrain.ts";
 import { heightAt, makeTerrain } from "./terrain.ts";
 import type { WorldVec } from "./world.ts";
 
@@ -46,9 +46,20 @@ export function sunBearing(degrees: number): WorldVec
     return { x: Math.sin(a) * Math.cos(bearing), y: Math.cos(a), z: Math.sin(a) * Math.sin(bearing) };
 }
 
-function planet(name: string, index: number, position: WorldVec, radius: number, seed: number, relief: number, gravity: number, air: number): Planet
+/** How a body's ground looks: its kind, its sea level (null for none) and how far its spin axis leans from +y, in degrees. */
+interface Look {
+    kind: SurfaceKind;
+    seaLevel: number | null;
+    tilt: number;
+}
+
+// The spin axis leans from +y towards +z, so the jump spot over +y sits at a middle latitude
+// rather than on an ice cap.
+function planet(name: string, index: number, position: WorldVec, radius: number, seed: number, relief: number, gravity: number, air: number, look: Look): Planet
 {
-    return { name, index, position, radius, terrain: makeTerrain({ radius, seed, relief }), gravity, air };
+    const lean = look.tilt * Math.PI / 180;
+    const axis = [0, Math.cos(lean), Math.sin(lean)] as const;
+    return { name, index, position, radius, terrain: makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis }), gravity, air };
 }
 
 const toSun = sunBearing(startSunAngle);
@@ -57,12 +68,12 @@ const homeCentre = { x: -toSun.x * sunDistance, y: -toSun.y * sunDistance, z: -t
 /** The sun, at the world frame's origin until T moves it. Its disc is drawn at 0.7° across, larger than real. */
 export const sun: Star = { position: { x: 0, y: 0, z: 0 }, radius: 120_000_000 };
 
-/** The Earth-like home planet: the flight spike's 600 km world. */
-export const home = planet("Home", 0, homeCentre, 600_000, 20_395_831, 1, 9.81, 1);
-/** The home planet's airless moon, 40,000 km away. */
-export const moon = planet("Moon", 1, { x: homeCentre.x + 28_000_000, y: homeCentre.y + 6_000_000, z: homeCentre.z - 28_000_000 }, 170_000, 7_310_442, 0.6, 1.6, 0);
-/** A stand-in for the red desert planet with a thin atmosphere, about 3 million km away and further from the sun. */
-export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3);
+/** The Earth-like home planet: the flight spike's 600 km world, with seas covering about two thirds of it. */
+export const home = planet("Home", 0, homeCentre, 600_000, 20_395_831, 1, 9.81, 1, { kind: "earth", seaLevel: 250, tilt: 50 });
+/** The home planet's airless, cratered moon, 40,000 km away. */
+export const moon = planet("Moon", 1, { x: homeCentre.x + 28_000_000, y: homeCentre.y + 6_000_000, z: homeCentre.z - 28_000_000 }, 170_000, 7_310_442, 0.6, 1.6, 0, { kind: "moon", seaLevel: null, tilt: 30 });
+/** The red desert planet with a thin atmosphere, about 3 million km away and further from the sun. */
+export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3, { kind: "desert", seaLevel: null, tilt: 35 });
 
 /** Every body with a surface, in index order. */
 export const planets: readonly Planet[] = [home, moon, desert];

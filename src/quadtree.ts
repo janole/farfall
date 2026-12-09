@@ -35,6 +35,13 @@ export const triangleBudget = 800_000;
 export const splitFactor = 1.6;
 /** It merges back beyond this many. */
 const mergeFactor = splitFactor * 1.15;
+/**
+ * The first few levels split this many times further out: a planet seen whole from orbit needs
+ * finer vertex colours for its coastlines and ice than the ground near the camera does, and those
+ * levels are few and mostly behind the horizon near the ground.
+ */
+const coarseBoost = 2;
+const coarseLevels = 3;
 
 // The bounding sphere from a 3 × 3 grid of ground samples at the node's own spacing, widened by a
 // margin for peaks between the samples; ample, as it only decides splits and culling.
@@ -101,7 +108,7 @@ export function beyondHorizon(node: QuadNode, eye: WorldVec): boolean
 export function refine(node: QuadNode, eye: WorldVec): void
 {
     const distance = nodeDistance(node, eye);
-    const width = patchSize(node.terrain.radius, node.level);
+    const width = patchSize(node.terrain.radius, node.level) * (node.level < coarseLevels ? coarseBoost : 1);
     if (node.children && distance > mergeFactor * width)
     {
         node.children = null;

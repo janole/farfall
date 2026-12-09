@@ -45,7 +45,7 @@ const starStreakLength = 0.02;
 const beaconRadius = 3;
 /** The smallest beacon, in CSS pixels across. */
 const beaconSize = 4;
-const beaconColours: Record<string, Role> = { Home: "planetLand", Moon: "rock", Desert: "lowland" };
+const beaconColours: Record<string, Role> = { Home: "shallowSea", Moon: "moonHighland", Desert: "desertSand" };
 
 function fract1(n: number): number
 {

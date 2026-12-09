@@ -1,5 +1,5 @@
-import type { Role } from "./palette.ts";
-import { color } from "./palette.ts";
+import type { Features } from "./surface.ts";
+import { colourLevel, surfaceColour } from "./surface.ts";
 
 // A planet's shape, worked out in 64-bit JS numbers so the worker that builds patches and the
 // flight model that stands on the ground agree to the last bit. Nothing here touches three.js or
@@ -11,8 +11,10 @@ import { color } from "./palette.ts";
 // patches of 32 × 32 quads. Grid coordinates are dyadic fractions of a face, so two patches compute
 // a shared edge vertex from identical numbers, across faces too. Heights are seeded fractal noise
 // on the unit sphere: broad continents, ridged mountains masked by them, and fine detail down to a
-// few metres. A patch leaves out the octaves too fine for its vertex spacing, so the deepest level
-// is exactly the ground the ship stands on.
+// few metres. On top of that each kind of body has its own shapes: craters on the moon, canyons
+// and dunes on the desert planet. A patch leaves out the octaves too fine for its vertex spacing,
+// so the deepest level is exactly the ground the ship stands on. A body with a sea stands the ship
+// on the water: the ground is never below sea level, and the sea floor only colours the water.
 
 /** Quads along a patch's side. */
 export const patchQuads = 32;
@@ -25,11 +27,19 @@ export const patchVertices = side * side + 4 * side;
 /** Triangles in one patch, skirts included. */
 export const patchTriangles = 2 * patchQuads * patchQuads + 4 * 2 * patchQuads;
 
-/** What makes one planet's ground: its radius in metres, its seed and how much its heights are scaled. */
+/** Which shapes and colours a body's ground gets. */
+export type SurfaceKind = "earth" | "moon" | "desert";
+
+/** What makes one planet's ground: its radius in metres, its seed, how much its heights are scaled, its kind and look. */
 export interface TerrainParams {
     radius: number;
     seed: number;
     relief: number;
+    kind: SurfaceKind;
+    /** The sea's height above the radius in metres, or null for a body without one. */
+    seaLevel: number | null;
+    /** The unit spin axis, from which latitude and so the climate are measured. */
+    axis: readonly [number, number, number];
 }
 
 /** A planet's ground, ready to sample: its parameters and the noise tables its seed gives. */
@@ -116,8 +126,9 @@ export function makeTerrain(params: TerrainParams): Terrain
         [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0];
     }
     for (let i = 0; i < 512; i++) {perm[i] = order[i & 255] ?? 0;}
-    const offsets = Array.from({ length: 64 }, () => 1000 * next());
-    const heightRange = { min: -2500 * params.relief, max: 9500 * params.relief };
+    const offsets = Array.from({ length: 80 }, () => 1000 * next());
+    const low = params.kind === "moon" ? -5000 : params.kind === "desert" ? -4500 : -2500;
+    const heightRange = { min: Math.max(low * params.relief, params.seaLevel ?? -Infinity), max: 9500 * params.relief };
     return { ...params, heightRange, finestSpacing: levelSpacing(params.radius, maxLevel), perm, offsets };
 }
 
@@ -212,44 +223,105 @@ function smoothstep(edge0: number, edge1: number, x: number): number
     return t * t * (3 - 2 * t);
 }
 
-/** A planet's ground height above its radius at a unit direction, showing only what a vertex spacing can. */
-export function heightAt(terrain: Terrain, x: number, y: number, z: number, spacing: number): number
+/** A cheap hash of a lattice cell and a salt to [0, 1), from the seed's permutation table. */
+function cellHash(perm: Uint8Array, x: number, y: number, z: number, salt: number): number
+{
+    const p = (i: number): number => perm[i & 511] ?? 0;
+    return p(p(p(p(x & 255) + (y & 255)) + (z & 255)) + salt) / 256 + p(p(p(z & 255) + (x & 255) + salt) + (y & 255)) / 65_536;
+}
+
+const craterOctaves = 12;
+
+// Craters as octaves of a lattice in space: a cell holds one more often the smaller the octave, so
+// there are a few broad basins and many small pits. Its centre is kept far enough inside the cell
+// that the bowl and rim never reach the next one, so each octave looks up one cell. A bowl a fifth
+// as deep as it is wide, a raised rim and a gentle fall-off outside. Returns the height in metres
+// and writes the colour's cue: bright fresh ground round the young third, dark floors elsewhere.
+function craters(terrain: Terrain, x: number, y: number, z: number, spacing: number, features: Features | undefined): number
+{
+    let [height, frequency, cue] = [0, 3, 0];
+    for (let o = 0; o < craterOctaves; o++, frequency *= 2)
+    {
+        const weight = octaveWeight(terrain.radius, frequency * 4, spacing);
+        // The colour shows a crater a few levels before its shape can, so craters read from afar.
+        const seen = octaveWeight(terrain.radius, frequency * 2, spacing);
+        if (seen <= 0) {break;}
+        const shift = terrain.offsets[32 + o] ?? 0;
+        const [px, py, pz] = [x * frequency + shift, y * frequency - shift, z * frequency + shift * 0.7];
+        const [cx, cy, cz] = [Math.floor(px), Math.floor(py), Math.floor(pz)];
+        const roll = cellHash(terrain.perm, cx, cy, cz, o);
+        if (roll > 0.55 + 0.02 * o) {continue;}
+        const r = 0.08 + 0.11 * cellHash(terrain.perm, cx, cy, cz, o + 40) ** 2;
+        const dx = px - cx - 0.35 - 0.3 * cellHash(terrain.perm, cx, cy, cz, o + 80);
+        const dy = py - cy - 0.35 - 0.3 * cellHash(terrain.perm, cx, cy, cz, o + 120);
+        const dz = pz - cz - 0.35 - 0.3 * cellHash(terrain.perm, cx, cy, cz, o + 160);
+        const d = Math.hypot(dx, dy, dz) / r;
+        if (d >= 1.8) {continue;}
+        const shape = d < 1 ? 1.25 * smoothstep(0, 1, d) ** 2 - 1 : 0.25 * (1 - smoothstep(1, 1.8, d));
+        height += weight * shape * 0.2 * r * terrain.radius / frequency;
+        const young = roll < 0.16 + 0.01 * o;
+        const mark = young ? (1 - smoothstep(0.9, 1.8, d)) * smoothstep(0.3, 0.9, d) : -(1 - smoothstep(0.4, 0.85, d));
+        if (Math.abs(seen * mark) > Math.abs(cue)) {cue = seen * mark;}
+    }
+    if (features) {features.crater = cue;}
+    return height;
+}
+
+// Canyons where a noise band crosses zero, cut into the highlands with stepped walls, and dunes in
+// the low basins: crests across a wind direction, bent by noise, at two sizes.
+function desertShapes(terrain: Terrain, x: number, y: number, z: number, spacing: number, land: number, features: Features | undefined): number
+{
+    const canyonWeight = octaveWeight(terrain.radius, 40 * 4, spacing);
+    const n = bandSum(terrain, canyonBand, x, y, z, spacing, false);
+    const cut = 1 - smoothstep(0.02, 0.08, Math.abs(n));
+    const plateau = smoothstep(-0.05, 0.15, land);
+    const canyon = plateau * (canyonWeight * cut + (1 - canyonWeight) * 0.1);
+    let lowland = 1 - smoothstep(-0.15, 0.05, land);
+    const warp = noise(terrain.perm, x * 30, y * 30, z * 30);
+    const along = (x * 0.48 + y * 0.6 + z * 0.64) * terrain.radius;
+    // Dunes stay out of the canyons, and their sharp crests fade in a level early so they don't alias.
+    lowland *= 1 - cut * plateau;
+    let dunes = 0;
+    for (const [wavelength, amplitude] of [[340, 22], [45, 2.5]] as const)
+    {
+        const weight = octaveWeight(terrain.radius, 3 * terrain.radius / wavelength, spacing);
+        if (weight <= 0) {continue;}
+        const crest = (1 - Math.abs(Math.sin(Math.PI * along / wavelength + 4 * warp))) ** 1.5;
+        dunes += weight * amplitude * (crest - 0.45);
+    }
+    // The colour sees the canyon at every level, so it shows from orbit as a dark line.
+    if (features) {[features.canyon, features.dune] = [plateau * cut, lowland * dunes / 22];}
+    return terrain.relief * (lowland * dunes - 1800 * canyon);
+}
+
+const canyonBand: Band = { frequency: 9, octaves: 4, gain: 0.45, seed: 48 };
+
+/** The ground's height above the radius at a unit direction, sea floor included, showing only what a vertex spacing can; fills in its features when asked. */
+export function terrainHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, features?: Features): number
 {
     const land = bandSum(terrain, continents, x, y, z, spacing, false);
     const highland = smoothstep(0.02, 0.3, land);
     const crest = Math.max(0, bandSum(terrain, ridges, x, y, z, spacing, true) - 0.3) / 0.7;
     const rough = bandSum(terrain, detail, x, y, z, spacing, false);
-    return terrain.relief * (2200 * land + 7500 * highland * crest * crest + 260 * (0.4 + highland) * rough);
+    let height = terrain.relief * (2200 * land + 7500 * highland * crest * crest + 260 * (0.4 + highland) * rough);
+    if (features) {Object.assign(features, { land, crest, crater: 0, canyon: 0, dune: 0 });}
+    if (terrain.kind === "moon") {height += craters(terrain, x, y, z, spacing, features);}
+    else if (terrain.kind === "desert") {height += desertShapes(terrain, x, y, z, spacing, land, features);}
+    return height;
 }
 
-// Palette roles as linear-light RGB for vertex colours: three.js treats palette colours as sRGB
-// and vertex colours as linear.
-function linear(role: Role): [number, number, number]
+/** A planet's ground height above its radius at a unit direction, showing only what a vertex spacing can; on the sea it is the water's surface. */
+export function heightAt(terrain: Terrain, x: number, y: number, z: number, spacing: number): number
 {
-    const hex = color(role);
-    const channel = (shift: number): number =>
-    {
-        const c = (hex >> shift & 255) / 255;
-        return c <= 0.040_45 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    return [channel(16), channel(8), channel(0)];
+    const height = terrainHeight(terrain, x, y, z, spacing);
+    return terrain.seaLevel === null ? height : Math.max(height, terrain.seaLevel);
 }
 
-const [lowland, grass, rock, snow] = [linear("lowland"), linear("planetLand"), linear("rock"), linear("snow")];
-
-function mix(a: number[], b: readonly number[], t: number): void
+/** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency. */
+export function fieldAt(terrain: Terrain, x: number, y: number, z: number, frequency: number, salt: number): number
 {
-    for (let i = 0; i < 3; i++) {a[i] = lerp(a[i] ?? 0, b[i] ?? 0, t);}
-}
-
-// The ground's colour by height and slope (0 flat, 1 a vertical wall): low basins, grass, bare
-// rock on steep slopes and high up, snow on the high flats.
-function groundColour(height: number, slope: number, out: number[]): void
-{
-    out.splice(0, 3, ...lowland);
-    mix(out, grass, smoothstep(-600, 200, height));
-    mix(out, rock, Math.max(smoothstep(0.18, 0.32, slope), smoothstep(2500, 4000, height)));
-    mix(out, snow, smoothstep(4500, 5500, height) * (1 - smoothstep(0.3, 0.45, slope)));
+    const band: Band = { frequency, octaves: 4, gain: 0.5, seed: 56 + salt };
+    return bandSum(terrain, band, x, y, z, 0, false) * 1.6;
 }
 
 /** Which patch to build: a body, a face, a level and the patch's column and row on that level. */
@@ -271,6 +343,10 @@ export interface PatchData {
     positions: Float32Array;
     normals: Float32Array;
     colours: Float32Array;
+    /** Each vertex's place in the ground shader's detail noise, which repeats every detailPeriod metres. */
+    details: Float32Array;
+    /** How deep the water is over each vertex in metres; negative on land and ice. */
+    water: Float32Array;
     /** Distance from the origin to the furthest vertex. */
     radius: number;
     minHeight: number;
@@ -288,16 +364,103 @@ export function patchKey(body: number, face: number, level: number, x: number, y
 // The grid is worked out with a one-vertex border so normals at the edges see their neighbours.
 const border = side + 2;
 
-/** Builds one patch of a planet: heights, normals, colours and skirts. */
-export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
+function slopeOf(gradientA: number, gradientB: number): number
 {
-    const start = performance.now();
+    return 1 - 1 / Math.sqrt(1 + gradientA * gradientA + gradientB * gradientB);
+}
+
+// The raw ground's rise per metre between a grid point's neighbours on either side, `step` apart
+// in the arrays.
+function gradient(raw: Float64Array, up: Float64Array, k: number, step: number, radius: number): number
+{
+    let distance = 0;
+    for (let c = 0; c < 3; c++) {distance += ((up[(k + step) * 3 + c] ?? 0) - (up[(k - step) * 3 + c] ?? 0)) ** 2;}
+    return ((raw[k + step] ?? 0) - (raw[k - step] ?? 0)) / (Math.sqrt(distance) * radius);
+}
+
+/** What a vertex is coloured from: the raw height, the slope and the height function's features. */
+interface ColourSample {
+    height: number;
+    slope: number;
+    features: Features;
+}
+
+function blankFeatures(): Features
+{
+    return { land: 0, crest: 0, crater: 0, canyon: 0, dune: 0 };
+}
+
+// Below the colour level a patch is coloured from the colour level's grid, worked out over the
+// patch's part of it and interpolated, so a point gets the same colour on every deeper level and
+// nothing pops close up; finer detail is the ground shader's.
+function colourGrid(terrain: Terrain, request: PatchRequest): (i: number, j: number) => ColourSample
+{
+    const shift = request.level - colourLevel;
+    const cells = patchQuads >> shift;
+    const width = cells + 3;
+    const spacing = levelSpacing(terrain.radius, colourLevel);
+    const raw = new Float64Array(width * width);
+    const up = new Float64Array(width * width * 3);
+    const traits: Features[] = [];
+    const direction = [0, 0, 0];
+    for (let j = 0; j < width; j++)
+    {
+        const v = gridCoordinate(colourLevel, request.y * cells + j - 1);
+        for (let i = 0; i < width; i++)
+        {
+            const [dx = 0, dy = 0, dz = 0] = faceDirection(request.face, gridCoordinate(colourLevel, request.x * cells + i - 1), v, direction);
+            const features = blankFeatures();
+            raw[j * width + i] = terrainHeight(terrain, dx, dy, dz, spacing, features);
+            traits[j * width + i] = features;
+            up.set(direction, (j * width + i) * 3);
+        }
+    }
+    const slopes = new Float64Array(width * width);
+    for (let j = 1; j < width - 1; j++)
+    {
+        for (let i = 1; i < width - 1; i++)
+        {
+            const k = j * width + i;
+            slopes[k] = slopeOf(gradient(raw, up, k, 1, terrain.radius), gradient(raw, up, k, width, terrain.radius));
+        }
+    }
+    const keys = Object.keys(blankFeatures()) as (keyof Features)[];
+    return (i, j) =>
+    {
+        const [gx, gy] = [i / 2 ** shift, j / 2 ** shift];
+        const [ci, cj] = [Math.min(Math.floor(gx), cells - 1), Math.min(Math.floor(gy), cells - 1)];
+        const [fx, fy] = [gx - ci, gy - cj];
+        const k = (cj + 1) * width + ci + 1;
+        const corners = [[k, (1 - fx) * (1 - fy)], [k + 1, fx * (1 - fy)], [k + width, (1 - fx) * fy], [k + width + 1, fx * fy]] as const;
+        const sample: ColourSample = { height: 0, slope: 0, features: blankFeatures() };
+        for (const [corner, weight] of corners)
+        {
+            sample.height += weight * (raw[corner] ?? 0);
+            sample.slope += weight * (slopes[corner] ?? 0);
+            const features = traits[corner] ?? blankFeatures();
+            for (const key of keys) {sample.features[key] += weight * features[key];}
+        }
+        return sample;
+    };
+}
+
+/** The shader's detail noise repeats every this many metres, so a patch can hand it coordinates small enough for 32-bit floats. */
+export const detailPeriod = 4096;
+
+/** A patch's grid with its one-vertex border: world positions, up directions, ground and raw heights, features. */
+interface Grid {
+    world: Float64Array;
+    up: Float64Array;
+    heights: Float64Array;
+    raw: Float64Array;
+    traits: Features[];
+}
+
+function sampleGrid(terrain: Terrain, request: PatchRequest, spacing: number): Grid
+{
     const { face, level, x, y } = request;
     const planetRadius = terrain.radius;
-    const spacing = levelSpacing(planetRadius, level);
-    const world = new Float64Array(border * border * 3);
-    const up = new Float64Array(border * border * 3);
-    const heights = new Float64Array(border * border);
+    const grid: Grid = { world: new Float64Array(border * border * 3), up: new Float64Array(border * border * 3), heights: new Float64Array(border * border), raw: new Float64Array(border * border), traits: [] };
     const direction = [0, 0, 0];
     for (let j = 0; j < border; j++)
     {
@@ -306,21 +469,41 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
         {
             const u = gridCoordinate(level, x * patchQuads + i - 1);
             const [dx = 0, dy = 0, dz = 0] = faceDirection(face, u, v, direction);
-            const h = heightAt(terrain, dx, dy, dz, spacing);
             const k = j * border + i;
-            heights[k] = h;
-            up.set(direction, k * 3);
-            world.set([dx * (planetRadius + h), dy * (planetRadius + h), dz * (planetRadius + h)], k * 3);
+            const features = blankFeatures();
+            const raw = terrainHeight(terrain, dx, dy, dz, spacing, features);
+            const h = terrain.seaLevel === null ? raw : Math.max(raw, terrain.seaLevel);
+            grid.raw[k] = raw;
+            grid.traits[k] = features;
+            grid.heights[k] = h;
+            grid.up.set(direction, k * 3);
+            grid.world.set([dx * (planetRadius + h), dy * (planetRadius + h), dz * (planetRadius + h)], k * 3);
         }
     }
+    return grid;
+}
+
+/** Builds one patch of a planet: heights, normals, colours, water depths, detail coordinates and skirts. */
+export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
+{
+    const start = performance.now();
+    const { level } = request;
+    const planetRadius = terrain.radius;
+    const spacing = levelSpacing(planetRadius, level);
+    const fine = level > colourLevel ? colourGrid(terrain, request) : null;
+    const { world, up, heights, raw, traits } = sampleGrid(terrain, request, spacing);
 
     const centre = ((patchQuads / 2 + 1) * border + patchQuads / 2 + 1) * 3;
     const origin: [number, number, number] = [world[centre] ?? 0, world[centre + 1] ?? 0, world[centre + 2] ?? 0];
+    const wrapped = origin.map(o => o - Math.floor(o / detailPeriod) * detailPeriod);
     const positions = new Float32Array(patchVertices * 3);
     const normals = new Float32Array(patchVertices * 3);
     const colours = new Float32Array(patchVertices * 3);
+    const details = new Float32Array(patchVertices * 3);
+    const water = new Float32Array(patchVertices);
     const skirtDepth = spacing + 2;
     const tint = [0, 0, 0];
+    const here = [0, 0, 0];
     let [minHeight, maxHeight, radius] = [Infinity, -Infinity, 0];
 
     const at = (array: Float64Array, k: number, c: number): number => array[k * 3 + c] ?? 0;
@@ -329,6 +512,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
         for (let c = 0; c < 3; c++)
         {
             positions[target * 3 + c] = at(world, k, c) - at(up, k, c) * drop - (origin[c] ?? 0);
+            details[target * 3 + c] = (wrapped[c] ?? 0) + (positions[target * 3 + c] ?? 0);
         }
         radius = Math.max(radius, Math.hypot(positions[target * 3] ?? 0, positions[target * 3 + 1] ?? 0, positions[target * 3 + 2] ?? 0));
     };
@@ -346,16 +530,25 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             let [nx, ny, nz] = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
             const length = Math.hypot(nx, ny, nz);
             [nx, ny, nz] = [nx / length, ny / length, nz / length];
-            normals.set([nx, ny, nz], target * 3);
             const h = heights[k] ?? 0;
             minHeight = Math.min(minHeight, h);
             maxHeight = Math.max(maxHeight, h);
-            groundColour(h, 1 - (nx * at(up, k, 0) + ny * at(up, k, 1) + nz * at(up, k, 2)), tint);
+            for (let c = 0; c < 3; c++) {here[c] = at(up, k, c);}
+            const sample = fine?.(i, j) ?? {
+                height: raw[k] ?? 0,
+                slope: slopeOf(gradient(raw, up, k, 1, planetRadius), gradient(raw, up, k, border, planetRadius)),
+                features: traits[k] ?? blankFeatures(),
+            };
+            const depth = surfaceColour(terrain, here, sample.height, sample.slope, sample.features, tint);
+            // Open water lies flat, whatever the sea floor under it does.
+            if (depth > 0) {[nx, ny, nz] = here as [number, number, number];}
+            normals.set([nx, ny, nz], target * 3);
             colours.set(tint, target * 3);
+            water[target] = depth;
         }
     }
 
-    // Skirts: each edge vertex again, dropped straight down, with the edge's normal and colour.
+    // Skirts: each edge vertex again, dropped straight down, with the edge's normal, colour and water.
     edges.forEach((edge, e) =>
     {
         edge.forEach((top, n) =>
@@ -365,10 +558,11 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             put(target, (j + 1) * border + i + 1, skirtDepth);
             normals.copyWithin(target * 3, top * 3, top * 3 + 3);
             colours.copyWithin(target * 3, top * 3, top * 3 + 3);
+            water[target] = water[top] ?? 0;
         });
     });
 
-    return { key: request.key, origin, positions, normals, colours, radius, minHeight, maxHeight, milliseconds: performance.now() - start };
+    return { key: request.key, origin, positions, normals, colours, details, water, radius, minHeight, maxHeight, milliseconds: performance.now() - start };
 }
 
 // The grid indices along each edge, in order, and whether its skirt winds the other way round to
