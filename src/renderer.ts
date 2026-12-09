@@ -1,5 +1,6 @@
-import type { Frustum } from "three/webgpu";
-import { Color, Matrix4, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from "three/webgpu";
+import { Fn, outputStruct, property } from "three/tsl";
+import type { Frustum, Node, QuadMesh } from "three/webgpu";
+import { Color, DepthTexture, FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
 
@@ -88,8 +89,85 @@ export function viewFrustum(target: Frustum): Frustum
     return target.setFromProjectionMatrix(viewProjection, camera.coordinateSystem, camera.reversedDepth);
 }
 
-/** Draws the scene. */
+const syncPixel = new Uint8Array(4);
+
+/**
+ * Waits until the GPU has finished what was drawn, so a check can time a frame's GPU work: WebGPU
+ * reports its queue done, WebGL 2 blocks on reading back one pixel.
+ */
+export async function finishFrame(): Promise<void>
+{
+    const backend = renderer.backend as unknown as { device?: { queue: { onSubmittedWorkDone: () => Promise<void> } }; gl?: WebGL2RenderingContext };
+    if (backend.device) {await backend.device.queue.onSubmittedWorkDone();}
+    else if (backend.gl)
+    {
+        // From the canvas, whatever three.js has bound, and put back as it was.
+        const gl = backend.gl;
+        const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
+    }
+}
+
+/** Draws the scene onto the canvas. */
 export function render(): void
 {
     renderer.render(scene, camera);
+}
+
+/**
+ * A target the size of the canvas for drawing the scene into, with its depth as a texture and the
+ * canvas's anti-aliasing; colours stay linear in it.
+ */
+export function makeSceneTarget(): RenderTarget
+{
+    const depthTexture = new DepthTexture(1, 1);
+    // As three.js's own passes do: a reversed depth buffer is a 32-bit float one.
+    if (renderer.reversedDepthBuffer) {depthTexture.type = FloatType;}
+    return new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, depthTexture });
+}
+
+/** Draws the scene into a target. */
+export function renderInto(target: RenderTarget): void
+{
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+}
+
+/** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. */
+export function drawQuad(quad: QuadMesh, target: RenderTarget, keep = false): void
+{
+    renderer.setRenderTarget(target);
+    renderer.autoClear = !keep;
+    quad.render(renderer);
+    renderer.autoClear = true;
+    renderer.setRenderTarget(null);
+}
+
+/** A pass's two outputs: the function gives the first and assigns the second on its way. */
+export function twoOutputs(build: (second: Node<"vec4">) => Node<"vec4">): Node
+{
+    const second = property("vec4");
+    // A material only takes the struct itself as its two outputs, not a function that returns one.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three's nodes are typed apart from their classes.
+    return outputStruct(Fn(() => build(second))(), second);
+}
+
+/** Something that fills the canvas with a colour node, converted to the display's colours. */
+export function makeScreenOutput(colour: Node): { show: (colour: Node) => void; render: () => void }
+{
+    const pipeline = new RenderPipeline(renderer, colour);
+    return {
+        show: next =>
+        {
+            pipeline.outputNode = next;
+            pipeline.needsUpdate = true;
+        },
+        render: () =>
+        {
+            pipeline.render();
+        },
+    };
 }
