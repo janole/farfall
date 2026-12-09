@@ -21,7 +21,8 @@
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker, the patch cache and what is drawn.
 - `src/scenery.ts` - the rock field and markers on the home planet, and the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
-- `src/sky.ts` - the sun's light and disc, from where the sun is, and the home planet's atmosphere in TSL: the sky shell and the haze every lit object gets through the scene's fog node.
+- `src/sky.ts` - the sun's light and disc, from where the sun is, and the home planet's atmosphere in TSL: the sky shell and the haze every lit object gets through the scene's fog node, both of which draw the clouds.
+- `src/clouds.ts` - the home planet's cloud layer in TSL, 2.5 to 4.5 km up: weather-like coverage from a noise texture baked in code, drifting with the wind, a view ray marched through the layer for the sky and the haze, self-shadowing, sunset tints and the clouds' shadow on the ground.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
 
@@ -39,5 +40,5 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - Height, gravity, drag, the speed limit and the HUD measure from the reference body: the planet whose surface is nearest, kept until another is 2% nearer, so it never flickers between two.
 - Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
 - Patch vertices are relative to the patch's own origin, worked out in 64 bits relative to its planet's centre and then placed in the world; the patch is a body like every other object. Patch keys start with the planet's index.
-- The sky's shaders work in units of the home planet's radius; the camera's offsets from the planet and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
+- The sky's and the clouds' shaders work in units of the home planet's radius; the camera's offsets from the planet, cloud and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.

@@ -1,7 +1,9 @@
-import { exp, float, Fn, Loop, luminance, max, min, mix, output, positionWorld, renderGroup, smoothstep, sqrt, uniform, uv, vec3, vec4 } from "three/tsl";
+import { exp, float, Fn, Loop, luminance, max, min, mix, output, positionWorld, renderGroup, smoothstep, sqrt, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SphereGeometry, Vector2, Vector3 } from "three/webgpu";
 
+import type { CloudSight } from "./clouds.ts";
+import { cloudsAlong, cloudShadow, updateClouds } from "./clouds.ts";
 import { atmosphereTop, scaleHeight } from "./flight.ts";
 import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
@@ -20,6 +22,10 @@ import { addBody } from "./world.ts";
 // the planet has a night side and the ground warms at sunset. The sun's disc is drawn where the sun
 // is, behind everything but the shell, dimmed and reddened by the air in front of it. The light
 // comes from the sun's position as seen from the camera.
+//
+// The clouds of src/clouds.ts ride on the shell and the fog node: each marches its ray through the
+// cloud layer first, puts the clouds in front of what lies behind, and hazes them by the air
+// between them and the camera only; the fog node also darkens the ground in their shadow.
 //
 // Shader maths runs in units of the home planet's radius, so 32-bit floats keep the camera's height to
 // a few centimetres; the camera's distances to the two spheres are worked out in 64 bits here.
@@ -88,8 +94,26 @@ function towardsSun(point: Vec3, steps: number): { r: Float; m: Float }
     return { r: r.mul(step).add(blocked), m: m.mul(step).add(blocked) };
 }
 
-/** The light scattered towards the camera along a view ray up to tMax, and the share of light behind that gets through. */
-function scatter(direction: Vec3, tMax: Float, steps: number, sunSteps: number): { light: Vec3; through: Vec3 }
+/** Light scattered towards the camera along part of a view ray, and the share of light from beyond that gets through. */
+interface Scattered {
+    light: Vec3;
+    through: Vec3;
+}
+
+function phased(lightR: Vec3, lightM: Vec3, direction: Vec3): Vec3
+{
+    const mu = direction.dot(sunDirection);
+    const phaseR = mu.mul(mu).add(1).mul(3 / (16 * Math.PI));
+    const g2 = mieShape * mieShape;
+    const phaseM = float(3 * (1 - g2) / (8 * Math.PI * (2 + g2))).mul(mu.mul(mu).add(1)).div(max(mu.mul(-2 * mieShape).add(1 + g2), 1e-4).pow(1.5));
+    return lightR.mul(rayleigh).mul(phaseR).add(lightM.mul(phaseM.mul(mie))).mul(sunPower);
+}
+
+/**
+ * The light scattered towards the camera along a view ray up to tMax, and the share of light behind
+ * that gets through; with a split distance, also the same for the stretch in front of it.
+ */
+function scatter(direction: Vec3, tMax: Float, steps: number, sunSteps: number, split?: Float): Scattered & { front: Scattered }
 {
     const b = eyeAt.dot(direction);
     const reach = sqrt(max(b.mul(b).sub(eyeOffsets.y), 0));
@@ -99,12 +123,16 @@ function scatter(direction: Vec3, tMax: Float, steps: number, sunSteps: number):
     const depthM = float(0).toVar();
     const lightR = vec3(0).toVar();
     const lightM = vec3(0).toVar();
+    const frontDepth = vec2(0).toVar();
+    const frontR = vec3(0).toVar();
+    const frontM = vec3(0).toVar();
     Loop(steps, ({ i }) =>
     {
         // Steps bunch up near the camera, where the air is densest on a ray from the ground.
         const s = float(i).add(0.5).div(steps);
         const ds = span.mul(s).mul(2 / steps);
-        const point = eyeAt.add(direction.mul(start.add(span.mul(s).mul(s))));
+        const t = start.add(span.mul(s).mul(s));
+        const point = eyeAt.add(direction.mul(t));
         const air = density(point);
         depthR.addAssign(air.r.mul(ds));
         depthM.addAssign(air.m.mul(ds));
@@ -112,13 +140,19 @@ function scatter(direction: Vec3, tMax: Float, steps: number, sunSteps: number):
         const reaching = exp(extinction(depthR.add(sun.r), depthM.add(sun.m)).negate());
         lightR.addAssign(reaching.mul(air.r.mul(ds)));
         lightM.addAssign(reaching.mul(air.m.mul(ds)));
+        if (split)
+        {
+            const before = t.lessThan(split).select(ds, 0);
+            frontDepth.addAssign(vec2(air.r, air.m).mul(before));
+            frontR.addAssign(reaching.mul(air.r.mul(before)));
+            frontM.addAssign(reaching.mul(air.m.mul(before)));
+        }
     });
-    const mu = direction.dot(sunDirection);
-    const phaseR = mu.mul(mu).add(1).mul(3 / (16 * Math.PI));
-    const g2 = mieShape * mieShape;
-    const phaseM = float(3 * (1 - g2) / (8 * Math.PI * (2 + g2))).mul(mu.mul(mu).add(1)).div(max(mu.mul(-2 * mieShape).add(1 + g2), 1e-4).pow(1.5));
-    const light = lightR.mul(rayleigh).mul(phaseR).add(lightM.mul(phaseM.mul(mie))).mul(sunPower);
-    return { light, through: exp(extinction(depthR, depthM).negate()) };
+    return {
+        light: phased(lightR, lightM, direction),
+        through: exp(extinction(depthR, depthM).negate()),
+        front: { light: phased(frontR, frontM, direction), through: exp(extinction(frontDepth.x, frontDepth.y).negate()) },
+    };
 }
 
 // Light scattered towards the eye, squeezed into 0-1.
@@ -127,31 +161,67 @@ function exposed(light: Vec3): Vec3
     return vec3(1).sub(exp(light.negate()));
 }
 
+const sunColour = uniform(new Color(color("sunlight")));
+
+// The sunlight that reaches a point through the air, for lighting the clouds. Softened while the
+// sun is high, so noon clouds stay white, and in full near the horizon, so sunset reddens them.
+function sunReaching(point: Vec3): Vec3
+{
+    const sun = towardsSun(point, 3);
+    const high = smoothstep(0.05, 0.5, point.normalize().dot(sunDirection));
+    return exp(extinction(sun.r, sun.m).mul(mix(float(1.3), float(0.4), high).negate())).mul(mix(vec3(1), sunColour, 0.4));
+}
+
+/** What the clouds along a ray look like from the camera, through the air in front of them; premultiplied by their alpha. */
+function cloudsSeen(direction: Vec3, tMax: Float, steps: number, scatterSteps: number, sunSteps: number): { cloud: CloudSight; seen: Vec3; behind: Scattered }
+{
+    const cloud = cloudsAlong(eyeAt, direction, tMax, steps, sunDirection, sunReaching);
+    const { light, through, front } = scatter(direction, tMax, scatterSteps, sunSteps, cloud.depth);
+    const veil = exposed(front.light);
+    const seen = cloud.light.mul(front.through).mul(vec3(1).sub(veil)).add(veil.mul(cloud.alpha));
+    return { cloud, seen, behind: { light, through } };
+}
+
 // The shell: back faces only, so it shows from inside and, from outside, beyond the planet's edge.
 const skyMaterial = new MeshBasicNodeMaterial({ side: BackSide, transparent: true, depthWrite: false, fog: false });
 skyMaterial.blending = CustomBlending;
 skyMaterial.blendSrc = OneFactor;
 skyMaterial.blendDst = OneMinusSrcAlphaFactor;
-skyMaterial.colorNode = Fn(() =>
+
+// The sky's colour from the light scattered along a ray, and how much it covers the stars behind.
+function skyOf({ light, through }: Scattered): { colour: Vec3; veil: Float }
 {
-    const direction = positionWorld.normalize();
-    // Stop at the ground, or the sky would be lit through the planet where terrain dips below the radius.
-    const b = eyeAt.dot(direction);
-    const ground = b.mul(b).sub(eyeOffsets.x);
-    const hit = b.negate().sub(sqrt(max(ground, 0)));
-    const tMax = ground.greaterThan(0).and(hit.greaterThan(0)).select(hit, 1e3);
-    const { light, through } = scatter(direction, tMax, 12, 4);
-    const sky = exposed(light);
-    const veil = max(float(1).sub(through.dot(vec3(1 / 3))), smoothstep(0.004, 0.04, luminance(sky)));
-    return vec4(sky, veil);
-})();
+    const colour = exposed(light);
+    return { colour, veil: max(float(1).sub(through.dot(vec3(1 / 3))), smoothstep(0.004, 0.04, luminance(colour))) };
+}
+
+function skyColour(clouds: boolean): Node<"vec4">
+{
+    return Fn(() =>
+    {
+        const direction = positionWorld.normalize();
+        // Stop at the ground, or the sky would be lit through the planet where terrain dips below the radius.
+        const b = eyeAt.dot(direction);
+        const ground = b.mul(b).sub(eyeOffsets.x);
+        const hit = b.negate().sub(sqrt(max(ground, 0)));
+        const tMax = ground.greaterThan(0).and(hit.greaterThan(0)).select(hit, 1e3);
+        if (!clouds)
+        {
+            const sky = skyOf(scatter(direction, tMax, 12, 4));
+            return vec4(sky.colour, sky.veil);
+        }
+        const { cloud, seen, behind } = cloudsSeen(direction, tMax, 24, 12, 4);
+        const sky = skyOf(behind);
+        const clear = float(1).sub(cloud.alpha);
+        return vec4(sky.colour.mul(clear).add(seen), sky.veil.mul(clear).add(cloud.alpha));
+    })();
+}
 const shell = new Mesh(new SphereGeometry(planetRadius * top * 1.01, 128, 64), skyMaterial);
 shell.frustumCulled = false;
 shell.renderOrder = 1;
 scene.add(shell);
 addBody(shell, home.position);
 
-const sunColour = uniform(new Color(color("sunlight")));
 // The sun's disc and a soft glow round it, a camera-facing square drawn after the shell. The disc
 // covers the sky behind it and the glow adds to it, so the disc keeps its colour against a bright sky.
 const discMaterial = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
@@ -173,24 +243,52 @@ disc.frustumCulled = false;
 disc.renderOrder = 2;
 scene.add(disc);
 
-/** Haze and sun shadow for every lit object; the scene's fog node. */
-const haze = Fn(() =>
+/** Haze, the sun's and the clouds' shadows and the clouds in front, for every lit object; the scene's fog node. */
+function haze(clouds: boolean): Node<"vec4">
 {
-    const offset = positionWorld.div(planetRadius);
-    const distance = offset.length();
-    const { light, through } = scatter(offset.div(distance), distance, 6, 3);
-    const sun = towardsSun(eyeAt.add(offset), 3);
-    const sunlit = mix(float(shadowFloor), float(1), exp(extinction(sun.r, sun.m).negate()));
-    // A screen blend: as if ground and haze went through the same exposure curve, so bright ground doesn't clip.
-    const veil = exposed(light);
-    return vec4(output.rgb.mul(sunlit).mul(through).mul(vec3(1).sub(veil)).add(veil), output.a);
-})();
+    return Fn(() =>
+    {
+        const offset = positionWorld.div(planetRadius);
+        const distance = offset.length();
+        const direction = offset.div(distance);
+        const ground = eyeAt.add(offset);
+        const sun = towardsSun(ground, 3);
+        const sunlit = mix(float(shadowFloor), float(1), exp(extinction(sun.r, sun.m).negate()));
+        // A screen blend: as if ground and haze went through the same exposure curve, so bright ground doesn't clip.
+        const lit = (light: Vec3, through: Vec3, shade: Vec3): Vec3 =>
+        {
+            const veil = exposed(light);
+            return output.rgb.mul(shade).mul(through).mul(vec3(1).sub(veil)).add(veil);
+        };
+        if (!clouds)
+        {
+            const { light, through } = scatter(direction, distance, 6, 3);
+            return vec4(lit(light, through, sunlit), output.a);
+        }
+        const { cloud, seen, behind } = cloudsSeen(direction, distance, 12, 6, 3);
+        const shaded = lit(behind.light, behind.through, sunlit.mul(cloudShadow(ground, sunDirection)));
+        return vec4(shaded.mul(float(1).sub(cloud.alpha)).add(seen), output.a);
+    })();
+}
+
+const hazes = { clear: haze(false), cloudy: haze(true) };
+const skies = { clear: skyColour(false), cloudy: skyColour(true) };
 
 const sunLight = new DirectionalLight(color("sunlight"), 3);
 scene.add(sunLight, sunLight.target, new HemisphereLight(color("spaceFill"), color("space"), 2));
 
 let sunAngle = startSunAngle;
 let atmosphereOn = true;
+let cloudsOn = true;
+
+// The sky shell's colour and the fog node for the current switches.
+function applySky(): void
+{
+    shell.visible = atmosphereOn;
+    skyMaterial.colorNode = cloudsOn ? skies.cloudy : skies.clear;
+    skyMaterial.needsUpdate = true;
+    Object.assign(scene, { fogNode: atmosphereOn ? (cloudsOn ? hazes.cloudy : hazes.clear) : null });
+}
 
 /** Moves the sun round the home planet to an angle from overhead at its north pole, in degrees; 90 is sunset there, 180 midnight. */
 export function setSunAngle(degrees: number): void
@@ -209,8 +307,20 @@ export function sunAngleNow(): number
 export function setAtmosphere(on: boolean): void
 {
     atmosphereOn = on;
-    shell.visible = on;
-    Object.assign(scene, { fogNode: on ? haze : null });
+    applySky();
+}
+
+/** Turns the clouds on or off, for comparing frame times; they belong to the atmosphere and show only with it. */
+export function setClouds(on: boolean): void
+{
+    cloudsOn = on;
+    applySky();
+}
+
+/** Whether the clouds are drawn. */
+export function cloudsShown(): boolean
+{
+    return cloudsOn;
 }
 
 /** Whether the atmosphere is drawn. */
@@ -227,6 +337,7 @@ export function updateSky(): void
     // (r - R)(r + R) rather than r² - R², so the camera's height survives the subtraction.
     const radii = Math.hypot(x, y, z) / planetRadius;
     eyeOffsets.value.set((radii - 1) * (radii + 1), (radii - top) * (radii + top));
+    updateClouds(x, y, z);
     toScene(sun.position, disc.position);
     sunDirection.value.copy(disc.position).normalize();
     sunLight.position.copy(sunDirection.value);
