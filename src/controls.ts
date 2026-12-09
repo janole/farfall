@@ -7,7 +7,7 @@ import type { FlightInput } from "./flight.ts";
 // out as a queue of actions, read once per frame.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
+export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
 
 const actionKeys: Partial<Record<string, Action>> = {
     KeyM: "mode",
@@ -16,6 +16,7 @@ const actionKeys: Partial<Record<string, Action>> = {
     KeyC: "view",
     KeyX: "zeroThrottle",
     KeyT: "sun",
+    KeyN: "target",
     Digit1: "jump1",
     Digit2: "jump2",
     Digit3: "jump3",
@@ -27,8 +28,8 @@ const actionKeys: Partial<Record<string, Action>> = {
 };
 const flightKeys = new Set(["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "KeyR", "KeyF", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-// Standard-mapping gamepad buttons: A, Y, B, X, LB, RB, LT, RT, Back.
-const padButtonActions: Partial<Record<number, Action>> = { 0: "mode", 3: "view", 2: "zeroThrottle", 8: "gravity", 1: "air" };
+// Standard-mapping gamepad buttons: A, Y, B, X, LB, RB, LT, RT, Back, D-pad right.
+const padButtonActions: Partial<Record<number, Action>> = { 0: "mode", 3: "view", 2: "zeroThrottle", 8: "gravity", 1: "air", 15: "target" };
 const padLB = 4;
 const padRB = 5;
 const padLT = 6;

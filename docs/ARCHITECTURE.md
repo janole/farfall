@@ -3,7 +3,9 @@
 ## Modules
 
 - `src/main.ts` - the frame loop, the fixed-step simulation, the HUD and the `window.farfall` handle for the checks, which can hold the loop so only a check steps and draws.
-- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag, the height-based speed limit and the ground, all measured from the reference body it picks each step.
+- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step.
+- `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
+- `src/target.ts` - the navigation target, its distance and time to arrive, and the on-screen marker that shows where it is.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/view.ts` - the chase and cockpit camera.
 - `src/ship-model.ts` - the placeholder ship mesh.
@@ -22,7 +24,7 @@
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw.
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw.
 
 ## Invariants
 
