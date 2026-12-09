@@ -2,7 +2,7 @@
 
 A 3D sci-fi flight simulator for the browser: fly a ship through deep space and down to the surface of a planet.
 
-This is the flight test: a placeholder ship starts 2,000 km above a 600 km planet and can fly down to a field of rock pillars at the north pole and back, with no loading screen. The planet has a moon 40,000 km away and a second planet 3 million km out, both still plain terrain. The top speed grows with height, from 250 m/s at the ground to about 600 km/s 2,000 km up and far beyond between the planets, so the trip to the second planet takes about two minutes at full throttle; it falls again as you near the planet ahead. The HUD names the target planet with its distance and time to arrive, and a marker shows where it is, at the screen's edge when it is out of view.
+This is the flight test: a placeholder ship starts 2,000 km above a 600 km planet and can fly down to a field of rock pillars at the north pole and back, with no loading screen. The planet has a moon 40,000 km away and a second planet 3 million km out, both still plain terrain. The top speed grows with height, from 75 m/s at 50 m, slow enough to fly a valley, to about 600 km/s 2,000 km up and far beyond between the planets, so the trip to the second planet takes about two minutes at full throttle; it falls again as you near the planet ahead. The HUD names the target planet with its distance and time to arrive, and a marker shows where it is, at the screen's edge when it is out of view.
 
 | Key | Gamepad | Does |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | N | D-pad right | Next target planet |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
 
-In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. In Newtonian flight the ship keeps its speed and spin until thrust cancels them.
+In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. Near the ground the wings roll back level when you let go of roll, and the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. In Newtonian flight the ship keeps its speed and spin until thrust cancels them. Hitting the ground too fast is a bump that stops the ship, never a crash.
 
 Open `dist/index.html` directly in a desktop browser. It is one self-contained file: everything is made in code and it runs offline. Build it once with `pnpm install` and `pnpm run build`.
 

@@ -1,14 +1,14 @@
 // How fast the ship may go: one limit that grows with the height above the reference body's ground,
 // so the same controls creep along the ground and cross millions of kilometres between planets. Near
-// the ground the limit grows by 3% of the height per second; from a few tens of kilometres up the
-// growth steepens towards 30%, so the climb out and the fall in each take under a minute and the
-// whole trip to the next planet about two. Since the limit shrinks with the height above the body
+// the ground it starts slow enough to steer through valleys and grows by 10% of the height per
+// second; from a few tens of kilometres up the growth steepens towards 30%, so the climb out and
+// the fall in each take under a minute and the whole trip to the next planet about two. Since the limit shrinks with the height above the body
 // ahead, assisted flight slows down on arrival by itself. Nothing here touches three.js.
 
 /** The speed limit at the ground, in m/s. */
-const groundSpeed = 250;
+const groundSpeed = 70;
 /** The limit's growth per second as a share of the height: near the ground and far out. */
-const lowGrowth = 0.03;
+const lowGrowth = 0.1;
 const highGrowth = 0.3;
 /** The height at which the growth is halfway between the two, in metres. */
 const growthHeight = 30_000;
@@ -19,7 +19,7 @@ function growth(height: number): number
     return lowGrowth + (highGrowth - lowGrowth) * height / (height + growthHeight);
 }
 
-/** The top speed at a height above the ground: 250 m/s at the ground, about 1.2 km/s at 10 km, 600 km/s at 2,000 km. */
+/** The top speed at a height above the ground: 70 m/s at the ground, 75 m/s at 50 m, about 180 m/s at 1 km, 1.6 km/s at 10 km and 600 km/s at 2,000 km. */
 export function speedLimit(height: number): number
 {
     const h = Math.max(height, 0);

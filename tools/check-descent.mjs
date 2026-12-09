@@ -122,7 +122,7 @@ try {
         if (Math.abs(tilt) > 2) failures.push(`the nose ended ${tilt.toFixed(1)}° from level`);
         for (const heading of [0, 90, 180, 270]) {
             if (heading > 0) {
-                f.step(Math.round(60 * Math.PI / 2 / 0.8), { yaw: 1 });
+                f.step(Math.round(60 * Math.PI / 2 / 0.6), { yaw: 1 });
                 f.step(120);
             }
             const stats = await settle(`at 50 m level, heading ${heading}°`);
