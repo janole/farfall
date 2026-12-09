@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from "three/webgpu";
+import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import { speedLimit, thrustAcceleration } from "./speed.ts";
 import type { Planet } from "./system.ts";
@@ -8,8 +8,12 @@ import type { WorldVec } from "./world.ts";
 // The ship's flight model: a hand-written rigid body stepped at a fixed 60 Hz. Thrust acts along
 // the ship's own axes (forward is -z, up +y, right +x, as for a three.js camera) and torque about
 // them. Assisted mode flies like an arcade ship: letting go of the stick stops the spin, sideways
-// drift is cancelled and the throttle sets a target speed, with gravity and drag compensated.
-// Newtonian mode keeps velocity and spin until thrust cancels them.
+// drift is cancelled and the throttle sets a target speed, with gravity and drag compensated, so
+// zero throttle hovers. Near the ground it also rolls the wings back to the horizon when the roll
+// is let go, cushions the sink and climbs over the ground ahead; below a few metres, slow and with
+// the throttle at zero, it sinks and settles on the ground until throttle or lift take it off
+// again. Newtonian mode keeps velocity and spin until thrust cancels them. Hitting the ground too
+// fast is a bump that stops the ship, never a crash.
 //
 // The speed limit and the thrust grow with the height above the ground (src/speed.ts). Height,
 // gravity and drag all measure from the reference body, chosen afresh each step.
@@ -57,16 +61,44 @@ const dragCoefficient = 1.5e-4;
 /** How far the ship's centre stays above the ground when it rests on it. */
 const clearance = 2;
 
-/** Top turn rates (pitch, yaw, roll) in rad/s, and how fast the thrusters reach them. */
-const maxRate = new Vector3(1.2, 0.8, 2);
+/** Assisted mode's top turn rates (pitch, yaw, roll) in rad/s, and how fast the thrusters reach any rate. */
+const maxRate = new Vector3(0.9, 0.6, 1.4);
 const maxAngularAcceleration = new Vector3(3, 2, 5);
 /** How quickly the flight computer reaches a commanded turn rate and a target velocity, in seconds. */
-const rateLag = 0.15;
+const rateLag = 0.3;
 const velocityLag = 0.6;
+/** Below the first height the wings level fully when the roll is let go, fading out by the second, in metres. */
+const levelFull = 2000;
+const levelNone = 10_000;
+/** How quickly the wings come back to level, in seconds: slow enough against rateLag not to overshoot. */
+const levelLag = 1.2;
+/** Below this height, slow and at zero throttle, the ship sinks to the ground, in metres and m/s. */
+const settleHeight = 6;
+const settleSpeed = 8;
+const sinkSpeed = 1.5;
+/** Throttle below this share still lets the ship settle, so the lever needn't sit exactly at zero. */
+const idleThrottle = 0.03;
+/** Assisted mode's cushion: near the ground it sinks no faster than sinkSpeed plus this share of the height per second. */
+const cushion = 0.5;
+/** Moving faster than settleSpeed, assisted mode climbs to keep this clear of the ground it will reach within the look-ahead times, in metres and seconds. */
+const floorHeight = 8;
+const lookAhead = [0.5, 1, 1.5];
+const lookFurthest = 1.5;
+/** Faster than this into the ground is a bump that stops the ship; slower and it slides, in m/s. */
+const bumpSpeed = 6;
+/** How quickly a landed ship turns to sit level on the ground, in seconds. */
+const sitLag = 0.5;
 /** Sideways and vertical target speeds in assisted mode, as a share of the speed limit. */
 const slideShare = 0.25;
 
 let reference: Planet = home;
+let landed = false;
+
+/** Whether the ship sits on the ground. */
+export function isLanded(): boolean
+{
+    return landed;
+}
 
 /** The body height, gravity and drag measure from: the one whose surface is nearest the ship. */
 export function referenceBody(): Planet
@@ -117,16 +149,45 @@ const dragGuess = new Vector3();
 const turn = new Quaternion();
 const axis = new Vector3();
 const up = new Vector3();
+const right = new Vector3();
+const shipUp = new Vector3();
+const forward = new Vector3();
+const level = new Quaternion();
+const sitting = new Quaternion();
+const matrix = new Matrix4();
 
-function steer(ship: Ship, input: FlightInput, mode: FlightMode, dt: number): void
+/** The unit vector straight up from the reference body's centre at a world position. */
+function upAt(position: WorldVec, target: Vector3): Vector3
 {
+    const { x, y, z } = relative(reference, position);
+    return target.set(x, y, z).normalize();
+}
+
+/** The roll rate, about the ship's backward axis, that brings the wings back to level near the ground. */
+function levelRoll(ship: Ship, height: number): number
+{
+    const strength = Math.min(1, Math.max(0, (levelNone - height) / (levelNone - levelFull)));
+    if (strength === 0) {return 0;}
+    upAt(ship.position, up);
+    right.set(1, 0, 0).applyQuaternion(ship.orientation);
+    shipUp.set(0, 1, 0).applyQuaternion(ship.orientation);
+    // The bank angle, up to half a turn when upside down; a positive roll spin lifts the right wing.
+    return -strength * Math.atan2(right.dot(up), shipUp.dot(up)) / levelLag;
+}
+
+function steer(ship: Ship, input: FlightInput, mode: FlightMode, height: number, dt: number): void
+{
+    const assisted = mode === "assisted";
     const command = [input.pitch, -input.yaw, -input.roll];
+    const levelling = assisted && input.roll === 0 ? levelRoll(ship, height) : 0;
     command.forEach((stick, i) =>
     {
         const spin = ship.spin.getComponent(i);
         const limit = maxAngularAcceleration.getComponent(i);
-        const next = mode === "assisted"
-            ? approach(spin, stick * maxRate.getComponent(i), rateLag, limit, dt)
+        const rate = maxRate.getComponent(i);
+        const wanted = Math.max(-rate, Math.min(rate, stick * rate + (i === 2 ? levelling : 0)));
+        const next = assisted
+            ? approach(spin, wanted, rateLag, limit, dt)
             : spin + stick * limit * dt;
         ship.spin.setComponent(i, next);
     });
@@ -137,34 +198,86 @@ function steer(ship: Ship, input: FlightInput, mode: FlightMode, dt: number): vo
     }
 }
 
+/** Whether the pilot leaves the throttle, lift and slide alone. */
+function idleInput(input: FlightInput): boolean
+{
+    return Math.abs(input.throttle) < idleThrottle && input.lift === 0 && input.strafe === 0;
+}
+
+/** Whether a landed ship stays down: not posed elsewhere, still assisted and left idle (reverse throttle included). */
+function staysLanded(ship: Ship, input: FlightInput, assisted: boolean): boolean
+{
+    return heightAboveGround(ship.position) <= settleHeight && assisted && input.throttle < idleThrottle && input.lift <= 0 && input.strafe === 0;
+}
+
+const ahead: WorldVec = { x: 0, y: 0, z: 0 };
+
+// The upward speed that keeps the ship floorHeight above the ground it is heading for, from where it
+// would be at each look-ahead time; -Infinity when slow or too high up to reach the ground that soon.
+function climbNeeded(ship: Ship, height: number): number
+{
+    const speed = ship.velocity.length();
+    if (speed < settleSpeed || height > floorHeight + speed * lookFurthest) {return -Infinity;}
+    const rising = ship.velocity.dot(up);
+    let needed = -Infinity;
+    for (const t of lookAhead)
+    {
+        ahead.x = ship.position.x + ship.velocity.x * t;
+        ahead.y = ship.position.y + ship.velocity.y * t;
+        ahead.z = ship.position.z + ship.velocity.z * t;
+        needed = Math.max(needed, rising + (floorHeight - heightAboveGround(ahead)) / t);
+    }
+    return needed;
+}
+
+// The thrust that brings the velocity to the target within the lag, after gravity and drag. Near the
+// ground the target sinks no faster than the cushion allows, idle just above it, it sinks gently so
+// the ship settles, and moving, it climbs over the ground ahead.
+function assistedThrust(ship: Ship, input: FlightInput, height: number, density: number): void
+{
+    const limit = speedLimit(height);
+    wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, -input.throttle * limit).applyQuaternion(ship.orientation);
+    upAt(ship.position, up);
+    const sink = -wanted.dot(up) - (sinkSpeed + cushion * Math.max(height, 0));
+    if (sink > 0) {wanted.addScaledVector(up, sink);}
+    if (idleInput(input) && height < settleHeight && ship.velocity.length() < settleSpeed)
+    {
+        wanted.addScaledVector(up, -sinkSpeed);
+    }
+    const climb = climbNeeded(ship, height) - wanted.dot(up);
+    if (climb > 0) {wanted.addScaledVector(up, climb);}
+    dragGuess.copy(ship.velocity).multiplyScalar(-dragCoefficient * density * ship.velocity.length());
+    thrust.subVectors(wanted, ship.velocity).divideScalar(velocityLag).sub(gravity).sub(dragGuess).clampLength(0, thrustAcceleration(height));
+}
+
+// Thrust straight from the controls; at the speed limit it can still turn or slow the ship but not speed it up.
+function newtonianThrust(ship: Ship, input: FlightInput, height: number): void
+{
+    thrust.set(input.strafe, input.lift, -input.throttle).clampLength(0, 1).multiplyScalar(thrustAcceleration(height)).applyQuaternion(ship.orientation);
+    const speed = ship.velocity.length();
+    const along = speed > 0 ? thrust.dot(ship.velocity) / speed : 0;
+    if (speed >= speedLimit(height) && along > 0) {thrust.addScaledVector(ship.velocity, -along / speed);}
+}
+
 /** Advances the ship by one fixed step. */
 export function stepShip(ship: Ship, input: FlightInput, settings: FlightSettings, dt = fixedStep): void
 {
-    steer(ship, input, settings.mode, dt);
     settleReference(ship.position);
+    const assisted = settings.mode === "assisted";
+    landed &&= staysLanded(ship, input, assisted);
+    if (landed)
+    {
+        sit(ship, input, dt);
+        return;
+    }
+    steer(ship, input, settings.mode, heightAboveGround(ship.position), dt);
 
     const height = heightAboveGround(ship.position);
-    const limit = speedLimit(height);
-    const thrustLimit = thrustAcceleration(height);
     const density = settings.air ? reference.air * airDensity(height) : 0;
     if (settings.gravity) {gravityAt(ship.position, gravity);}
     else {gravity.set(0, 0, 0);}
-
-    if (settings.mode === "assisted")
-    {
-        // The thrust that brings the velocity to the target within the lag, after gravity and drag.
-        wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, -input.throttle * limit).applyQuaternion(ship.orientation);
-        dragGuess.copy(ship.velocity).multiplyScalar(-dragCoefficient * density * ship.velocity.length());
-        thrust.subVectors(wanted, ship.velocity).divideScalar(velocityLag).sub(gravity).sub(dragGuess).clampLength(0, thrustLimit);
-    }
-    else
-    {
-        thrust.set(input.strafe, input.lift, -input.throttle).clampLength(0, 1).multiplyScalar(thrustLimit).applyQuaternion(ship.orientation);
-        // At the speed limit, thrust can still turn or slow the ship but not speed it up.
-        const speed = ship.velocity.length();
-        const along = speed > 0 ? thrust.dot(ship.velocity) / speed : 0;
-        if (speed >= limit && along > 0) {thrust.addScaledVector(ship.velocity, -along / speed);}
-    }
+    if (assisted) {assistedThrust(ship, input, height, density);}
+    else {newtonianThrust(ship, input, height);}
 
     ship.velocity.addScaledVector(thrust, dt).addScaledVector(gravity, dt);
     // Drag taken implicitly, so it stays stable however fast the ship hits the air.
@@ -172,23 +285,73 @@ export function stepShip(ship: Ship, input: FlightInput, settings: FlightSetting
     ship.position.x += ship.velocity.x * dt;
     ship.position.y += ship.velocity.y * dt;
     ship.position.z += ship.velocity.z * dt;
-    land(ship);
+    touch(ship, assisted && idleInput(input));
 }
 
-// The ground stops the ship: it is lifted back onto the ground and loses its speed into it.
-function land(ship: Ship): void
+/** Lifts a ship that sank below the clearance back onto the ground, returning the unit vector up. */
+function liftOut(ship: Ship): Vector3 | null
 {
     const height = heightAboveGround(ship.position);
-    if (height >= clearance) {return;}
-    const { x, y, z } = relative(reference, ship.position);
-    const r = Math.hypot(x, y, z);
-    up.set(x / r, y / r, z / r);
+    if (height >= clearance) {return null;}
+    upAt(ship.position, up);
     const lift = clearance - height;
     ship.position.x += up.x * lift;
     ship.position.y += up.y * lift;
     ship.position.z += up.z * lift;
-    const into = ship.velocity.dot(up);
-    if (into < 0) {ship.velocity.addScaledVector(up, -into);}
+    return up;
+}
+
+// The ground stops the ship. Slow and idle, it settles there; hard, it bumps to a stop; otherwise it
+// loses its speed into the ground and slides on.
+function touch(ship: Ship, idle: boolean): void
+{
+    const normal = liftOut(ship);
+    if (!normal) {return;}
+    const into = -ship.velocity.dot(normal);
+    if (into > bumpSpeed)
+    {
+        ship.velocity.copy(normal).multiplyScalar(0.2 * into);
+        ship.spin.set(0, 0, 0);
+        return;
+    }
+    if (into > 0) {ship.velocity.addScaledVector(normal, into);}
+    if (idle && ship.velocity.length() < settleSpeed)
+    {
+        landed = true;
+        ship.velocity.set(0, 0, 0);
+    }
+}
+
+// A landed ship rests on the ground, turning to sit level with its nose on the same heading; only
+// yaw steers it.
+function sit(ship: Ship, input: FlightInput, dt: number): void
+{
+    ship.velocity.set(0, 0, 0);
+    ship.spin.set(0, 0, 0);
+    if (input.yaw !== 0)
+    {
+        upAt(ship.position, up);
+        ship.orientation.premultiply(turn.setFromAxisAngle(up, -input.yaw * maxRate.y * dt)).normalize();
+    }
+    upAt(ship.position, up);
+    forward.set(0, 0, -1).applyQuaternion(ship.orientation);
+    forward.addScaledVector(up, -forward.dot(up));
+    if (forward.lengthSq() > 1e-6)
+    {
+        // Rotation whose -z is the level heading and +y is up.
+        right.crossVectors(forward.normalize(), up);
+        level.setFromRotationMatrix(matrix.makeBasis(right, up, forward.negate()));
+        sitting.copy(ship.orientation).slerp(level, 1 - Math.exp(-dt / sitLag));
+        ship.orientation.copy(sitting);
+    }
+    if (!liftOut(ship))
+    {
+        // Rest exactly on the ground, even where it falls away beneath the ship.
+        const height = heightAboveGround(ship.position);
+        ship.position.x -= up.x * (height - clearance);
+        ship.position.y -= up.y * (height - clearance);
+        ship.position.z -= up.z * (height - clearance);
+    }
 }
 
 /** A ship at rest at a world position, pointing along its default axes. */

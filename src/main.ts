@@ -7,7 +7,7 @@ import { advanceClock, setClock } from "./clock.ts";
 import type { Action } from "./controls.ts";
 import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
-import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
+import { copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
@@ -201,7 +201,7 @@ function writeHud(throttle: number): void
     {
         hud.textContent = [
             `Speed     ${speed(pose.velocity.length())} / ${speed(speedLimit(height))}`,
-            `Height    ${distance(height)} above ${referenceBody().name}`,
+            `Height    ${distance(height)} above ${referenceBody().name}${isLanded() ? " · landed" : ""}`,
             `Target    ${name} · ${shortDistance(range.distance)} · ${duration(range.eta)} at full throttle`,
             `Throttle  ${(throttle * 100).toFixed(0)} %`,
             `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,

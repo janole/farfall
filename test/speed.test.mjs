@@ -8,10 +8,10 @@ import { centreDistance, desert, home } from "../src/system.ts";
 // grow smoothly with height, and bring the ship from 50 m above the home planet to 50 m above the
 // desert planet in about two minutes, with thrust enough to slow down with it on arrival.
 
-test("the speed limit starts at 250 m/s and grows smoothly with height", () =>
+test("the speed limit starts at 70 m/s and grows smoothly with height", () =>
 {
-    assert.equal(speedLimit(0), 250);
-    assert.equal(speedLimit(-10), 250);
+    assert.equal(speedLimit(0), 70);
+    assert.equal(speedLimit(-10), 70);
     let last = speedLimit(0);
     for (let h = 1; h < 1e10; h *= 1.1)
     {
