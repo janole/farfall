@@ -29,22 +29,25 @@ function samples()
     return points;
 }
 
-function heights()
+function heights(body = home)
 {
-    return samples().map(([x, y, z, spacing]) => terrainHeight(terrain, x, y, z, spacing));
+    return samples().map(([x, y, z, spacing]) => terrainHeight(body.terrain, x, y, z, spacing));
 }
 
-test("the same seed gives the same heights, call after call and in a fresh worker", async () =>
+test("every body's heights come out the same call after call and in a fresh worker", async () =>
 {
-    const here = heights();
-    assert.deepEqual(heights(), here);
-    assert.ok(here.every(Number.isFinite));
-    assert.ok(new Set(here).size > 60, "heights vary across the sphere");
+    const here = planets.map(body => heights(body));
+    assert.deepEqual(planets.map(body => heights(body)), here);
+    for (const [i, body] of planets.entries())
+    {
+        assert.ok(here[i].every(Number.isFinite), body.name);
+        assert.ok(new Set(here[i]).size > 60, `${body.name}'s heights vary across the sphere`);
+    }
 
     const code = `
         const { parentPort, workerData } = require("node:worker_threads");
-        Promise.all([import(workerData.url), import(workerData.system)]).then(([{ terrainHeight }, { home }]) =>
-            parentPort.postMessage(workerData.points.map(([x, y, z, s]) => terrainHeight(home.terrain, x, y, z, s))));
+        Promise.all([import(workerData.url), import(workerData.system)]).then(([{ terrainHeight }, { planets }]) =>
+            parentPort.postMessage(planets.map(body => workerData.points.map(([x, y, z, s]) => terrainHeight(body.terrain, x, y, z, s)))));
     `;
     const there = await new Promise((resolve, reject) =>
     {

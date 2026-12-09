@@ -10,10 +10,12 @@ pnpm run ok  # => build + typecheck + lint:fix + test
 ```
 
 `pnpm run qa` is the same without `--fix`. `pnpm run test` runs the Node
-tests in `test/` without a browser: the planets' heights are deterministic,
-neighbouring patches meet on their shared edge, a point keeps its colour
-from level to level close up, the ground never dips below the sea, the
-quadtree's levels stay within the patch budget, and the speed limit brings
+tests in `test/` without a browser: every planet's heights follow from its
+seed alone, patches of different planets never share a key, the reference
+body hands over once each way just past the halfway point, neighbouring
+patches meet on their shared edge, a point keeps its colour from level to
+level close up, the ground never dips below the sea, the quadtree's levels
+stay within the patch budget near every planet, and the speed limit brings
 the trip between planets to about two minutes.
 
 The checks against the built game in a headless browser are **manual**, not
@@ -31,6 +33,12 @@ rather than while iterating, and not in parallel with other sessions' checks:
   number, a hole in the ground, patches or triangles over the budget, or a
   ground point ahead of the resting ship moving more than half a pixel. It
   takes a few minutes.
+- `travel:check` - when a change touches the speed limit, the reference
+  body, several planets at once, or the same as `descent:check`. It flies
+  from 50 m above the home planet to 50 m above the desert planet and back
+  on WebGL 2, fails as `descent:check` does (jitter measured at each end)
+  and when the reference body doesn't hand over exactly once per leg, and
+  prints each leg's time.
 
 They need Chromium once: `pnpm exec playwright install chromium`. CI runs
 `pnpm run qa:ci`, which is `qa` plus `test:browser`. Headless Chromium has no
