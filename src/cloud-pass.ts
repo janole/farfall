@@ -3,7 +3,7 @@ import type { Node, RenderTarget, Texture } from "three/webgpu";
 import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudDebug } from "./clouds.ts";
-import { cloudProbe, cloudsBlown, farLooks, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
+import { cloudProbe, cloudsBlown, mostSteps, shellSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
 import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto, twoOutputs } from "./renderer.ts";
 import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, skyReach } from "./sky.ts";
@@ -77,8 +77,8 @@ function makeTarget(): RenderTarget
     return new Target(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false });
 }
 
-/** The most steps and looks a ray can take, the top of the steps heat map. */
-const mostCounted = mostSteps + farLooks;
+/** The most steps a ray can take, through the volume and along the shell: the top of the steps heat map. */
+const mostCounted = mostSteps + shellSteps;
 
 const marchTarget = makeTarget();
 const histories = [makeTarget(), makeTarget()] as const;
@@ -278,14 +278,14 @@ function cloudsAt(here: Vec2, open: Float): { colour: Vec4; aux: Vec4 }
 /**
  * The canvas's picture: the clouds over the scene, or a debug view:
  * - alpha: the clouds' alpha in grey;
- * - steps: looks taken at the layer as a heat map, blue to red, black where the ray missed it;
+ * - steps: steps taken through the layer as a heat map, blue to red, black where the ray missed it;
  * - lighting: the clouds' light alone, without their colour or the air in front, over black;
  * - skyground: sky pixels in red and ground pixels in green, by luminance, with the clouds' alpha
  *   in blue, so a seam between the two shows as a jump in blue along the edge;
- * - handover: the near march's alpha in red, the far looks' it fades into in blue, luminance in green;
+ * - handover: the volume's alpha in red, the shell's it fades into in blue, luminance in green;
  * - history: the history's weight in green and what it lacks in red (all red after a reset), the
  *   clouds' alpha in blue.
- * A later view (which look a pixel uses) adds a case here and a probe in clouds.ts.
+ * `shell` and `volume` are the normal picture with one look alone, as far as it goes.
  */
 function composite(mode: CloudDebug): Node
 {
@@ -324,7 +324,7 @@ const composites = new Map<CloudDebug, Node>();
 function marchMaterial(mode: CloudDebug): NodeMaterial
 {
     // Only these change the march; every other view shows the normal one differently.
-    const key = mode === "steps" || mode === "handover" || mode === "lighting" || mode === "nodither" ? mode : "off";
+    const key = mode === "steps" || mode === "handover" || mode === "lighting" || mode === "nodither" || mode === "shell" || mode === "volume" ? mode : "off";
     let material = marches.get(key);
     if (!material)
     {

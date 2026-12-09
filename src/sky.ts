@@ -93,7 +93,9 @@ export function cloudStretch(direction: Vec3): ReturnType<typeof cloudSpan>
 export function skyReach(direction: Vec3): Float
 {
     const b = eyeAt.dot(direction);
-    const ground = b.mul(b).sub(eyeOffset);
+    // From far out b² is too coarse to take the offset from; the ray's closest distance to the centre is not.
+    const closest = eyeAt.cross(direction).length();
+    const ground = eyeAt.dot(eyeAt).greaterThan(4).select(float(1).sub(closest).mul(closest.add(1)), b.mul(b).sub(eyeOffset));
     const hit = b.negate().sub(sqrt(max(ground, 0)));
     return ground.greaterThan(0).and(hit.greaterThan(0)).select(hit, 1e3);
 }

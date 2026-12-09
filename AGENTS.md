@@ -45,7 +45,7 @@ rather than while iterating, and not in parallel with other sessions' checks:
   saves screenshots of the picture and every cloud debug view to `--out
   <dir>` (default a new tmp folder; never commit them), and prints per view
   the frame time with clouds on and off (only indicative in software) and
-  the jump where the march fades into the far looks, the sky/ground alpha difference along
+  the jump where the volume fades into the shell (45 to 70 km), the sky/ground alpha difference along
   silhouettes, the deck's luminance spread from `tops` and the ghosting
   while flying through `descent`: frame to frame, and the last moving frame
   against the settled picture. Every picture is taken after the clouds'
