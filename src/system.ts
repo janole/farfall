@@ -22,9 +22,76 @@ export interface Planet {
     terrain: Terrain;
     /** Gravity at the radius, in m/s². */
     gravity: number;
-    /** The air's density at the ground relative to the home planet's; 0 for none. */
+    /** The air's density at the ground relative to the home planet's, for drag; 0 for none. */
     air: number;
+    /** How its air scatters light, for the sky; null for none. */
+    atmosphere: Atmosphere | null;
 }
+
+/**
+ * How a body's air scatters light at the ground: Rayleigh scattering by the gas and Mie scattering
+ * by haze or dust, per metre and per colour channel (red, green, blue), each thinning upwards
+ * with its own scale height.
+ */
+export interface Atmosphere {
+    /** The air's top above the radius, in metres; nothing scatters above it. */
+    top: number;
+    rayleigh: readonly [number, number, number];
+    rayleighHeight: number;
+    /** Light the gas absorbs per metre without scattering it, thinning as the gas does: ozone's, which keeps twilight skies blue. */
+    ozone: readonly [number, number, number];
+    /** Light scattered by haze or dust per metre; red, green, blue. */
+    mie: readonly [number, number, number];
+    /** Light the haze or dust absorbs per metre, on top of what it scatters. */
+    mieAbsorb: readonly [number, number, number];
+    mieHeight: number;
+    /** How strongly the haze or dust scatters forward, per channel: 0 evenly, towards 1 all along the light. */
+    mieShape: readonly [number, number, number];
+    /**
+     * Sunlight strength before the sky's exposure curve: the directional light's 3, raised as an
+     * allowance for the light scattered more than once, which the sky leaves out; dust needs more.
+     */
+    sunPower: number;
+    /** Whether it has the cloud layer of src/clouds.ts. */
+    clouds: boolean;
+}
+
+// Earth's sea-level Rayleigh coefficients per metre: what makes the sky blue and the sunset red.
+const earthRayleigh = [5.8e-6, 13.5e-6, 33.1e-6] as const;
+
+// The home planet is a tenth of Earth's radius, so at Earth's density and 8 km scale height the
+// horizon holds a third of Earth's air and the sunset stays yellow. Half the scale height at 2.4
+// times the density keeps the air straight up about Earth's (a white noon sun, a blue zenith) and
+// brings the horizon to two thirds of Earth's, enough to redden it; low haze hides far ground.
+const homeAir: Atmosphere = {
+    top: 60_000,
+    rayleigh: [earthRayleigh[0] * 2.4, earthRayleigh[1] * 2.4, earthRayleigh[2] * 2.4],
+    rayleighHeight: 4000,
+    // Earth's ozone takes about a third as much green out of a vertical ray as the gas scatters.
+    ozone: [3.6e-6, 10.4e-6, 0.5e-6],
+    mie: [9e-6, 9e-6, 9e-6],
+    mieAbsorb: [1e-6, 1e-6, 1e-6],
+    mieHeight: 1200,
+    mieShape: [0.76, 0.76, 0.76],
+    sunPower: 8,
+    clouds: true,
+};
+
+// The desert planet's air is thin but dusty, like Mars's: little gas, and fine reddish dust that
+// absorbs blue and scatters red broadly, so the day sky is butterscotch, but scatters blue
+// tightly forward, so the sky round a low sun turns blue.
+const desertAir: Atmosphere = {
+    top: 60_000,
+    rayleigh: [earthRayleigh[0] * 0.03, earthRayleigh[1] * 0.03, earthRayleigh[2] * 0.03],
+    rayleighHeight: 9000,
+    ozone: [0, 0, 0],
+    mie: [6.6e-5, 2.8e-5, 1.8e-5],
+    mieAbsorb: [0.4e-5, 4.2e-5, 5.2e-5],
+    mieHeight: 10_000,
+    mieShape: [0.45, 0.65, 0.9],
+    sunPower: 16,
+    clouds: false,
+};
 
 /** The sun: a world position and a radius. Its light comes from where it is. */
 export interface Star {
@@ -55,11 +122,11 @@ interface Look {
 
 // The spin axis leans from +y towards +z, so the jump spot over +y sits at a middle latitude
 // rather than on an ice cap.
-function planet(name: string, index: number, position: WorldVec, radius: number, seed: number, relief: number, gravity: number, air: number, look: Look): Planet
+function planet(name: string, index: number, position: WorldVec, radius: number, seed: number, relief: number, gravity: number, air: number, look: Look, atmosphere: Atmosphere | null = null): Planet
 {
     const lean = look.tilt * Math.PI / 180;
     const axis = [0, Math.cos(lean), Math.sin(lean)] as const;
-    return { name, index, position, radius, terrain: makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis }), gravity, air };
+    return { name, index, position, radius, terrain: makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis }), gravity, air, atmosphere };
 }
 
 const toSun = sunBearing(startSunAngle);
@@ -69,11 +136,11 @@ const homeCentre = { x: -toSun.x * sunDistance, y: -toSun.y * sunDistance, z: -t
 export const sun: Star = { position: { x: 0, y: 0, z: 0 }, radius: 120_000_000 };
 
 /** The Earth-like home planet: the flight spike's 600 km world, with seas covering about two thirds of it. */
-export const home = planet("Home", 0, homeCentre, 600_000, 20_395_831, 1, 9.81, 1, { kind: "earth", seaLevel: 250, tilt: 50 });
+export const home = planet("Home", 0, homeCentre, 600_000, 20_395_831, 1, 9.81, 1, { kind: "earth", seaLevel: 250, tilt: 50 }, homeAir);
 /** The home planet's airless, cratered moon, 40,000 km away. */
 export const moon = planet("Moon", 1, { x: homeCentre.x + 28_000_000, y: homeCentre.y + 6_000_000, z: homeCentre.z - 28_000_000 }, 170_000, 7_310_442, 0.6, 1.6, 0, { kind: "moon", seaLevel: null, tilt: 30 });
 /** The red desert planet with a thin atmosphere, about 3 million km away and further from the sun. */
-export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3, { kind: "desert", seaLevel: null, tilt: 35 });
+export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3, { kind: "desert", seaLevel: null, tilt: 35 }, desertAir);
 
 /** Every body with a surface, in index order. */
 export const planets: readonly Planet[] = [home, moon, desert];

@@ -10,18 +10,18 @@
 - `src/view.ts` - the chase and cockpit camera.
 - `src/ship-model.ts` - the placeholder ship mesh.
 - `src/world.ts` - world positions (64-bit, metres, centred on the sun) and the scene objects that live at them.
-- `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters; ground heights in the world frame and the choice of reference body.
+- `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection.
 - `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed, relief, kind and sea level, cube-sphere mapping, seeded height noise with craters, canyons and dunes per kind, and the patch builder. No three.js, so it runs in the worker and in Node.
 - `src/surface.ts` - a vertex's colour per kind of body from height, slope, latitude and climate noise: seas tinted by depth, biomes, snow and ice caps on the home planet, grey cratered ground on the moon, red sand, dunes and canyons on the desert planet. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
 - `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
-- `src/ground.ts` - the planets' ground material in TSL: detail noise below a vertex's spacing for normals and colour, faded by a pixel's footprint, and glossy water with a sun glint, sky reflection and foam where the worker marks the sea.
-- `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker, the patch cache and what is drawn.
+- `src/ground.ts` - the planets' ground material in TSL: detail noise below a vertex's spacing for normals and colour, faded by a pixel's footprint, and glossy water with a sun glint, sky reflection and foam where the worker marks the sea; and a copy of it that dissolves a patch in or out during a cross-fade.
+- `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
 - `src/scenery.ts` - the rock field and markers on the home planet, and the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
-- `src/sky.ts` - the sun's light and disc, from where the sun is, and the home planet's atmosphere in TSL: the sky shell and the haze every lit object gets through the scene's fog node, both of which draw the clouds.
+- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air in TSL: the sky shell and the haze every lit object gets through the scene's fog node, both of which draw the clouds.
 - `src/clouds.ts` - the home planet's cloud layer in TSL, 2.5 to 4.5 km up: weather-like coverage from a noise texture baked in code, drifting with the wind, a view ray marched through the layer for the sky and the haze, self-shadowing, sunset tints and the clouds' shadow on the ground.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
@@ -40,5 +40,5 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - Height, gravity, drag, the speed limit and the HUD measure from the reference body: the planet whose surface is nearest, kept until another is 2% nearer, so it never flickers between two.
 - Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
 - Patch vertices are relative to the patch's own origin, worked out in 64 bits relative to its planet's centre and then placed in the world; the patch is a body like every other object. Patch keys start with the planet's index.
-- The sky's and the clouds' shaders work in units of the home planet's radius; the camera's offsets from the planet, cloud and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
+- The sky's shaders work in units of the sky body's radius, the clouds' in the home planet's; the camera's offsets from the planet, cloud and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.
