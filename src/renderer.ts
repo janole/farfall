@@ -88,6 +88,27 @@ export function viewFrustum(target: Frustum): Frustum
     return target.setFromProjectionMatrix(viewProjection, camera.coordinateSystem, camera.reversedDepth);
 }
 
+const syncPixel = new Uint8Array(4);
+
+/**
+ * Waits until the GPU has finished what was drawn, so a check can time a frame's GPU work: WebGPU
+ * reports its queue done, WebGL 2 blocks on reading back one pixel.
+ */
+export async function finishFrame(): Promise<void>
+{
+    const backend = renderer.backend as unknown as { device?: { queue: { onSubmittedWorkDone: () => Promise<void> } }; gl?: WebGL2RenderingContext };
+    if (backend.device) {await backend.device.queue.onSubmittedWorkDone();}
+    else if (backend.gl)
+    {
+        // From the canvas, whatever three.js has bound, and put back as it was.
+        const gl = backend.gl;
+        const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPixel);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
+    }
+}
+
 /** Draws the scene. */
 export function render(): void
 {

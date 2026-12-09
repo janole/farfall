@@ -220,6 +220,35 @@ export interface CloudSight {
     alpha: Float;
     /** How far the clouds are, on average weighted by what is seen of them, in radii. */
     depth: Float;
+    /** For debug views (with `count`): the looks taken at the layer, and the share of alpha the far looks gave. */
+    steps?: Float;
+    farAlpha?: Float;
+}
+
+/**
+ * What a debug view changes in the march: whether the first step is dithered, whether the light
+ * takes the clouds' colour, and whether looks and the far looks' alpha are counted. Off, the march
+ * is exactly the normal one, so a debug view costs nothing until it is shown.
+ */
+export interface CloudProbe {
+    dither: boolean;
+    albedo: boolean;
+    count: boolean;
+}
+
+const normalSight: CloudProbe = { dither: true, albedo: true, count: false };
+
+/** A cloud debug view: off, alpha, march steps, lighting alone, sky against ground, no dither, or the near march against the far looks. */
+export type CloudDebug = "off" | "alpha" | "steps" | "lighting" | "skyground" | "nodither" | "handover";
+
+/** How a debug view marches the clouds; later views (which look a pixel uses, history weight) add their own. */
+export function cloudProbe(mode: CloudDebug): CloudProbe
+{
+    return {
+        dither: mode !== "nodither",
+        albedo: mode !== "lighting",
+        count: mode === "steps" || mode === "handover",
+    };
 }
 
 /** The shortest march step, in radii (60 m), and how steps lengthen with distance: 3% of it. */
@@ -233,11 +262,13 @@ const marchReach = 25_000 / radius;
  * planet's centre in radii, sun the unit direction to the sun, sunlight what reaches a point
  * through the air.
  */
-export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: number, sun: Vec3, sunlight: (point: Vec3) => Vec3): CloudSight
+export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: number, sun: Vec3, sunlight: (point: Vec3) => Vec3, probe = normalSight): CloudSight
 {
     const light = vec3(0).toVar();
     const seen = float(0).toVar();
     const depth = float(0).toVar();
+    const looks = probe.count ? float(0).toVar() : null;
+    const farAlpha = probe.count ? float(0).toVar() : null;
     // The first stretch of the ray inside the top sphere and outside the bottom one.
     const b = eye.dot(direction);
     const discTop = b.mul(b).sub(eyeOffsets.y);
@@ -293,7 +324,9 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
             const sunward = mix(max(topAt(cover).sub(lookHeight), 0).div(max(mu, 0.25)), lookHeight, low);
             const shade = exp(sunward.mul(-3.5)).mul(0.6).add(0.4);
             const direct = shade.mul(lookHeight.mul(0.3).add(0.7)).mul(glow.add(lining.mul(float(1).sub(d))));
-            const lit = ambient.mul(lookHeight.mul(0.6).add(0.4)).add(reaching.mul(direct)).mul(cloudColour);
+            const unpainted = ambient.mul(lookHeight.mul(0.6).add(0.4)).add(reaching.mul(direct));
+            const lit = probe.albedo ? unpainted.mul(cloudColour) : unpainted;
+            looks?.addAssign(1);
             light.addAssign(lit.mul(alpha).mul(through));
             depth.addAssign(t.mul(alpha).mul(through));
             through.mulAssign(float(1).sub(alpha));
@@ -311,7 +344,7 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
             const stepOf = (at: Float): Float => min(max(max(at.mul(stepGrowth), shortestStep), nearSpan.div(steps)), nearSpan.div(4));
             const first = stepOf(start);
             const t = float(start).toVar();
-            t.addAssign(first.mul(dither.sub(1)).mul(smoothstep(1.5, 6, first.div(shortestStep))));
+            if (probe.dither) {t.addAssign(first.mul(dither.sub(1)).mul(smoothstep(1.5, 6, first.div(shortestStep))));}
             Loop(steps + 1, () =>
             {
                 const ds = stepOf(t).toVar();
@@ -332,6 +365,7 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
         const farStart = max(start, marchReach);
         const farSpan = end.sub(farStart);
         const faced = (cover: Float): Float => eyeOffsets.y.greaterThan(0).select(min(topAt(cover), 1), eyeOffsets.x.lessThan(0).select(float(0.1), float(0.5)));
+        const nearThrough = farAlpha ? float(through).toVar() : null;
         If(farSpan.greaterThan(0).and(through.greaterThan(0.01)), () =>
         {
             for (const share of [0.25, 0.75])
@@ -340,9 +374,10 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
                 look(eye.add(direction.mul(at)).normalize().mul(base + (top - base) * 0.3), float(0.3), at, farSpan.mul(0.5), faced, 5);
             }
         });
+        if (farAlpha && nearThrough) {farAlpha.assign(nearThrough.sub(through));}
         seen.assign(float(1).sub(through));
     });
-    return { light, alpha: seen, depth: depth.div(max(seen, 1e-4)) };
+    return { light, alpha: seen, depth: depth.div(max(seen, 1e-4)), ...(looks && farAlpha ? { steps: looks, farAlpha } : {}) };
 }
 
 /** How much sunlight the clouds let through to a point below them (radii from the centre), 1 for none. */

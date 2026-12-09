@@ -39,6 +39,16 @@ rather than while iterating, and not in parallel with other sessions' checks:
   on WebGL 2, fails as `descent:check` does (jitter measured at each end)
   and when the reference body doesn't hand over exactly once per leg, and
   prints each leg's time.
+- `clouds:check` - when a change touches the clouds or the sky; not part of
+  `test:browser` or CI. It poses each fixed cloud view
+  (`window.farfall.cloudPose`) on WebGL 2 at the start sun and at sunset,
+  saves screenshots of the picture and every cloud debug view to `--out
+  <dir>` (default a new tmp folder; never commit them), and prints per view
+  the frame time with clouds on and off (only indicative in software) and
+  the hand-over jump at 25 km, the sky/ground alpha difference along
+  silhouettes, the deck's luminance spread from `tops` and the ghosting
+  while flying through `descent`. It fails only on page errors and takes
+  about a quarter of an hour.
 
 They need Chromium once: `pnpm exec playwright install chromium`. CI runs
 `pnpm run qa:ci`, which is `qa` plus `test:browser`. Headless Chromium has no

@@ -24,7 +24,8 @@
     "test:browser": "vite build && node tools/check-boot.mjs && node tools/check-descent.mjs && node tools/check-travel.mjs",
     "boot:check": "vite build && node tools/check-boot.mjs",
     "descent:check": "vite build && node tools/check-descent.mjs",
-    "travel:check": "vite build && node tools/check-travel.mjs"
+    "travel:check": "vite build && node tools/check-travel.mjs",
+    "clouds:check": "vite build && node tools/check-clouds.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -21,7 +21,8 @@
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
 - `src/scenery.ts` - the rock field and markers on the home planet, and the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
-- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air in TSL: the sky shell and the haze every lit object gets through the scene's fog node, both of which draw the clouds.
+- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air in TSL: the sky shell and the haze every lit object gets through the scene's fog node, both of which draw the clouds, and the cloud debug views, each a shader of its own built when first shown.
+- `src/cloud-poses.ts` - the fixed views of the home planet's clouds the checks and look comparisons use: a spot, height, heading and pitch each, and the sun angle for its sunset.
 - `src/clouds.ts` - the home planet's cloud layer in TSL, 2.5 to 4.5 km up: weather-like coverage from a noise texture baked in code, drifting with the wind, a view ray marched through the layer for the sky and the haze, self-shadowing, sunset tints and the clouds' shadow on the ground.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.

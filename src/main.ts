@@ -4,6 +4,9 @@ import { Quaternion, Vector3 } from "three/webgpu";
 
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, setClock } from "./clock.ts";
+import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
+import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
+import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
 import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
@@ -13,9 +16,9 @@ import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
-import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
+import { canvas, depthReversed, finishFrame, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
-import { atmosphereShown, cloudsShown, setAtmosphere, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
@@ -76,6 +79,16 @@ interface CheckHandle {
     target: () => { name: string; distance: number; eta: number };
     /** Makes the planet with a name the target. */
     setTarget: (name: string) => void;
+    /**
+     * Holds the loop and poses a fixed cloud view (src/cloud-poses.ts) in the cockpit view, with the
+     * clock and sun fixed, then draws until the planet has loaded; resolves to the sun's angle and its
+     * height above the spot's horizon in degrees. hold(false) lets the game run on from there.
+     */
+    cloudPose: (name: CloudPoseName, options?: { sun?: CloudSun }) => Promise<{ sunAngle: number; sunElevation: number; frames: number }>;
+    /** Shows a cloud debug view, or "off". */
+    setCloudDebug: (mode: CloudDebug) => void;
+    /** Resolves once the GPU has finished the frames drawn so far, for timing them. */
+    finish: () => Promise<void>;
 }
 
 declare global
@@ -261,20 +274,46 @@ function frame(now: number): void
     requestAnimationFrame(frame);
 }
 
+function drawShip(): void
+{
+    copyShip(ship, pose);
+    modelBody.position = pose.position;
+    model.quaternion.copy(pose.orientation);
+    placeView(pose, model, Infinity);
+    draw(fixedStep);
+}
+
+async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}): Promise<{ sunAngle: number; sunElevation: number; frames: number }>
+{
+    held = true;
+    accumulator = 0;
+    setClock({ play: cloudClock });
+    const sunAngle = cloudSunAngle(name, options.sun ?? "37");
+    setSunAngle(sunAngle);
+    const { position, orientation } = cloudPoseFrame(name);
+    ship.position = position;
+    ship.orientation.copy(orientation);
+    settleReference(ship.position);
+    stop();
+    if (viewMode() === "chase") {toggleView();}
+    let frames = 0;
+    // A few frames first, so the planet has asked for what this pose needs before it can be idle.
+    while (frames < 600 && (frames < 5 || planetStats().waiting > 0))
+    {
+        drawShip();
+        frames++;
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    return { sunAngle, sunElevation: cloudSunElevation(name, sunAngle), frames };
+}
+
 const idle: FlightInput = { pitch: 0, yaw: 0, roll: 0, strafe: 0, lift: 0, throttle: 0 };
 
 window.farfall = {
     canvas,
     backend,
     depthReversed: depthReversed(),
-    draw: () =>
-    {
-        copyShip(ship, pose);
-        modelBody.position = pose.position;
-        model.quaternion.copy(pose.orientation);
-        placeView(pose, model, Infinity);
-        draw(fixedStep);
-    },
+    draw: drawShip,
     hold: on =>
     {
         held = on;
@@ -320,5 +359,8 @@ window.farfall = {
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,
+    cloudPose,
+    setCloudDebug,
+    finish: finishFrame,
 };
 requestAnimationFrame(frame);
