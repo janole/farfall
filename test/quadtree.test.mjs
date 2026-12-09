@@ -4,14 +4,14 @@ import { test } from "node:test";
 import { Frustum, Matrix4, PerspectiveCamera, Quaternion, Sphere, Vector3 } from "three";
 
 import { beyondHorizon, makeRoots, patchBudget, refine, triangleBudget } from "../src/quadtree.ts";
-import { home } from "../src/system.ts";
+import { planets } from "../src/system.ts";
 import { faceDirection, heightAt, patchTriangles } from "../src/terrain.ts";
 
-// The quadtree's choice of levels must stay within the patch budget wherever the camera is. A
-// frame draws the leaves in front of the horizon and inside the view, counted here with the game's
-// camera (60° high, 16:9) looking level, a little down and straight down in eight headings.
+// The quadtree's choice of levels must stay within the patch budget wherever the camera is, near
+// every body. A frame draws the leaves in front of the horizon and inside the view, counted here
+// with the game's camera (60° high, 16:9) looking level, a little down and straight down in eight
+// headings.
 
-const { terrain } = home;
 const camera = new PerspectiveCamera(60, 16 / 9, 1, 10_000_000);
 const frustum = new Frustum();
 const sphere = new Sphere();
@@ -19,7 +19,7 @@ const projection = new Matrix4();
 const yAxis = new Vector3(0, 1, 0);
 const xAxis = new Vector3(1, 0, 0);
 
-function eyeAbove(face, u, v, height)
+function eyeAbove(terrain, face, u, v, height)
 {
     const [x, y, z] = faceDirection(face, u, v, [0, 0, 0]);
     const r = terrain.radius + heightAt(terrain, x, y, z, terrain.finestSpacing) + height;
@@ -68,43 +68,46 @@ function assertWithinBudget(patches, where)
 const spots = [[2, 0, 0], [2, 0.3, 0.1], [2, 1, 0], [2, 0.999, 0.999], [4, -0.5, 0.7]];
 const heights = [2, 50, 1000, 10_000, 100_000, 2_000_000];
 
-test("a fresh tree stays within the patch budget at every height", () =>
+for (const { name, index, terrain } of planets)
 {
-    let peak = 0;
-    for (const [face, u, v] of spots)
+    test(`a fresh tree over ${name} stays within the patch budget at every height`, () =>
     {
-        for (const height of heights)
+        let peak = 0;
+        for (const [face, u, v] of spots)
         {
-            const roots = makeRoots(0, terrain);
-            const eye = eyeAbove(face, u, v, height);
+            for (const height of heights)
+            {
+                const roots = makeRoots(index, terrain);
+                const eye = eyeAbove(terrain, face, u, v, height);
+                for (const root of roots) {refine(root, eye);}
+                const patches = worstView(roots, eye);
+                assertWithinBudget(patches, `${height} m above face ${face} at ${u}, ${v}`);
+                peak = Math.max(peak, patches);
+            }
+        }
+        assert.ok(peak > 100, `the tree splits near the ground (peak ${peak})`);
+    });
+
+    test(`a tree over ${name} carried down and back up stays within the budget and merges back`, () =>
+    {
+        const roots = makeRoots(index, terrain);
+        const path = [];
+        for (let height = 2_000_000; height > 50; height *= 0.8) {path.push(height);}
+        path.push(50);
+        let peak = 0;
+        for (const height of [...path, ...path.toReversed()])
+        {
+            const eye = eyeAbove(terrain, 2, 0.999, 0.999, height);
             for (const root of roots) {refine(root, eye);}
             const patches = worstView(roots, eye);
-            assertWithinBudget(patches, `${height} m above face ${face} at ${u}, ${v}`);
+            assertWithinBudget(patches, `${height.toFixed(0)} m up on the way`);
             peak = Math.max(peak, patches);
         }
-    }
-    assert.ok(peak > 100, `the tree splits near the ground (peak ${peak})`);
-});
-
-test("a tree carried down and back up stays within the budget and merges back", () =>
-{
-    const roots = makeRoots(0, terrain);
-    const path = [];
-    for (let height = 2_000_000; height > 50; height *= 0.8) {path.push(height);}
-    path.push(50);
-    let peak = 0;
-    for (const height of [...path, ...path.toReversed()])
-    {
-        const eye = eyeAbove(2, 0.999, 0.999, height);
-        for (const root of roots) {refine(root, eye);}
-        const patches = worstView(roots, eye);
-        assertWithinBudget(patches, `${height.toFixed(0)} m up on the way`);
-        peak = Math.max(peak, patches);
-    }
-    const eye = eyeAbove(2, 0.999, 0.999, 2_000_000);
-    const fresh = makeRoots(0, terrain);
-    for (const root of fresh) {refine(root, eye);}
-    const count = nodes => nodes.reduce((sum, node) => sum + 1 + count(node.children ?? []), 0);
-    assert.equal(count(roots), count(fresh), "back in orbit the tree is as coarse as a fresh one");
-    assert.ok(peak > 100);
-});
+        const eye = eyeAbove(terrain, 2, 0.999, 0.999, 2_000_000);
+        const fresh = makeRoots(index, terrain);
+        for (const root of fresh) {refine(root, eye);}
+        const count = nodes => nodes.reduce((sum, node) => sum + 1 + count(node.children ?? []), 0);
+        assert.equal(count(roots), count(fresh), "back in orbit the tree is as coarse as a fresh one");
+        assert.ok(peak > 100);
+    });
+}
