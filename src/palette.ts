@@ -3,6 +3,7 @@
 const roles = {
     space: 0x05060c,
     star: 0xdfe8ff,
+    dust: 0xb8c4dc,
     sunlight: 0xfff1dc,
     spaceFill: 0x1a2240,
     lowland: 0x9a8e62,
