@@ -36,6 +36,8 @@ export interface Planet {
 export interface Atmosphere {
     /** The air's top above the radius, in metres; nothing scatters above it. */
     top: number;
+    /** How far below the radius view rays still go, in metres: at least to the body's lowest ground. */
+    lowest: number;
     rayleigh: readonly [number, number, number];
     rayleighHeight: number;
     /** Light the gas absorbs per metre without scattering it, thinning as the gas does: ozone's, which keeps twilight skies blue. */
@@ -47,11 +49,10 @@ export interface Atmosphere {
     mieHeight: number;
     /** How strongly the haze or dust scatters forward, per channel: 0 evenly, towards 1 all along the light. */
     mieShape: readonly [number, number, number];
-    /**
-     * Sunlight strength before the sky's exposure curve: the directional light's 3, raised as an
-     * allowance for the light scattered more than once, which the sky leaves out; dust needs more.
-     */
+    /** Sunlight strength before the sky's exposure curve; the directional light's is 3, and dust needs more. */
     sunPower: number;
+    /** The share of the light scattered more than once that the sky keeps: all of it washes the colours out. */
+    glow: number;
     /** Whether it has the cloud layer of src/clouds.ts. */
     clouds: boolean;
 }
@@ -65,6 +66,7 @@ const earthRayleigh = [5.8e-6, 13.5e-6, 33.1e-6] as const;
 // brings the horizon to two thirds of Earth's, enough to redden it; low haze hides far ground.
 const homeAir: Atmosphere = {
     top: 60_000,
+    lowest: 0,
     rayleigh: [earthRayleigh[0] * 2.4, earthRayleigh[1] * 2.4, earthRayleigh[2] * 2.4],
     rayleighHeight: 4000,
     // Earth's ozone takes about a third as much green out of a vertical ray as the gas scatters.
@@ -73,7 +75,8 @@ const homeAir: Atmosphere = {
     mieAbsorb: [1e-6, 1e-6, 1e-6],
     mieHeight: 1200,
     mieShape: [0.76, 0.76, 0.76],
-    sunPower: 8,
+    sunPower: 7.5,
+    glow: 0.25,
     clouds: true,
 };
 
@@ -82,6 +85,7 @@ const homeAir: Atmosphere = {
 // tightly forward, so the sky round a low sun turns blue.
 const desertAir: Atmosphere = {
     top: 60_000,
+    lowest: 2000,
     rayleigh: [earthRayleigh[0] * 0.03, earthRayleigh[1] * 0.03, earthRayleigh[2] * 0.03],
     rayleighHeight: 9000,
     ozone: [0, 0, 0],
@@ -89,7 +93,8 @@ const desertAir: Atmosphere = {
     mieAbsorb: [0.4e-5, 4.2e-5, 5.2e-5],
     mieHeight: 10_000,
     mieShape: [0.45, 0.65, 0.9],
-    sunPower: 16,
+    sunPower: 14,
+    glow: 0.1,
     clouds: false,
 };
 

@@ -1,3 +1,4 @@
+import { Fn, outputStruct, property } from "three/tsl";
 import type { Frustum, Node, QuadMesh } from "three/webgpu";
 import { Color, DepthTexture, FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
@@ -143,6 +144,15 @@ export function drawQuad(quad: QuadMesh, target: RenderTarget, keep = false): vo
     quad.render(renderer);
     renderer.autoClear = true;
     renderer.setRenderTarget(null);
+}
+
+/** A pass's two outputs: the function gives the first and assigns the second on its way. */
+export function twoOutputs(build: (second: Node<"vec4">) => Node<"vec4">): Node
+{
+    const second = property("vec4");
+    // A material only takes the struct itself as its two outputs, not a function that returns one.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three's nodes are typed apart from their classes.
+    return outputStruct(Fn(() => build(second))(), second);
 }
 
 /** Something that fills the canvas with a colour node, converted to the display's colours. */

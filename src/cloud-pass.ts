@@ -1,11 +1,11 @@
-import { abs, clamp, float, floor, Fn, fract, If, luminance, max, min, mix, outputStruct, property, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
+import { abs, clamp, float, floor, Fn, fract, If, luminance, max, min, mix, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, RenderTarget, Texture } from "three/webgpu";
 import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudDebug } from "./clouds.ts";
 import { cloudProbe, cloudsBlown, farLooks, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
-import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto } from "./renderer.ts";
+import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto, twoOutputs } from "./renderer.ts";
 import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, skyReach } from "./sky.ts";
 import { home, relative } from "./system.ts";
 
@@ -137,15 +137,6 @@ function farDepth(pixel: Vec2): Float
     const far = depthReversed() ? min : max;
     const at = (x: number, y: number): Float => sceneDepth.sample(min(pixel.mul(2).add(vec2(x, y)), fullSize.sub(0.5)).div(fullSize)).r;
     return far(far(at(0.5, 0.5), at(1.5, 0.5)), far(at(0.5, 1.5), at(1.5, 1.5)));
-}
-
-/** A pass's two outputs: the function gives the first and assigns the second on its way. */
-function twoOutputs(build: (second: Vec4) => Vec4): Node
-{
-    const second = property("vec4");
-    // A material only takes the struct itself as its two outputs, not a function that returns one.
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three's nodes are typed apart from their classes.
-    return outputStruct(Fn(() => build(second))(), second);
 }
 
 /**
