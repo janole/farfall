@@ -42,3 +42,43 @@ canvas {
         monospace;
     pointer-events: none;
 }
+#marker {
+    position: absolute;
+    top: 0;
+    left: 0;
+    color: #ffd27a;
+    pointer-events: none;
+}
+#marker[hidden] {
+    display: none;
+}
+.marker-icon {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    box-sizing: border-box;
+    border: 1.5px solid currentcolor;
+    transform: rotate(45deg);
+    filter: drop-shadow(0 0 2px rgb(5 6 12 / 90%));
+}
+#marker.edge .marker-icon {
+    width: 16px;
+    height: 20px;
+    margin: -10px 0 0 -8px;
+    border: none;
+    background: currentcolor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%, 30% 50%);
+    transform: rotate(var(--angle));
+}
+.marker-label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 6px;
+    white-space: nowrap;
+    background: rgb(5 6 12 / 60%);
+    font:
+        500 clamp(10px, 1.6vmin, 14px)/1.45 ui-monospace,
+        monospace;
+}

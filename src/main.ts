@@ -7,7 +7,7 @@ import { advanceClock, setClock } from "./clock.ts";
 import type { Action } from "./controls.ts";
 import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
-import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, referenceBody, settleReference, speedLimit, stepShip } from "./flight.ts";
+import { copyShip, fixedStep, heightAboveGround, interpolate, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
@@ -16,8 +16,10 @@ import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
 import { atmosphereShown, setAtmosphere, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
+import { cycleTarget, placeMarker, setTarget, targetBody, targetRange } from "./target.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
@@ -25,7 +27,7 @@ import { addBody } from "./world.ts";
 // The frame loop: read the controls, step the flight model at a fixed 60 Hz, draw the pose between
 // the last two steps, and write the HUD. The ship starts 2,000 km above the home planet's north
 // pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
-// above each planet's north pole, and T moves the sun.
+// above each planet's north pole, N picks the next target and T moves the sun.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -63,6 +65,12 @@ interface CheckHandle {
     setSun: (degrees: number) => void;
     /** Turns the atmosphere on or off. */
     setAtmosphere: (on: boolean) => void;
+    /** The top speed at a height above the ground, in m/s. */
+    speedLimit: (height: number) => number;
+    /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
+    target: () => { name: string; distance: number; eta: number };
+    /** Makes the planet with a name the target. */
+    setTarget: (name: string) => void;
 }
 
 declare global
@@ -129,6 +137,7 @@ function act(action: Action): void
     else if (action === "view") {toggleView();}
     else if (action === "zeroThrottle") {setThrottle(0);}
     else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
+    else if (action === "target") {cycleTarget();}
     else if (action.startsWith("planet")) {jumpTo(planets[Number(action.slice(6)) - 1] ?? home);}
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
@@ -151,10 +160,24 @@ function distance(metres: number): string
     return `${(metres / 1000).toLocaleString("en", { maximumFractionDigits: 1 })} km`;
 }
 
+function shortDistance(metres: number): string
+{
+    if (metres < 1e9) {return distance(metres);}
+    return `${(metres / 1e9).toFixed(2)} million km`;
+}
+
 function speed(metresPerSecond: number): string
 {
     if (metresPerSecond < 1000) {return `${metresPerSecond.toFixed(0)} m/s`;}
-    return `${(metresPerSecond / 1000).toFixed(2)} km/s`;
+    if (metresPerSecond < 100_000) {return `${(metresPerSecond / 1000).toFixed(2)} km/s`;}
+    return `${(metresPerSecond / 1000).toLocaleString("en", { maximumFractionDigits: 0 })} km/s`;
+}
+
+function duration(seconds: number): string
+{
+    const whole = Math.round(seconds);
+    if (whole < 60) {return `${String(whole)} s`;}
+    return `${String(Math.floor(whole / 60))} min ${String(whole % 60).padStart(2, "0")} s`;
 }
 
 function onOff(on: boolean): string
@@ -166,11 +189,15 @@ function writeHud(throttle: number): void
 {
     const height = heightAboveGround(pose.position);
     const terrain = planetStats();
+    const range = targetRange(pose.position);
+    const name = targetBody().name;
+    placeMarker(`${name} · ${shortDistance(range.distance)}`);
     if (hud)
     {
         hud.textContent = [
             `Speed     ${speed(pose.velocity.length())} / ${speed(speedLimit(height))}`,
             `Height    ${distance(height)} above ${referenceBody().name}`,
+            `Target    ${name} · ${shortDistance(range.distance)} · ${duration(range.eta)} at full throttle`,
             `Throttle  ${(throttle * 100).toFixed(0)} %`,
             `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,
             `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
@@ -282,5 +309,8 @@ window.farfall = {
     },
     setSun: setSunAngle,
     setAtmosphere,
+    speedLimit,
+    target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
+    setTarget,
 };
 requestAnimationFrame(frame);

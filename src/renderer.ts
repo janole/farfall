@@ -1,5 +1,5 @@
-import type { Frustum, Vector3 } from "three/webgpu";
-import { Color, Matrix4, PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
+import type { Frustum } from "three/webgpu";
+import { Color, Matrix4, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
 
@@ -64,6 +64,18 @@ export function toScreen(position: Vector3): { x: number; y: number }
     camera.updateMatrixWorld();
     const ndc = position.clone().project(camera);
     return { x: (ndc.x + 1) / 2 * canvas.width, y: (1 - ndc.y) / 2 * canvas.height };
+}
+
+const inView = new Vector3();
+
+/** Where a scene position is seen from the camera: from -1 to 1 across the canvas (y up) when it is ahead, or only its direction on the screen when it is behind. */
+export function viewBearing(position: Vector3): { x: number; y: number; ahead: boolean }
+{
+    camera.updateMatrixWorld();
+    inView.copy(position).applyMatrix4(camera.matrixWorldInverse);
+    if (inView.z >= 0) {return { x: inView.x, y: inView.y, ahead: false };}
+    inView.applyMatrix4(camera.projectionMatrix);
+    return { x: inView.x, y: inView.y, ahead: true };
 }
 
 const viewProjection = new Matrix4();

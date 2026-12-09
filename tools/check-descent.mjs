@@ -91,7 +91,7 @@ try {
         let steps = 0;
         while (height() > target + 0.5 && steps < 60 * 600) {
             const h = height();
-            const throttle = Math.min(1, (h - target) / 3 / (250 + 0.03 * h));
+            const throttle = Math.min(1, (h - target) / 3 / f.speedLimit(h));
             const chunk = h > 2000 ? 60 : 15;
             f.step(chunk, { throttle });
             steps += chunk;

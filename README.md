@@ -2,7 +2,7 @@
 
 A 3D sci-fi flight simulator for the browser: fly a ship through deep space and down to the surface of a planet.
 
-This is the flight test: a placeholder ship starts 2,000 km above a 600 km planet and can fly down to a field of rock pillars at the north pole and back, with no loading screen. The planet has a moon 40,000 km away and a second planet 3 million km out, both still plain terrain. The top speed grows with height, from 250 m/s at the ground to about 60 km/s 2,000 km up.
+This is the flight test: a placeholder ship starts 2,000 km above a 600 km planet and can fly down to a field of rock pillars at the north pole and back, with no loading screen. The planet has a moon 40,000 km away and a second planet 3 million km out, both still plain terrain. The top speed grows with height, from 250 m/s at the ground to about 600 km/s 2,000 km up and far beyond between the planets, so the trip to the second planet takes about two minutes at full throttle; it falls again as you near the planet ahead. The HUD names the target planet with its distance and time to arrive, and a marker shows where it is, at the screen's edge when it is out of view.
 
 | Key | Gamepad | Does |
 | --- | --- | --- |
@@ -18,6 +18,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | C | Y | Chase / cockpit view |
 | 1–5 | | Jump to 50 m, 1 km, 10 km, 100 km or 2,000 km above the ground |
 | 6 / 7 / 8 | | Jump high above the north pole of the home planet, its moon or the second planet |
+| N | D-pad right | Next target planet |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
 
 In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. In Newtonian flight the ship keeps its speed and spin until thrust cancels them.

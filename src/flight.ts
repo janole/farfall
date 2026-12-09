@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from "three/webgpu";
 
+import { speedLimit, thrustAcceleration } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { centreDistance, chooseReference, groundHeight, home, relative } from "./system.ts";
 import type { WorldVec } from "./world.ts";
@@ -10,8 +11,7 @@ import type { WorldVec } from "./world.ts";
 // drift is cancelled and the throttle sets a target speed, with gravity and drag compensated.
 // Newtonian mode keeps velocity and spin until thrust cancels them.
 //
-// One speed limit grows with the height above the ground, so the same controls can cross 2,000 km
-// of space in minutes and still creep along the ground; the thrust scales with it. Height,
+// The speed limit and the thrust grow with the height above the ground (src/speed.ts). Height,
 // gravity and drag all measure from the reference body, chosen afresh each step.
 
 /** The simulation's fixed time step, in seconds. */
@@ -65,18 +65,6 @@ const rateLag = 0.15;
 const velocityLag = 0.6;
 /** Sideways and vertical target speeds in assisted mode, as a share of the speed limit. */
 const slideShare = 0.25;
-
-/** The top speed at a height above the ground: 250 m/s at the ground, growing to about 60 km/s 2,000 km up. */
-export function speedLimit(height: number): number
-{
-    return 250 + 0.03 * Math.max(height, 0);
-}
-
-/** The ship's thrust as an acceleration at a height: enough to reach the speed limit in about two seconds. */
-function thrustAcceleration(height: number): number
-{
-    return Math.max(40, 0.5 * speedLimit(height));
-}
 
 let reference: Planet = home;
 
