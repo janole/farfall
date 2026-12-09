@@ -10,10 +10,11 @@ pnpm run ok  # => build + typecheck + lint:fix + test
 ```
 
 `pnpm run qa` is the same without `--fix`. `pnpm run test` runs the Node
-tests in `test/` without a browser: the planet's heights are deterministic,
-neighbouring patches meet on their shared edge, the quadtree's levels
-stay within the patch budget, and the speed limit brings the trip between
-planets to about two minutes.
+tests in `test/` without a browser: the planets' heights are deterministic,
+neighbouring patches meet on their shared edge, a point keeps its colour
+from level to level close up, the ground never dips below the sea, the
+quadtree's levels stay within the patch budget, and the speed limit brings
+the trip between planets to about two minutes.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only

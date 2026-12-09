@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, Frustum, Mesh, MeshStandardMaterial, Sphere } from "three/webgpu";
+import { BufferAttribute, BufferGeometry, Frustum, Mesh, Sphere } from "three/webgpu";
 
+import { groundMaterial } from "./ground.ts";
 import { eye } from "./origin.ts";
 import PlanetWorker from "./planet-worker.ts?worker&inline";
 import type { QuadNode } from "./quadtree.ts";
@@ -57,7 +58,6 @@ const cacheLimit = 1500;
 const lookAhead = 0.5;
 
 const worker = new PlanetWorker();
-const material = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
 const indices = patchIndices();
 const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
@@ -111,8 +111,10 @@ function store(data: PatchData): void
     geometry.setAttribute("position", new BufferAttribute(data.positions, 3));
     geometry.setAttribute("normal", new BufferAttribute(data.normals, 3));
     geometry.setAttribute("color", new BufferAttribute(data.colours, 3));
+    geometry.setAttribute("detail", new BufferAttribute(data.details, 3));
+    geometry.setAttribute("water", new BufferAttribute(data.water, 1));
     geometry.setIndex(new BufferAttribute(indices, 1));
-    const mesh = new Mesh(geometry, material);
+    const mesh = new Mesh(geometry, groundMaterial);
     // The quadtree culls against the view; three.js needn't test again.
     mesh.frustumCulled = false;
     mesh.visible = false;

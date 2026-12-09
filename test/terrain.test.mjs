@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Worker } from "node:worker_threads";
 
-import { home } from "../src/system.ts";
-import { buildPatch, faceCount, heightAt, levelSpacing, patchKey, patchQuads } from "../src/terrain.ts";
+import { colourLevel } from "../src/surface.ts";
+import { home, planets } from "../src/system.ts";
+import { buildPatch, faceCount, heightAt, levelSpacing, patchKey, patchQuads, terrainHeight } from "../src/terrain.ts";
 
 // The planet's shape must come out the same wherever it is worked out: the worker builds the
 // patches and the main thread stands the ship on the same ground. Neighbouring patches of one level
@@ -30,7 +31,7 @@ function samples()
 
 function heights()
 {
-    return samples().map(([x, y, z, spacing]) => heightAt(terrain, x, y, z, spacing));
+    return samples().map(([x, y, z, spacing]) => terrainHeight(terrain, x, y, z, spacing));
 }
 
 test("the same seed gives the same heights, call after call and in a fresh worker", async () =>
@@ -42,8 +43,8 @@ test("the same seed gives the same heights, call after call and in a fresh worke
 
     const code = `
         const { parentPort, workerData } = require("node:worker_threads");
-        Promise.all([import(workerData.url), import(workerData.system)]).then(([{ heightAt }, { home }]) =>
-            parentPort.postMessage(workerData.points.map(([x, y, z, s]) => heightAt(home.terrain, x, y, z, s))));
+        Promise.all([import(workerData.url), import(workerData.system)]).then(([{ terrainHeight }, { home }]) =>
+            parentPort.postMessage(workerData.points.map(([x, y, z, s]) => terrainHeight(home.terrain, x, y, z, s))));
     `;
     const there = await new Promise((resolve, reject) =>
     {
@@ -121,4 +122,60 @@ test("the deepest patches meet exactly, inside a face and across a cube edge", (
     assert.equal(shared(build(2, 14, 8192, 8192), build(2, 14, 8193, 8192)), side);
     assert.equal(shared(build(2, 14, 8192, 8192), build(2, 14, 8192, 8191)), side);
     assert.ok(levelSpacing(terrain.radius, 14) === terrain.finestSpacing);
+});
+
+// From the colour level down a point keeps its colour on every level, so nothing pops close up.
+test("a point has the same colour and water depth on every level from the colour level down", () =>
+{
+    for (const body of planets)
+    {
+        const at = (level, x, y) => buildPatch(body.terrain, { key: patchKey(body.index, 2, level, x, y), body: body.index, face: 2, level, x, y });
+        const [x, y] = [600, 500];
+        const coarse = at(colourLevel, x, y);
+        for (const level of [colourLevel + 1, colourLevel + 3])
+        {
+            const step = 2 ** (level - colourLevel);
+            const [dx, dy] = [step - 1, step / 2];
+            const fine = at(level, x * step + dx, y * step + dy);
+            // Vertex (i, j) of the fine patch is vertex (i0 + i / step, j0 + j / step) of the coarse one.
+            for (let j = 0; j < side; j += step)
+            {
+                for (let i = 0; i < side; i += step)
+                {
+                    const k = j * side + i;
+                    const c = (dy * patchQuads / step + j / step) * side + dx * patchQuads / step + i / step;
+                    for (let n = 0; n < 3; n++) {assert.ok(Math.abs(fine.colours[k * 3 + n] - coarse.colours[c * 3 + n]) < 1e-6, `${body.name} level ${level}`);}
+                    assert.ok(Math.abs(fine.water[k] - coarse.water[c]) < 1e-3, `${body.name} water at level ${level}`);
+                }
+            }
+        }
+    }
+});
+
+test("the ground never dips below the sea, and the water is marked where the sea floor does", () =>
+{
+    const sea = terrain.seaLevel;
+    assert.ok(sea !== null);
+    const points = samples();
+    const raw = points.map(([x, y, z, spacing]) => terrainHeight(terrain, x, y, z, spacing));
+    assert.ok(raw.some(h => h < sea) && raw.some(h => h > sea), "the home planet has both sea and land");
+    points.forEach(([x, y, z, spacing], i) => assert.equal(heightAt(terrain, x, y, z, spacing), Math.max(raw[i], sea)));
+    const patch = build(2, 2, 1, 3);
+    assert.ok(patch.water.some(d => d > 0) && patch.water.some(d => d < 0), "a patch over a coast holds water and land");
+    assert.ok(patch.minHeight >= sea);
+});
+
+test("every body's heights and patches are finite and repeat", () =>
+{
+    for (const body of planets)
+    {
+        const heights = samples().map(([x, y, z, spacing]) => heightAt(body.terrain, x, y, z, spacing));
+        assert.ok(heights.every(Number.isFinite), body.name);
+        assert.ok(heights.every(h => h >= body.terrain.heightRange.min && h <= body.terrain.heightRange.max), `${body.name} stays within its height range`);
+        const request = { key: patchKey(body.index, 4, 12, 2000, 1500), body: body.index, face: 4, level: 12, x: 2000, y: 1500 };
+        const [first, second] = [buildPatch(body.terrain, request), buildPatch(body.terrain, request)];
+        first.milliseconds = second.milliseconds = 0;
+        assert.deepEqual(second, first);
+        assert.ok([...first.positions, ...first.colours, ...first.details].every(Number.isFinite), body.name);
+    }
 });

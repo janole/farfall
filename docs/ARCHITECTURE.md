@@ -13,9 +13,11 @@
 - `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters; ground heights in the world frame and the choice of reference body.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection.
-- `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed and relief, cube-sphere mapping, seeded height noise, ground colours and the patch builder. No three.js, so it runs in the worker and in Node.
+- `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed, relief, kind and sea level, cube-sphere mapping, seeded height noise with craters, canyons and dunes per kind, and the patch builder. No three.js, so it runs in the worker and in Node.
+- `src/surface.ts` - a vertex's colour per kind of body from height, slope, latitude and climate noise: seas tinted by depth, biomes, snow and ice caps on the home planet, grey cratered ground on the moon, red sand, dunes and canyons on the desert planet. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
 - `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
+- `src/ground.ts` - the planets' ground material in TSL: detail noise below a vertex's spacing for normals and colour, faded by a pixel's footprint, and glossy water with a sun glint, sky reflection and foam where the worker marks the sea.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker, the patch cache and what is drawn.
 - `src/scenery.ts` - the rock field and markers on the home planet, and the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
@@ -32,7 +34,8 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - One world unit is one metre. World positions are plain JS numbers and never reach the GPU directly.
 - The camera stays at the scene's origin and only rotates. Every body's scene position is its world position minus the camera's, subtracted in 64 bits in `src/origin.ts` and nowhere else.
 - The simulation only advances in fixed 1/60 s steps; drawing never changes it, so the checks can step it exactly.
-- The flight model's ground is `groundHeight` in `src/system.ts`: the height function the patches are built from, at the deepest level's spacing, so the deepest patches are exactly that ground.
+- The flight model's ground is `groundHeight` in `src/system.ts`: the height function the patches are built from, at the deepest level's spacing, so the deepest patches are exactly that ground. On a body with a sea it never dips below sea level: the ship stands on the water, and the sea floor only colours it.
+- From `colourLevel` down, a patch is coloured from that level's grid, so a point keeps its colour on every deeper level; finer detail comes from the ground shader, whose noise repeats every `detailPeriod` metres so patches meet without a seam.
 - Height, gravity, drag, the speed limit and the HUD measure from the reference body: the planet whose surface is nearest, kept until another is 2% nearer, so it never flickers between two.
 - Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
 - Patch vertices are relative to the patch's own origin, worked out in 64 bits relative to its planet's centre and then placed in the world; the patch is a body like every other object. Patch keys start with the planet's index.
