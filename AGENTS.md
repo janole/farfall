@@ -47,7 +47,9 @@ rather than while iterating, and not in parallel with other sessions' checks:
   the frame time with clouds on and off (only indicative in software) and
   the hand-over jump at 25 km, the sky/ground alpha difference along
   silhouettes, the deck's luminance spread from `tops` and the ghosting
-  while flying through `descent`. It fails only on page errors and takes
+  while flying through `descent`: frame to frame, and the last moving frame
+  against the settled picture. Every picture is taken after the clouds'
+  history has settled. It fails only on page errors and takes
   about a quarter of an hour.
 
 They need Chromium once: `pnpm exec playwright install chromium`. CI runs

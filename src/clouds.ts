@@ -1,4 +1,4 @@
-import { abs, Break, exp, float, fract, If, Loop, max, min, mix, renderGroup, screenCoordinate, smoothstep, sqrt, texture3DLevel, uniform, vec3 } from "three/tsl";
+import { abs, Break, exp, float, If, Loop, max, min, mix, renderGroup, smoothstep, sqrt, texture3DLevel, uniform, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { Color, Data3DTexture, LinearFilter, RepeatWrapping, Vector2, Vector3 } from "three/webgpu";
 
@@ -8,10 +8,10 @@ import { camera, canvas } from "./renderer.ts";
 import { home } from "./system.ts";
 
 // The home planet's clouds: a layer from 2.5 to 4.5 km up, shaded in TSL from noise. They have
-// no mesh of their own. The sky shell draws them where no ground is in front and the fog node lays
-// them over the ground, both marching a view ray through the layer up to whatever it hits, so
-// mountains rise through them and flying into one fades the view. The march takes short steps near
-// the camera and longer ones further off; beyond 25 km two looks low in the layer stand for it.
+// no mesh of their own: a screen pass (src/cloud-pass.ts) marches a view ray through the layer up
+// to whatever the scene has there, so mountains rise through them and flying into one fades the
+// view. The march takes short steps near the camera and longer ones further off, each frame shifted
+// by the jitter it is given; beyond 25 km two looks low in the layer stand for it.
 //
 // From orbit the noise reads as weather: broad octaves stretched east-west, sheared into bands by
 // latitude and swirled by a twice-warped warp, wetter at the equator and in the storm belts,
@@ -144,7 +144,12 @@ function sample(point: Vec3, frequency: number): Node<"vec4">
 function regional(point: Vec3): Float
 {
     const lat = abs(point.normalize().dot(axis));
-    const belt = (centre: number, width: number): Float => exp(lat.sub(centre).div(width).pow(2).negate());
+    // Squared by multiplying: pow of a negative base is undefined in GLSL.
+    const belt = (centre: number, width: number): Float =>
+    {
+        const off = lat.sub(centre).div(width);
+        return exp(off.mul(off).negate());
+    };
     const climate = belt(0, 0.14).mul(0.1).sub(belt(0.4, 0.13).mul(0.13)).add(belt(0.78, 0.14).mul(0.06));
     const broad = sample(point.add(vec3(blown.mul(0.5), 0, 0)), 0.3).y.sub(0.5).mul(0.3);
     return climate.add(broad).sub(0.03);
@@ -236,12 +241,10 @@ export interface CloudProbe {
     count: boolean;
 }
 
-const normalSight: CloudProbe = { dither: true, albedo: true, count: false };
+/** A cloud debug view: off, alpha, march steps, lighting alone, sky against ground, no dither, the near march against the far looks, or the history's weight. */
+export type CloudDebug = "off" | "alpha" | "steps" | "lighting" | "skyground" | "nodither" | "handover" | "history";
 
-/** A cloud debug view: off, alpha, march steps, lighting alone, sky against ground, no dither, or the near march against the far looks. */
-export type CloudDebug = "off" | "alpha" | "steps" | "lighting" | "skyground" | "nodither" | "handover";
-
-/** How a debug view marches the clouds; later views (which look a pixel uses, history weight) add their own. */
+/** How a debug view marches the clouds; a later view (which look a pixel uses) adds its own. */
 export function cloudProbe(mode: CloudDebug): CloudProbe
 {
     return {
@@ -257,19 +260,9 @@ const stepGrowth = 0.03;
 /** Beyond this distance (25 km, in radii) the layer is too thin on screen to march: two looks low in it stand for it. */
 const marchReach = 25_000 / radius;
 
-/**
- * Marches a view ray through the layer in at most `steps` steps: eye is the camera relative to the
- * planet's centre in radii, sun the unit direction to the sun, sunlight what reaches a point
- * through the air.
- */
-export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: number, sun: Vec3, sunlight: (point: Vec3) => Vec3, probe = normalSight): CloudSight
+/** The first stretch of a ray from the camera inside the layer's top sphere and outside its bottom one, in radii; no cloud unless `any`. */
+export function cloudSpan(eye: Vec3, direction: Vec3): { start: Float; end: Float; any: Node<"bool"> }
 {
-    const light = vec3(0).toVar();
-    const seen = float(0).toVar();
-    const depth = float(0).toVar();
-    const looks = probe.count ? float(0).toVar() : null;
-    const farAlpha = probe.count ? float(0).toVar() : null;
-    // The first stretch of the ray inside the top sphere and outside the bottom one.
     const b = eye.dot(direction);
     const discTop = b.mul(b).sub(eyeOffsets.y);
     const discBase = b.mul(b).sub(eyeOffsets.x);
@@ -289,9 +282,25 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
             start.assign(max(start, far));
         });
     });
+    return { start, end, any: discTop.greaterThan(0).and(end.greaterThan(start)) };
+}
+
+/**
+ * Marches a view ray through the layer in at most `steps` steps, itself at most `mostSteps`: eye is the camera relative to the
+ * planet's centre in radii, sun the unit direction to the sun, sunlight what reaches a point
+ * through the air, jitter a number from 0 to 1 that offsets a pixel's first step.
+ */
+export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: Float, mostSteps: number, sun: Vec3, sunlight: (point: Vec3) => Vec3, jitter: Float, probe: CloudProbe): CloudSight
+{
+    const light = vec3(0).toVar();
+    const seen = float(0).toVar();
+    const depth = float(0).toVar();
+    const looks = probe.count ? float(0).toVar() : null;
+    const farAlpha = probe.count ? float(0).toVar() : null;
+    const { start, end, any } = cloudSpan(eye, direction);
     end.assign(min(end, tMax));
     const span = end.sub(start);
-    If(discTop.greaterThan(0).and(span.greaterThan(0)), () =>
+    If(any.and(span.greaterThan(0)), () =>
     {
         // Sunlight, the sun's height and the region's wetness once, at the middle of the stretch;
         // they change slowly along it.
@@ -340,24 +349,27 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
         const nearSpan = nearEnd.sub(start);
         If(nearSpan.greaterThan(0), () =>
         {
-            const dither = fract(fract(screenCoordinate.x.mul(0.067_11).add(screenCoordinate.y.mul(0.005_84))).mul(52.98));
             const stepOf = (at: Float): Float => min(max(max(at.mul(stepGrowth), shortestStep), nearSpan.div(steps)), nearSpan.div(4));
             const first = stepOf(start);
             const t = float(start).toVar();
-            if (probe.dither) {t.addAssign(first.mul(dither.sub(1)).mul(smoothstep(1.5, 6, first.div(shortestStep))));}
-            Loop(steps + 1, () =>
+            if (probe.dither) {t.addAssign(first.mul(jitter.sub(1)).mul(smoothstep(1.5, 6, first.div(shortestStep))));}
+            Loop(mostSteps + 1, () =>
             {
                 const ds = stepOf(t).toVar();
                 const from = max(t, start).toVar();
                 t.addAssign(ds);
                 const to = min(t, nearEnd).toVar();
-                If(to.lessThanEqual(from).or(through.lessThan(0.01)), () =>
+                If(from.greaterThanEqual(nearEnd).or(through.lessThan(0.01)), () =>
                 {
                     Break();
                 });
-                const at = from.add(to).mul(0.5);
-                const point = eye.add(direction.mul(at));
-                look(point, heightIn(point), at, to.sub(from));
+                // A jittered first step can end before the stretch starts; it is skipped, not the march ended.
+                If(to.greaterThan(from), () =>
+                {
+                    const at = from.add(to).mul(0.5);
+                    const point = eye.add(direction.mul(at));
+                    look(point, heightIn(point), at, to.sub(from));
+                });
             });
         });
         // Beyond, two looks low in the layer, each standing for half the far stretch, shaded as

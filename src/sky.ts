@@ -1,9 +1,9 @@
-import { abs, exp, float, Fn, fract, Loop, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
+import { exp, float, Fn, fract, Loop, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SphereGeometry, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudDebug, CloudProbe, CloudSight } from "./clouds.ts";
-import { cloudProbe, cloudsAlong, cloudShadow, updateClouds } from "./clouds.ts";
+import { cloudsAlong, cloudShadow, cloudSpan, updateClouds } from "./clouds.ts";
 import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
 import { camera, scene } from "./renderer.ts";
@@ -27,10 +27,9 @@ import { addBody } from "./world.ts";
 // is, behind everything but the shell, dimmed and reddened by the air in front of it. The light
 // comes from the sun's position as seen from the camera.
 //
-// The clouds of src/clouds.ts ride on the shell and the fog node: each marches its ray through the
-// cloud layer first, puts the clouds in front of what lies behind, and hazes them by the air
-// between them and the camera only; the fog node also darkens the ground in their shadow. Only the
-// home planet has clouds.
+// The clouds of src/clouds.ts are drawn over the scene by src/cloud-pass.ts; here they get the air
+// between them and the camera (`cloudsSeen`), and the fog node darkens the ground in their shadow.
+// Only the home planet has clouds.
 //
 // Shader maths runs in units of the sky body's radius, so 32-bit floats keep the camera's height to
 // a few centimetres; the camera's distances to the two spheres are worked out in 64 bits here.
@@ -191,44 +190,35 @@ function sunReaching(point: Vec3): Vec3
     return exp(extinction(sun).mul(mix(float(1.3), float(0.4), high).negate())).mul(mix(vec3(1), sunColour, 0.4));
 }
 
-/** What the clouds along a ray look like from the camera, through the air in front of them; premultiplied by their alpha. */
-function cloudsSeen(direction: Vec3, tMax: Float, steps: number, scatterSteps: number, sunSteps: number, probe: CloudProbe): { cloud: CloudSight; seen: Vec3; behind: Scattered }
-{
-    const cloud = cloudsAlong(eyeAt, direction, tMax, steps, sunDirection, sunReaching, probe);
-    const { light, through, front } = scatter(direction, tMax, scatterSteps, sunSteps, cloud.depth);
-    const veil = exposed(front.light);
-    const seen = cloud.light.mul(front.through).mul(vec3(1).sub(veil)).add(veil.mul(cloud.alpha));
-    return { cloud, seen, behind: { light, through } };
-}
-
-/** The most looks a sky ray takes at the cloud layer (24 steps, one spare, two far looks), the top of the steps heat map. */
-const mostLooks = 27;
+/** The most looks a ray takes at the cloud layer (24 steps, one spare, two far looks), the top of the steps heat map. */
+export const mostLooks = 27;
 
 /**
- * What a cloud debug view shows in place of the normal colour, or null to show it as it is:
- * - alpha: the clouds' alpha in grey;
- * - steps: looks taken at the layer as a heat map, blue to red, black where the ray missed it;
- * - lighting: the clouds' light alone, without their colour or the air in front, over black;
- * - skyground: the sky shell's pixels in red and the haze's (ground) in green, by luminance, with
- *   the clouds' alpha in blue, so a seam between the two shows as a jump in blue along the edge;
- * - handover: the near march's alpha in red, the far looks' beyond 25 km in blue, luminance in green.
- * A later view (which look a pixel uses, history weight) adds a case here and a probe in clouds.ts.
+ * The clouds along a ray from the camera up to tMax (radii) and what they look like through the air
+ * in front of them, premultiplied by their alpha, marched in at most `steps` steps (24 at most);
+ * jitter (0-1) offsets the march's first step.
  */
-function debugPicture(mode: CloudDebug, normal: Vec3, cloud: CloudSight, fromSky: boolean): Vec3 | null
+export function cloudsSeen(direction: Vec3, tMax: Float, steps: Float, jitter: Float, probe: CloudProbe): { cloud: CloudSight; seen: Vec3 }
 {
-    const lum = luminance(normal);
-    const steps = cloud.steps ?? float(0);
-    const far = cloud.farAlpha ?? float(0);
-    if (mode === "alpha") {return vec3(cloud.alpha);}
-    if (mode === "lighting") {return cloud.light;}
-    if (mode === "skyground") {return fromSky ? vec3(lum, 0, cloud.alpha) : vec3(0, lum, cloud.alpha);}
-    if (mode === "handover") {return vec3(cloud.alpha.sub(far), lum.mul(0.5), far);}
-    if (mode === "steps")
-    {
-        const heat = steps.div(mostLooks).clamp(0, 1);
-        return steps.greaterThan(0).select(vec3(heat, float(1).sub(abs(heat.mul(2).sub(1))), float(1).sub(heat)), vec3(0));
-    }
-    return null;
+    const cloud = cloudsAlong(eyeAt, direction, tMax, steps, mostLooks - 3, sunDirection, sunReaching, jitter, probe);
+    const { front } = scatter(direction, tMax, 12, 4, cloud.depth);
+    const veil = exposed(front.light);
+    return { cloud, seen: cloud.light.mul(front.through).mul(vec3(1).sub(veil)).add(veil.mul(cloud.alpha)) };
+}
+
+/** The stretch of a ray from the camera through the cloud layer; see cloudSpan. */
+export function cloudStretch(direction: Vec3): ReturnType<typeof cloudSpan>
+{
+    return cloudSpan(eyeAt, direction);
+}
+
+/** How far a ray from the camera goes before it meets the sky body's sphere, in radii; 1000 when it misses. */
+export function skyReach(direction: Vec3): Float
+{
+    const b = eyeAt.dot(direction);
+    const ground = b.mul(b).sub(eyeOffsets.x);
+    const hit = b.negate().sub(sqrt(max(ground, 0)));
+    return ground.greaterThan(0).and(hit.greaterThan(0)).select(hit, 1e3);
 }
 
 // The shell: back faces only, so it shows from inside and, from outside, beyond the planet's edge.
@@ -252,28 +242,14 @@ function dithered(colour: Vec3): Vec3
     return colour.add(max(colour, 1e-4).pow(0.545).mul(noise.mul(2.2 / 255)));
 }
 
-function skyColour(clouds: boolean, debug: CloudDebug = "off"): Node<"vec4">
+function skyColour(dither: boolean): Node<"vec4">
 {
     return Fn(() =>
     {
         const direction = positionWorld.normalize();
         // Stop at the ground, or the sky would be lit through the planet where terrain dips below the radius.
-        const b = eyeAt.dot(direction);
-        const ground = b.mul(b).sub(eyeOffsets.x);
-        const hit = b.negate().sub(sqrt(max(ground, 0)));
-        const tMax = ground.greaterThan(0).and(hit.greaterThan(0)).select(hit, 1e3);
-        if (!clouds)
-        {
-            const sky = skyOf(scatter(direction, tMax, 12, 4));
-            return vec4(dithered(sky.colour), sky.veil);
-        }
-        const { cloud, seen, behind } = cloudsSeen(direction, tMax, 24, 12, 4, cloudProbe(debug));
-        const sky = skyOf(behind);
-        const clear = float(1).sub(cloud.alpha);
-        const colour = sky.colour.mul(clear).add(seen);
-        const picture = debugPicture(debug, colour, cloud, true);
-        if (picture) {return vec4(picture, 1);}
-        return vec4(debug === "nodither" ? colour : dithered(colour), sky.veil.mul(clear).add(cloud.alpha));
+        const sky = skyOf(scatter(direction, skyReach(direction), 12, 4));
+        return vec4(dither ? dithered(sky.colour) : sky.colour, sky.veil);
     })();
 }
 // A unit sphere, scaled and moved to the sky body's air.
@@ -305,8 +281,8 @@ disc.frustumCulled = false;
 disc.renderOrder = 2;
 scene.add(disc);
 
-/** Haze, the sun's and the clouds' shadows and the clouds in front, for every lit object; the scene's fog node. */
-function haze(clouds: boolean, debug: CloudDebug = "off"): Node<"vec4">
+/** Haze and the sun's shadow for every lit object, with the clouds' shadow where there are clouds; the scene's fog node. */
+function haze(clouds: boolean): Node<"vec4">
 {
     return Fn(() =>
     {
@@ -317,42 +293,18 @@ function haze(clouds: boolean, debug: CloudDebug = "off"): Node<"vec4">
         const sun = towardsSun(ground, 3);
         const reaching = exp(extinction(sun).negate());
         const sunlit = mix(vec3(shadowFloor), vec3(1), reaching).mul(mix(float(nightLift), float(1), reaching.dot(vec3(1 / 3))));
+        const shade = clouds ? sunlit.mul(cloudShadow(ground, sunDirection)) : sunlit;
+        const { light, through } = scatter(direction, distance, 6, 3);
         // A screen blend: as if ground and haze went through the same exposure curve, so bright ground doesn't clip.
-        const lit = (light: Vec3, through: Vec3, shade: Vec3): Vec3 =>
-        {
-            const veil = exposed(light);
-            return output.rgb.mul(shade).mul(through).mul(vec3(1).sub(veil)).add(veil);
-        };
-        if (!clouds)
-        {
-            const { light, through } = scatter(direction, distance, 6, 3);
-            return vec4(lit(light, through, sunlit), output.a);
-        }
-        const { cloud, seen, behind } = cloudsSeen(direction, distance, 12, 6, 3, cloudProbe(debug));
-        const shaded = lit(behind.light, behind.through, sunlit.mul(cloudShadow(ground, sunDirection)));
-        const colour = shaded.mul(float(1).sub(cloud.alpha)).add(seen);
-        return vec4(debugPicture(debug, colour, cloud, false) ?? colour, output.a);
+        const veil = exposed(light);
+        return vec4(output.rgb.mul(shade).mul(through).mul(vec3(1).sub(veil)).add(veil), output.a);
     })();
 }
 
 const hazes = { clear: haze(false), cloudy: haze(true) };
-const skies = { clear: skyColour(false), cloudy: skyColour(true) };
-// The cloudy sky and haze of each debug view, built when first shown; each is its own shader, so
-// the normal one is untouched.
-const debugViews = new Map<CloudDebug, { sky: Node<"vec4">; haze: Node<"vec4"> }>();
+// The plain sky is for the debug view without dither.
+const skies = { dithered: skyColour(true), plain: skyColour(false) };
 let cloudDebug: CloudDebug = "off";
-
-function cloudyNodes(): { sky: Node<"vec4">; haze: Node<"vec4"> }
-{
-    if (cloudDebug === "off") {return { sky: skies.cloudy, haze: hazes.cloudy };}
-    let nodes = debugViews.get(cloudDebug);
-    if (!nodes)
-    {
-        nodes = { sky: skyColour(true, cloudDebug), haze: haze(true, cloudDebug) };
-        debugViews.set(cloudDebug, nodes);
-    }
-    return nodes;
-}
 
 const sunLight = new DirectionalLight(color("sunlight"), 3);
 scene.add(sunLight, sunLight.target, new HemisphereLight(color("spaceFill"), color("space"), 2));
@@ -366,12 +318,10 @@ let skyBody: Planet = home;
 // The sky shell's colour and the fog node for the current switches and sky body.
 function applySky(): void
 {
-    const cloudy = cloudsOn && skyBody.atmosphere?.clouds === true;
-    const nodes = cloudy ? cloudyNodes() : { sky: skies.clear, haze: hazes.clear };
     shell.visible = atmosphereOn;
-    skyMaterial.colorNode = nodes.sky;
+    skyMaterial.colorNode = cloudsDrawn() && cloudDebug === "nodither" ? skies.plain : skies.dithered;
     skyMaterial.needsUpdate = true;
-    Object.assign(scene, { fogNode: atmosphereOn ? nodes.haze : null });
+    Object.assign(scene, { fogNode: atmosphereOn ? (cloudsDrawn() ? hazes.cloudy : hazes.clear) : null });
 }
 
 // Loads a body's air into the shaders' uniforms, in units of its radius, and moves the shell there.
@@ -434,14 +384,26 @@ export function setClouds(on: boolean): void
     applySky();
 }
 
-/** Shows a cloud debug view in place of the clouds' normal look, or "off"; see debugPicture. */
+/** Shows a cloud debug view in place of the clouds' normal look, or "off"; src/cloud-pass.ts draws it. */
 export function setCloudDebug(mode: CloudDebug): void
 {
     cloudDebug = mode;
     applySky();
 }
 
-/** Whether the clouds are drawn. */
+/** The cloud debug view shown, or "off". */
+export function cloudDebugShown(): CloudDebug
+{
+    return cloudDebug;
+}
+
+/** Whether the frame has clouds: they are on, the air is, and the sky body has them. */
+export function cloudsDrawn(): boolean
+{
+    return cloudsOn && atmosphereOn && skyBody.atmosphere?.clouds === true;
+}
+
+/** Whether the clouds are switched on. */
 export function cloudsShown(): boolean
 {
     return cloudsOn;

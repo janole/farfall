@@ -12,7 +12,7 @@
 - `src/world.ts` - world positions (64-bit, metres, centred on the sun) and the scene objects that live at them.
 - `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
-- `src/renderer.ts` - the GPU backend, the scene, the camera and its projection.
+- `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
 - `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed, relief, kind and sea level, cube-sphere mapping, seeded height noise with craters, canyons and dunes per kind, and the patch builder. No three.js, so it runs in the worker and in Node.
 - `src/surface.ts` - a vertex's colour per kind of body from height, slope, latitude and climate noise: seas tinted by depth, biomes, snow and ice caps on the home planet, grey cratered ground on the moon, red sand, dunes and canyons on the desert planet. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
@@ -21,15 +21,16 @@
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
 - `src/scenery.ts` - the rock field and markers on the home planet, and the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
-- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air in TSL: the sky shell and the haze every lit object gets through the scene's fog node, both of which draw the clouds, and the cloud debug views, each a shader of its own built when first shown.
+- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air in TSL: the sky shell and the haze every lit object gets through the scene's fog node, with the clouds' shadow in it, and the clouds of one view ray as seen through the air in front of them.
 - `src/cloud-poses.ts` - the fixed views of the home planet's clouds the checks and look comparisons use: a spot, height, heading and pitch each, and the sun angle for its sunset.
-- `src/clouds.ts` - the home planet's cloud layer in TSL, 2.5 to 4.5 km up: weather-like coverage from a noise texture baked in code, drifting with the wind, a view ray marched through the layer for the sky and the haze, self-shadowing, sunset tints and the clouds' shadow on the ground.
+- `src/cloud-pass.ts` - the frame with clouds: the scene drawn into a target, the clouds marched at a quarter of the canvas each way up to the scene's depth, one pixel of each 2x2 block of a half-size history per frame, the rest reprojected from last frame, and the composite over the scene; and the cloud debug views, each a shader of its own built when first shown.
+- `src/clouds.ts` - the home planet's cloud layer in TSL, 2.5 to 4.5 km up: weather-like coverage from a noise texture baked in code, drifting with the wind, a view ray marched through the layer, self-shadowing, sunset tints and the clouds' shadow on the ground.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw.
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw: the scene and, where the sky has clouds, the cloud march, its history and the composite (`src/cloud-pass.ts`).
 
 ## Invariants
 
@@ -42,4 +43,5 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
 - Patch vertices are relative to the patch's own origin, worked out in 64 bits relative to its planet's centre and then placed in the world; the patch is a body like every other object. Patch keys start with the planet's index.
 - The sky's shaders work in units of the sky body's radius, the clouds' in the home planet's; the camera's offsets from the planet, cloud and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
+- The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.

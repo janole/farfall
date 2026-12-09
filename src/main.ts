@@ -4,6 +4,7 @@ import { Quaternion, Vector3 } from "three/webgpu";
 
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, setClock } from "./clock.ts";
+import { drawFrame, resetCloudHistory } from "./cloud-pass.ts";
 import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { CloudDebug } from "./clouds.ts";
@@ -16,7 +17,7 @@ import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
-import { canvas, depthReversed, finishFrame, render, scene, startRenderer, toScreen } from "./renderer.ts";
+import { canvas, depthReversed, finishFrame, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
@@ -137,6 +138,7 @@ function jump(height: number): void
     const scale = height / Math.hypot(up.x, up.y, up.z);
     ship.position = { x: ground.x + up.x * scale, y: ground.y + up.y * scale, z: ground.z + up.z * scale };
     stop();
+    resetCloudHistory();
 }
 
 function jumpTo(body: Planet, height = orbitRadii * body.radius): void
@@ -145,6 +147,7 @@ function jumpTo(body: Planet, height = orbitRadii * body.radius): void
     ship.orientation.copy(noseDown);
     settleReference(ship.position);
     stop();
+    resetCloudHistory();
 }
 
 function act(action: Action): void
@@ -152,7 +155,11 @@ function act(action: Action): void
     if (action === "mode") {settings.mode = settings.mode === "assisted" ? "newtonian" : "assisted";}
     else if (action === "gravity") {settings.gravity = !settings.gravity;}
     else if (action === "air") {settings.air = !settings.air;}
-    else if (action === "view") {toggleView();}
+    else if (action === "view")
+    {
+        toggleView();
+        resetCloudHistory();
+    }
     else if (action === "zeroThrottle") {setThrottle(0);}
     else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
     else if (action === "target") {cycleTarget();}
@@ -238,7 +245,7 @@ function draw(dt: number): void
     updatePlanet();
     updateSky();
     placeBodies();
-    render();
+    drawFrame();
 }
 
 let last: number | null = null;
@@ -296,6 +303,7 @@ async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}):
     settleReference(ship.position);
     stop();
     if (viewMode() === "chase") {toggleView();}
+    resetCloudHistory();
     let frames = 0;
     // A few frames first, so the planet has asked for what this pose needs before it can be idle.
     while (frames < 600 && (frames < 5 || planetStats().waiting > 0))

@@ -1,5 +1,5 @@
-import type { Frustum } from "three/webgpu";
-import { Color, Matrix4, PerspectiveCamera, Scene, Vector3, WebGPURenderer } from "three/webgpu";
+import type { Frustum, Node, QuadMesh } from "three/webgpu";
+import { Color, DepthTexture, FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
 
@@ -109,8 +109,53 @@ export async function finishFrame(): Promise<void>
     }
 }
 
-/** Draws the scene. */
+/** Draws the scene onto the canvas. */
 export function render(): void
 {
     renderer.render(scene, camera);
+}
+
+/**
+ * A target the size of the canvas for drawing the scene into, with its depth as a texture and the
+ * canvas's anti-aliasing; colours stay linear in it.
+ */
+export function makeSceneTarget(): RenderTarget
+{
+    const depthTexture = new DepthTexture(1, 1);
+    // As three.js's own passes do: a reversed depth buffer is a 32-bit float one.
+    if (renderer.reversedDepthBuffer) {depthTexture.type = FloatType;}
+    return new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, depthTexture });
+}
+
+/** Draws the scene into a target. */
+export function renderInto(target: RenderTarget): void
+{
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+}
+
+/** Draws a screen-filling quad into a target. */
+export function drawQuad(quad: QuadMesh, target: RenderTarget): void
+{
+    renderer.setRenderTarget(target);
+    quad.render(renderer);
+    renderer.setRenderTarget(null);
+}
+
+/** Something that fills the canvas with a colour node, converted to the display's colours. */
+export function makeScreenOutput(colour: Node): { show: (colour: Node) => void; render: () => void }
+{
+    const pipeline = new RenderPipeline(renderer, colour);
+    return {
+        show: next =>
+        {
+            pipeline.outputNode = next;
+            pipeline.needsUpdate = true;
+        },
+        render: () =>
+        {
+            pipeline.render();
+        },
+    };
 }

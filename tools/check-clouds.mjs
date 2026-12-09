@@ -18,7 +18,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // - deck (tops only): the standard deviation of the luminance of the opaque deck (alpha > 0.9), with
 //   the dither off;
 // - ghosting (descent only): the mean frame-to-frame luminance difference over 60 frames while flying
-//   level at 1.5 km/s through the descent view. Today's clouds keep no history, so this is the baseline.
+//   level at 1.5 km/s through the descent view, and how far the last moving frame is from the settled
+//   picture at the same place (what the reprojected history left behind or lost).
+//
+// The clouds build up over a few frames and start again when the view or the pose changes, so every
+// picture is taken after `settle` draws.
 //
 // Nothing fails on a measure; it fails only on page errors. Headless Chromium renders in software, so
 // its frame times only say how views compare, not what a real GPU takes. It is manual: not part of
@@ -31,7 +35,9 @@ const viewport = { width: 960, height: 540 };
 
 const allViews = ["orbit", "limb", "high", "descent", "tops", "inside", "under", "ground"];
 const allSuns = ["37", "sunset"];
-const debugModes = ["alpha", "steps", "lighting", "skyground", "nodither", "handover"];
+const debugModes = ["alpha", "steps", "lighting", "skyground", "nodither", "handover", "history"];
+// Draws before a picture counts: two rounds of the four-frame march after the history is full.
+const settle = 16;
 
 const args = process.argv.slice(2);
 const option = name => {
@@ -58,7 +64,7 @@ try {
     await page.waitForFunction(() => typeof window.farfall?.cloudPose === "function");
     // The HUD, status line and target marker would cover the clouds.
     await page.addStyleTag({ content: "main > :not(canvas) { display: none !important; }" });
-    await page.evaluate(() => {
+    await page.evaluate(settle => {
         const f = window.farfall;
         f.hold(true);
         const linear = v => { const s = v / 255; return s <= 0.040_45 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
@@ -81,9 +87,13 @@ try {
             }
             return { width: scratch.width, height: scratch.height, r, g: gr, b, lum };
         };
+        const settled = () => {
+            for (let i = 1; i < settle; i++) f.draw();
+            return grab();
+        };
         const view = mode => {
             f.setCloudDebug(mode);
-            return grab();
+            return settled();
         };
         const mean = values => values.reduce((sum, v) => sum + v, 0) / Math.max(values.length, 1);
         // For each column, the first vertical edge between two kinds of pixel; values a few pixels to either side.
@@ -172,23 +182,32 @@ try {
                     }
                     previous = lum;
                 }
-                return { mean: mean(differences), worst: Math.max(...differences) };
+                const still = settled().lum;
+                let left = 0;
+                for (let k = 0; k < still.length; k++) left += Math.abs(still[k] - previous[k]);
+                return { mean: mean(differences), worst: Math.max(...differences), left: left / still.length };
             },
         };
-    });
+    }, settle);
 
     const lines = [];
+    const show = mode => page.evaluate(([mode, settle]) =>
+    {
+        window.farfall.setCloudDebug(mode);
+        for (let i = 0; i < settle; i++) window.farfall.draw();
+    }, [mode, settle]);
     const fmt = (v, digits = 3) => (v === undefined || Number.isNaN(v) ? "n/a" : v.toFixed(digits));
     for (const view of views) {
         for (const sun of suns) {
             const posed = await page.evaluate(([name, sun]) => window.farfall.cloudPose(name, { sun }), [view, sun]);
             const name = `${view}-${sun}`;
+            await show("off");
             await page.screenshot({ path: join(out, `${name}.png`) });
             for (const mode of debugModes) {
-                await page.evaluate(mode => { window.farfall.setCloudDebug(mode); window.farfall.draw(); }, mode);
+                await show(mode);
                 await page.screenshot({ path: join(out, `${name}-${mode}.png`) });
             }
-            await page.evaluate(() => { window.farfall.setCloudDebug("off"); window.farfall.draw(); });
+            await show("off");
             let line = `${name.padEnd(15)} sun ${posed.sunAngle.toFixed(1)}° (${posed.sunElevation.toFixed(1)}° above the horizon)`;
             if (!shotsOnly) {
                 const measured = await page.evaluate(async ([view, sun, count]) => {
@@ -211,7 +230,7 @@ try {
                 const edge = ({ columns, difference }) => (columns ? `${fmt(difference)} over ${columns} columns` : "n/a");
                 line += ` · silhouette alpha diff near ${edge(silhouette.near)}, far ${edge(silhouette.far)}`;
                 if (deck) line += ` · deck luminance spread ${fmt(deck.spread)} over ${(deck.share * 100).toFixed(0)}% of the view`;
-                if (ghosting) line += ` · ghosting at 1.5 km/s: mean frame-to-frame diff ${fmt(ghosting.mean, 4)}, worst ${fmt(ghosting.worst, 4)}`;
+                if (ghosting) line += ` · ghosting at 1.5 km/s: mean frame-to-frame diff ${fmt(ghosting.mean, 4)}, worst ${fmt(ghosting.worst, 4)}, last frame off the settled picture by ${fmt(ghosting.left, 4)}`;
             }
             console.log(`clouds: ${line}`);
             lines.push(line);
