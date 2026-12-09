@@ -135,11 +135,13 @@ export function renderInto(target: RenderTarget): void
     renderer.setRenderTarget(null);
 }
 
-/** Draws a screen-filling quad into a target. */
-export function drawQuad(quad: QuadMesh, target: RenderTarget): void
+/** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. */
+export function drawQuad(quad: QuadMesh, target: RenderTarget, keep = false): void
 {
     renderer.setRenderTarget(target);
+    renderer.autoClear = !keep;
     quad.render(renderer);
+    renderer.autoClear = true;
     renderer.setRenderTarget(null);
 }
 

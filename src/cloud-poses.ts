@@ -31,21 +31,21 @@ export const cloudClock = 1000;
 const sunsetElevation = 2;
 
 // Each spot is chosen so its view has something to show; heights over the sea (250 m above the
-// radius) keep the camera's place in the cloud layer (2.5-4.5 km above the radius) exact.
+// radius) keep the camera's place among the clouds (bases from 2.4 km above the radius) exact.
 /** The fixed cloud views. */
 export const cloudPoses: Record<CloudPoseName, CloudPose> = {
     // The whole planet: the day side's weather bands, the limb and the night beyond the terminator.
     orbit: { lat: 20, lon: 10, height: 2_000_000, over: "radius", heading: 0, pitch: -90 },
     // The planet's edge across the screen over broken cloud, so the limb crosses cloud.
     limb: { lat: 20, lon: 10, height: 65_000, over: "radius", heading: 0, pitch: -18 },
-    // Broken cloud and a coast under a 40° look, the far looks beyond 25 km towards the horizon.
+    // Broken cloud and a coast under a 40° look, the volume below, the far looks it fades into towards the horizon.
     high: { lat: 20, lon: 10, height: 40_000, over: "radius", heading: 0, pitch: -40 },
-    // The equator south of a broken deck: cloud under 25 km below and ahead, more beyond the hand-over.
+    // The equator south of a broken deck: heaps below and ahead, towers and the hand-over to the far looks beyond.
     descent: { lat: 0, lon: -20, height: 10_000, over: "radius", heading: 180, pitch: -30 },
-    // Same spot, just above the highest tops (4.5 km): a broken deck below, an overcast bank further off.
+    // Same spot, just above the heaps' tops: a broken deck below, towers and an overcast bank further off.
     tops: { lat: 0, lon: -20, height: 4800, over: "radius", heading: 180, pitch: -20 },
-    // Inside a thick cloud at mid-layer, with thinner cloud and sky showing through.
-    inside: { lat: 15, lon: -5, height: 3200, over: "radius", heading: 0, pitch: 0 },
+    // In the top of a sheet over high ground, its edge and the sky showing through.
+    inside: { lat: 15, lon: -5, height: 3050, over: "radius", heading: 0, pitch: 0 },
     // Same spot as descent, 1 km above the sea (250 m), looking up at broken cloud.
     under: { lat: 0, lon: -20, height: 1250, over: "radius", heading: 180, pitch: 30 },
     // 60 m over the sea under a broken layer, clouds from overhead to the horizon.

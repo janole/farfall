@@ -8,9 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // start sun (37°) and at sunset, saves screenshots of the normal picture and every cloud debug view,
 // and prints per view the frame time with the clouds on and off and four measures:
 //
-// - hand-over: the luminance jump where the near march hands over to the far looks (25 km), from
-//   the `handover` view: the normal picture's luminance a few pixels either side of the first such
-//   edge in each column, mean |near - far| and the signed mean;
+// - hand-over: the luminance jump where the near march fades into the far looks (90 to 160 km), from
+//   the `handover` view: the normal picture's luminance a few pixels either side of the first place
+//   in each column where the two give as much of a pixel's alpha, mean |near - far| and the signed mean;
 // - silhouette: the clouds' alpha a pixel either side of the edge between sky-shell and haze
 //   (ground) pixels in each column, from the `skyground` view, mean |sky - ground|, apart for edges
 //   whose clouds on both sides come from the near march (in front of the edge, should agree) and

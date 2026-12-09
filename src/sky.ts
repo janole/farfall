@@ -190,17 +190,13 @@ function sunReaching(point: Vec3): Vec3
     return exp(extinction(sun).mul(mix(float(1.3), float(0.4), high).negate())).mul(mix(vec3(1), sunColour, 0.4));
 }
 
-/** The most looks a ray takes at the cloud layer (24 steps, one spare, two far looks), the top of the steps heat map. */
-export const mostLooks = 27;
-
 /**
  * The clouds along a ray from the camera up to tMax (radii) and what they look like through the air
- * in front of them, premultiplied by their alpha, marched in at most `steps` steps (24 at most);
- * jitter (0-1) offsets the march's first step.
+ * in front of them, premultiplied by their alpha; jitter (0-1) places the march's steps.
  */
-export function cloudsSeen(direction: Vec3, tMax: Float, steps: Float, jitter: Float, probe: CloudProbe): { cloud: CloudSight; seen: Vec3 }
+export function cloudsSeen(direction: Vec3, tMax: Float, jitter: Float, probe: CloudProbe): { cloud: CloudSight; seen: Vec3 }
 {
-    const cloud = cloudsAlong(eyeAt, direction, tMax, steps, mostLooks - 3, sunDirection, sunReaching, jitter, probe);
+    const cloud = cloudsAlong(eyeAt, direction, tMax, sunDirection, sunReaching, jitter, probe);
     const { front } = scatter(direction, tMax, 12, 4, cloud.depth);
     const veil = exposed(front.light);
     return { cloud, seen: cloud.light.mul(front.through).mul(vec3(1).sub(veil)).add(veil.mul(cloud.alpha)) };

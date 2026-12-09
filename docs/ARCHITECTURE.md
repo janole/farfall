@@ -24,13 +24,14 @@
 - `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air in TSL: the sky shell and the haze every lit object gets through the scene's fog node, with the clouds' shadow in it, and the clouds of one view ray as seen through the air in front of them.
 - `src/cloud-poses.ts` - the fixed views of the home planet's clouds the checks and look comparisons use: a spot, height, heading and pitch each, and the sun angle for its sunset.
 - `src/cloud-pass.ts` - the frame with clouds: the scene drawn into a target, the clouds marched at a quarter of the canvas each way up to the scene's depth, one pixel of each 2x2 block of a half-size history per frame, the rest reprojected from last frame, and the composite over the scene; and the cloud debug views, each a shader of its own built when first shown.
-- `src/clouds.ts` - the home planet's cloud layer in TSL, 2.5 to 4.5 km up: weather-like coverage from a noise texture baked in code, drifting with the wind, a view ray marched through the layer, self-shadowing, sunset tints and the clouds' shadow on the ground.
+- `src/cloud-noise.ts` - the clouds' noise, baked in code at load: the weather's four channels, a Perlin-Worley shape and a Worley detail volume.
+- `src/clouds.ts` - the home planet's clouds in TSL: weather from the noise, drifting with the wind, drawn into a map of the planet (cover and each column's base and top, by kind: sheets, heaps, towers); within 90 km a volume 2.3 to 8 km up carved by the shape and detail noise, marched along a view ray and lit by the sun through the cloud, the sky and the ground; beyond, fading in by 160 km, looks at a flat layer; sunset tints and the clouds' shadow on the ground.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw: the scene and, where the sky has clouds, the cloud march, its history and the composite (`src/cloud-pass.ts`).
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`).
 
 ## Invariants
 
@@ -44,4 +45,5 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - Patch vertices are relative to the patch's own origin, worked out in 64 bits relative to its planet's centre and then placed in the world; the patch is a body like every other object. Patch keys start with the planet's index.
 - The sky's shaders work in units of the sky body's radius, the clouds' in the home planet's; the camera's offsets from the planet, cloud and atmosphere spheres are worked out in 64 bits on the CPU. Its uniforms live in the render group, so they reach every material each frame.
 - The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
+- The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.

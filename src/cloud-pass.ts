@@ -3,14 +3,15 @@ import type { Node, RenderTarget, Texture } from "three/webgpu";
 import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudDebug } from "./clouds.ts";
-import { cloudProbe } from "./clouds.ts";
+import { cloudProbe, cloudsBlown, farLooks, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
 import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto } from "./renderer.ts";
-import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, mostLooks, skyReach } from "./sky.ts";
+import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, skyReach } from "./sky.ts";
 import { home, relative } from "./system.ts";
 
 // The frame with clouds in it. The clouds are not part of the scene: the scene is drawn into a
-// target of its own, and three screen passes lay the clouds over it.
+// target of its own, and three screen passes lay the clouds over it. Before them one face of the
+// clouds' weather map (src/clouds.ts) is redrawn, as the wind moves the weather.
 //
 // - March: a target a quarter of the canvas each way. Each of its pixels stands for a 2x2 block of
 //   the history's pixels and marches one of the four per frame, in a fixed order, up to the scene's
@@ -76,6 +77,9 @@ function makeTarget(): RenderTarget
     return new Target(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false });
 }
 
+/** The most steps and looks a ray can take, the top of the steps heat map. */
+const mostCounted = mostSteps + farLooks;
+
 const marchTarget = makeTarget();
 const histories = [makeTarget(), makeTarget()] as const;
 
@@ -120,12 +124,11 @@ function openOf(direction: Vec3, tMax: Float): Float
 }
 
 /** The history pixel a march pixel marches this frame, and the scene's farthest depth-buffer value under it. */
-const marchRay = (): { pixel: Vec2; direction: Vec3; tMax: Float; sky: Node<"bool"> } =>
+const marchRay = (): { pixel: Vec2; direction: Vec3; tMax: Float } =>
 {
     const pixel = floor(uv().mul(marchSize)).mul(2).add(marchOffset);
     const { direction, slant } = rayAt(pixel.add(0.5).add(rayShift).mul(2).div(fullSize));
-    const depth = farDepth(pixel);
-    return { pixel, direction, tMax: reachOf(depth, direction, slant), sky: depthReversed() ? depth.lessThanEqual(0) : depth.greaterThanEqual(1) };
+    return { pixel, direction, tMax: reachOf(farDepth(pixel), direction, slant) };
 };
 
 /** The farthest of the scene's four depth-buffer values under a history pixel. */
@@ -153,16 +156,15 @@ function march(mode: CloudDebug): Node
 {
     return twoOutputs(side =>
     {
-        const { pixel, direction, tMax, sky } = marchRay();
+        const { pixel, direction, tMax } = marchRay();
         const shifted = pixel.add(jitterShift.mul(5.588_238));
         const jitter = fract(fract(shifted.x.mul(0.067_110_56).add(shifted.y.mul(0.005_837_15))).mul(52.982_918_9));
-        // As many steps as before the clouds had a pass of their own: 24 against the sky, 12 in front of the ground.
-        const { cloud, seen } = cloudsSeen(direction, tMax, sky.select(float(24), float(12)), jitter, cloudProbe(mode));
+        const { cloud, seen } = cloudsSeen(direction, tMax, jitter, cloudProbe(mode));
         // Where there is no cloud to measure, the middle of the layer's stretch stands in for reprojecting.
         const { start, end, any } = cloudStretch(direction);
         const empty = any.select(min(start.add(end).mul(0.5), tMax), farthest / toKm);
         const distance = min(cloud.alpha.greaterThan(0.002).select(cloud.depth, empty).mul(toKm), farthest);
-        const counted = mode === "steps" ? (cloud.steps ?? float(0)).div(mostLooks) : (mode === "handover" ? cloud.farAlpha ?? float(0) : float(0));
+        const counted = mode === "steps" ? (cloud.steps ?? float(0)).div(mostCounted) : (mode === "handover" ? cloud.farAlpha ?? float(0) : float(0));
         side.assign(vec4(distance, openOf(direction, tMax), 0, counted));
         return vec4(mode === "lighting" ? cloud.light : seen, cloud.alpha);
     });
@@ -289,7 +291,7 @@ function cloudsAt(here: Vec2, open: Float): { colour: Vec4; aux: Vec4 }
  * - lighting: the clouds' light alone, without their colour or the air in front, over black;
  * - skyground: sky pixels in red and ground pixels in green, by luminance, with the clouds' alpha
  *   in blue, so a seam between the two shows as a jump in blue along the edge;
- * - handover: the near march's alpha in red, the far looks' beyond 25 km in blue, luminance in green;
+ * - handover: the near march's alpha in red, the far looks' it fades into in blue, luminance in green;
  * - history: the history's weight in green and what it lacks in red (all red after a reset), the
  *   clouds' alpha in blue.
  * A later view (which look a pixel uses) adds a case here and a probe in clouds.ts.
@@ -317,7 +319,7 @@ function composite(mode: CloudDebug): Node
         if (mode === "steps")
         {
             const heat = aux.a.clamp(0, 1);
-            return vec4(heat.greaterThan(0.5 / mostLooks).select(vec3(heat, float(1).sub(abs(heat.mul(2).sub(1))), float(1).sub(heat)), vec3(0)), 1);
+            return vec4(heat.greaterThan(0.5 / mostCounted).select(vec3(heat, float(1).sub(abs(heat.mul(2).sub(1))), float(1).sub(heat)), vec3(0)), 1);
         }
         return vec4(picture, 1);
     })();
@@ -354,17 +356,36 @@ function compositeNode(mode: CloudDebug): Node
 }
 
 // Built at the first frame with clouds: the shaders depend on what the started renderer can do.
-function makePasses(): { sceneTarget: RenderTarget; marchQuad: QuadMesh; resolveQuad: QuadMesh; screen: ReturnType<typeof makeScreenOutput> }
+function makePasses(): { sceneTarget: RenderTarget; weatherQuad: QuadMesh; marchQuad: QuadMesh; resolveQuad: QuadMesh; screen: ReturnType<typeof makeScreenOutput> }
 {
     const sceneTarget = makeSceneTarget();
     sceneColour.value = sceneTarget.texture;
     if (sceneTarget.depthTexture) {sceneDepth.value = sceneTarget.depthTexture;}
     const resolveMaterial = new NodeMaterial();
     resolveMaterial.fragmentNode = resolve();
-    return { sceneTarget, marchQuad: new QuadMesh(marchMaterial("off")), resolveQuad: new QuadMesh(resolveMaterial), screen: makeScreenOutput(compositeNode("off")) };
+    const weatherMaterial = new NodeMaterial();
+    weatherMaterial.fragmentNode = weatherPicture;
+    return { sceneTarget, weatherQuad: new QuadMesh(weatherMaterial), marchQuad: new QuadMesh(marchMaterial("off")), resolveQuad: new QuadMesh(resolveMaterial), screen: makeScreenOutput(compositeNode("off")) };
 }
 
 let passes: ReturnType<typeof makePasses> | null = null;
+
+/** The face of the weather map drawn last, and how far the wind had blown when the whole map was last right, in metres. */
+let weatherFace = 0;
+let weatherBlown = Number.NaN;
+
+// Draws the weather map: all of it when the wind has blown far since, as after a jump of the clock, else the next of its six faces.
+function drawWeather(quad: QuadMesh): void
+{
+    const blown = cloudsBlown();
+    const whole = !(Math.abs(blown - weatherBlown) < 200);
+    const size = weatherMap.width / 3;
+    weatherFace = (weatherFace + 1) % 6;
+    weatherMap.scissor.set(weatherFace % 3 * size, Math.floor(weatherFace / 3) * size, size, size);
+    weatherMap.scissorTest = !whole;
+    drawQuad(quad, weatherMap, !whole);
+    weatherBlown = blown;
+}
 let shown: CloudDebug = "off";
 let frame = 0;
 /** Whether last frame left a history this one can read. */
@@ -427,7 +448,7 @@ export function drawFrame(): void
         return;
     }
     passes ??= makePasses();
-    const { sceneTarget, marchQuad, resolveQuad, screen } = passes;
+    const { sceneTarget, weatherQuad, marchQuad, resolveQuad, screen } = passes;
     resize(sceneTarget);
     const mode = cloudDebugShown();
     if (mode !== shown)
@@ -461,6 +482,7 @@ export function drawFrame(): void
     eyeMove.value.set(eye.x - previousEye.x, eye.y - previousEye.y, eye.z - previousEye.z);
     historyOn.value = haveHistory ? 1 : 0;
 
+    drawWeather(weatherQuad);
     renderInto(sceneTarget);
     drawQuad(marchQuad, marchTarget);
     drawQuad(resolveQuad, write);
