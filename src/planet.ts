@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Frustum, Mesh, Sphere } from "three/webgpu";
 
-import { groundMaterial } from "./ground.ts";
+import { fadingGroundMaterial, groundMaterial, patchFade } from "./ground.ts";
 import { eye } from "./origin.ts";
 import PlanetWorker from "./planet-worker.ts?worker&inline";
 import type { QuadNode } from "./quadtree.ts";
@@ -20,6 +20,11 @@ import { addBody, removeBody } from "./world.ts";
 // while patches are on their way. Built patches stay cached for a while after they leave the screen.
 // A far planet's trees never split, so it is drawn with its six root patches. The trees work
 // relative to their planet's centre; the camera's offset from it is taken in 64 bits once a frame.
+//
+// When patches replace others over the same ground, finer ones splitting a parent or a parent
+// taking back its children, the two cross-fade over a few frames instead of popping: each pixel
+// shows one or the other by a fixed threshold, so nothing shows through. Patches that come into
+// view with nothing before them show at once.
 
 /** What the planets drew in the last frame, and the worst so far. */
 export interface PlanetStats {
@@ -38,17 +43,26 @@ export interface PlanetStats {
 }
 
 interface Patch {
+    key: string;
     mesh: Mesh;
     body: Body;
     level: number;
     /** The last frame a node needed it. */
     used: number;
+    /** The frame its cross-fade began, in or out; -Infinity when it isn't fading. */
+    fadeStart: number;
 }
 
-// How a node stands to the camera: hidden, near enough to the view to build ahead of a turn, or
-// in view and drawn.
-const hidden = 0, nearView = 1, inView = 2;
-type Sight = typeof hidden | typeof nearView | typeof inView;
+/** Frames a cross-fade between patches over the same ground takes. */
+const fadeFrames = 16;
+
+// How a node stands to the camera: hidden behind the horizon, out of view but built at low
+// priority, so a fast turn finds its ground ready, near enough to the view to build ahead of a
+// turn, or in view and drawn. All the ground above the horizon is built, not only what is near:
+// a node is drawn whole until all its children can be, so one missing patch far off would put a
+// coarse parent under the camera.
+const hidden = 0, around = 1, nearView = 2, inView = 3;
+type Sight = typeof hidden | typeof around | typeof nearView | typeof inView;
 
 /** Requests kept in flight; enough to keep the worker busy, few enough that priorities stay fresh. */
 const inFlight = 8;
@@ -71,6 +85,8 @@ const frustum = new Frustum();
 const sphere = new Sphere();
 let frame = 0;
 let drawn: Patch[] = [];
+/** Patches no longer needed, still drawn while the ones over their ground fade in. */
+let leaving: Patch[] = [];
 const stats: PlanetStats = { patches: 0, triangles: 0, holes: 0, peakPatches: 0, peakTriangles: 0, built: 0, meanBuildMs: 0, worstBuildMs: 0, cached: 0, waiting: 0 };
 
 worker.addEventListener("message", (event: MessageEvent<PatchData>) =>
@@ -81,6 +97,8 @@ worker.addEventListener("message", (event: MessageEvent<PatchData>) =>
 interface Wanted {
     node: QuadNode;
     distance: number;
+    /** Out of view: built after everything in or near it. */
+    behind: boolean;
 }
 
 function request(node: QuadNode): void
@@ -121,7 +139,7 @@ function store(data: PatchData): void
     scene.add(mesh);
     const centre = bodyOf(data.key).position;
     const [x, y, z] = [centre.x + data.origin[0], centre.y + data.origin[1], centre.z + data.origin[2]];
-    patches.set(data.key, { mesh, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame });
+    patches.set(data.key, { key: data.key, mesh, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame, fadeStart: -Infinity });
 }
 
 function drop(key: string, patch: Patch): void
@@ -132,7 +150,7 @@ function drop(key: string, patch: Patch): void
     patches.delete(key);
 }
 
-// Behind the horizon of the lowest ground, or outside the view.
+// Behind the horizon of the lowest ground, or how near the view it is.
 function look(node: QuadNode): Sight
 {
     if (beyondHorizon(node, localEye)) {return hidden;}
@@ -141,7 +159,7 @@ function look(node: QuadNode): Sight
     sphere.radius = radius;
     if (frustum.intersectsSphere(sphere)) {return inView;}
     sphere.radius = radius + lookAhead * sphere.center.length();
-    return frustum.intersectsSphere(sphere) ? nearView : hidden;
+    return frustum.intersectsSphere(sphere) ? nearView : around;
 }
 
 // Notes each node's sight, collects requests, and works out bottom-up which nodes could be drawn
@@ -153,7 +171,7 @@ function survey(node: QuadNode, wanted: Wanted[]): boolean
     if (seen === hidden) {return true;}
     const patch = patches.get(node.key);
     if (patch) {patch.used = frame;}
-    else if (!waiting.has(node.key)) {wanted.push({ node, distance: nodeDistance(node, localEye) });}
+    else if (!waiting.has(node.key)) {wanted.push({ node, distance: nodeDistance(node, localEye), behind: seen === around });}
     let children = node.children !== null;
     for (const child of node.children ?? []) {children = survey(child, wanted) && children;}
     if (children) {coverable.add(node);}
@@ -171,6 +189,50 @@ function emit(node: QuadNode): void
     }
     else if (patch) {drawn.push(patch);}
     else {stats.holes++;}
+}
+
+// Whether two patch keys cover some of the same ground: one is the other or an ancestor of it.
+function overlaps(a: string, b: string): boolean
+{
+    const [ab, af, al = 0, ax = 0, ay = 0] = a.split("/").map(Number);
+    const [bb, bf, bl = 0, bx = 0, by = 0] = b.split("/").map(Number);
+    if (ab !== bb || af !== bf) {return false;}
+    const shift = Math.abs(al - bl);
+    return al <= bl ? (bx >> shift === ax && by >> shift === ay) : (ax >> shift === bx && ay >> shift === by);
+}
+
+// Starts cross-fades between the patches that came and went this frame over the same ground,
+// and sets every drawn patch's material and share.
+function crossFade(before: Patch[]): void
+{
+    const now = new Set(drawn);
+    const gone = before.filter(patch => !now.has(patch));
+    const was = new Set(before);
+    leaving = leaving.filter(patch => !now.has(patch) && patches.get(patch.key) === patch && frame - patch.fadeStart < fadeFrames);
+    for (const patch of drawn)
+    {
+        if (was.has(patch)) {continue;}
+        const replaced = gone.filter(old => overlaps(old.key, patch.key));
+        patch.fadeStart = replaced.length > 0 ? frame : -Infinity;
+        for (const old of replaced)
+        {
+            if (leaving.includes(old)) {continue;}
+            old.fadeStart = frame;
+            leaving.push(old);
+        }
+    }
+    for (const patch of drawn)
+    {
+        const progress = (frame - patch.fadeStart) / fadeFrames;
+        patch.mesh.material = progress < 1 ? fadingGroundMaterial : groundMaterial;
+        patchFade(patch.mesh, progress, true);
+    }
+    for (const patch of leaving)
+    {
+        patch.used = frame;
+        patch.mesh.material = fadingGroundMaterial;
+        patchFade(patch.mesh, (frame - patch.fadeStart) / fadeFrames, false);
+    }
 }
 
 function evict(): void
@@ -200,17 +262,19 @@ export function updatePlanet(): void
             survey(root, wanted);
         }
     }
-    wanted.sort((a, b) => a.node.level - b.node.level || a.distance - b.distance);
+    wanted.sort((a, b) => Number(a.behind) - Number(b.behind) || a.node.level - b.node.level || a.distance - b.distance);
     for (const { node } of wanted.slice(0, Math.max(0, inFlight - waiting.size))) {request(node);}
 
-    for (const patch of drawn) {patch.mesh.visible = false;}
+    for (const patch of [...drawn, ...leaving]) {patch.mesh.visible = false;}
+    const before = drawn;
     drawn = [];
     stats.holes = 0;
     for (const { roots } of trees) {for (const root of roots) {emit(root);}}
-    for (const patch of drawn) {patch.mesh.visible = true;}
+    crossFade(before);
+    for (const patch of [...drawn, ...leaving]) {patch.mesh.visible = true;}
 
-    stats.patches = drawn.length;
-    stats.triangles = drawn.length * patchTriangles;
+    stats.patches = drawn.length + leaving.length;
+    stats.triangles = stats.patches * patchTriangles;
     stats.peakPatches = Math.max(stats.peakPatches, stats.patches);
     stats.peakTriangles = Math.max(stats.peakTriangles, stats.triangles);
     stats.cached = patches.size;

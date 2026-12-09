@@ -1,5 +1,6 @@
-import { attribute, cameraViewMatrix, clamp, dot, float, floor, fract, fwidth, mix, mod, normalWorld, positionView, smoothstep, uniform, vec3, vec4, vertexColor } from "three/tsl";
+import { attribute, cameraViewMatrix, clamp, Discard, dot, float, floor, Fn, fract, fwidth, mix, mod, normalWorld, positionView, screenCoordinate, smoothstep, uniform, vec3, vec4, vertexColor } from "three/tsl";
 import type { Node } from "three/webgpu";
+import type { Object3D } from "three/webgpu";
 import { Color, MeshStandardNodeMaterial } from "three/webgpu";
 
 import { color } from "./palette.ts";
@@ -99,3 +100,34 @@ groundMaterial.colorNode = mix(wet, uniform(new Color(color("foam"))), foam.mul(
 groundMaterial.normalNode = normal;
 // Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
 groundMaterial.roughnessNode = mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea);
+
+/** A patch's share of its pixels during a cross-fade, read by fadingGroundMaterial; see patchFade. */
+interface Fading {
+    fade?: number;
+}
+
+// The patch being drawn's fade, from its userData; set per object, so one material serves every fading patch.
+const fade = uniform(1).onObjectUpdate(({ object }) => (object?.userData as Fading | undefined)?.fade ?? 1);
+/** A fixed per-pixel threshold in [0, 1), spread evenly over the screen, so a cross-fade dissolves rather than wipes. */
+const threshold = fract(fract(screenCoordinate.x.mul(0.067_11).add(screenCoordinate.y.mul(0.005_84))).mul(52.98));
+
+/**
+ * The ground for a patch in a cross-fade: a share of its pixels drawn by a fixed threshold per
+ * pixel. A patch fading in (fade p from 0 to 1) keeps the pixels below p; the one it replaces
+ * (fade -1 - p) keeps the rest, so each pixel shows exactly one of them and none shows through.
+ * Kept apart from groundMaterial, whose pixels would otherwise lose early depth testing.
+ */
+export const fadingGroundMaterial = groundMaterial.clone();
+const groundColour = groundMaterial.colorNode;
+fadingGroundMaterial.colorNode = Fn(() =>
+{
+    const incoming = fade.greaterThanEqual(0);
+    Discard(incoming.select(threshold.greaterThanEqual(fade), threshold.lessThan(fade.negate().sub(1))));
+    return groundColour;
+})();
+
+/** Sets a patch mesh's share in a cross-fade: incoming with progress p, or outgoing as it is replaced by something at progress p. */
+export function patchFade(object: Object3D, progress: number, incoming: boolean): void
+{
+    (object.userData as Fading).fade = incoming ? progress : -1 - progress;
+}

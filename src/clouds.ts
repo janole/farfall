@@ -271,8 +271,8 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, steps: numb
         // Low sun tints the light, gold towards the sun and pink away from it, a step beyond the air's reddening.
         const towardsSun = max(direction.dot(sun), 0);
         const tint = mix(sunsetColour, goldColour, towardsSun.pow(3));
-        const reaching = sunlight(middlePoint).mul(mix(vec3(1), tint, low.mul(0.5)));
-        const ambient = vec3(reaching.dot(vec3(0.3, 0.5, 0.2)).mul(mix(float(0.5), float(0.3), low)).add(0.012)).mul(shadeColour);
+        const reaching = sunlight(middlePoint).mul(mix(vec3(1), tint, low.mul(0.3)));
+        const ambient = vec3(reaching.dot(vec3(0.3, 0.5, 0.2)).mul(mix(float(0.5), float(0.3), low)).add(0.005)).mul(shadeColour);
         // A soft brightening looking towards the sun, and a sharp silver lining on thin cloud.
         const glow = towardsSun.pow(8).mul(0.6).add(1);
         const lining = towardsSun.pow(48).mul(2);

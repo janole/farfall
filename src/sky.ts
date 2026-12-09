@@ -1,84 +1,101 @@
-import { exp, float, Fn, Loop, luminance, max, min, mix, output, positionWorld, renderGroup, smoothstep, sqrt, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
+import { exp, float, Fn, fract, Loop, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SphereGeometry, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudSight } from "./clouds.ts";
 import { cloudsAlong, cloudShadow, updateClouds } from "./clouds.ts";
-import { atmosphereTop, scaleHeight } from "./flight.ts";
 import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
 import { camera, scene } from "./renderer.ts";
-import { home, placeSun, startSunAngle, sun } from "./system.ts";
+import type { Planet } from "./system.ts";
+import { home, placeSun, planets, relative, startSunAngle, sun, surfaceDistance } from "./system.ts";
 import { addBody } from "./world.ts";
 
-// The sky: the sun, and the home planet's atmosphere, 60 km deep, shaded in TSL by integrating Rayleigh and Mie
-// scattering along the view ray in a few steps, each lit through a short march towards the sun.
+// The sky: the sun, and the atmosphere of the nearest body that has one, shaded in TSL by
+// integrating Rayleigh and Mie scattering along the view ray in a few steps, each lit through a
+// short march towards the sun. Each body's air (src/system.ts) sets its own scattering, so the
+// home planet's sunsets go red and the desert planet's dusty sky goes butterscotch, with a blue
+// glow round a low sun. Only one body's air is drawn at a time; the others are far.
 //
 // Three places use the same integral. A shell at the atmosphere's top, drawn from inside (back
 // faces), paints the sky wherever no ground is in front: a blue rim from orbit, a blue sky from
 // the ground, warm towards the sunset line. It is blended over the stars and grows opaque where the
 // sky is bright, so stars fade out in daylight. The scene's fog node gives every lit object the
 // haze between it and the camera, and darkens it by the air and planet between it and the sun, so
-// the planet has a night side and the ground warms at sunset. The sun's disc is drawn where the sun
+// the planet has a night side and the ground warms at sunset; on the night side the dim fill light
+// is raised, so the ground stays readable. The sun's disc is drawn where the sun
 // is, behind everything but the shell, dimmed and reddened by the air in front of it. The light
 // comes from the sun's position as seen from the camera.
 //
 // The clouds of src/clouds.ts ride on the shell and the fog node: each marches its ray through the
 // cloud layer first, puts the clouds in front of what lies behind, and hazes them by the air
-// between them and the camera only; the fog node also darkens the ground in their shadow.
+// between them and the camera only; the fog node also darkens the ground in their shadow. Only the
+// home planet has clouds.
 //
-// Shader maths runs in units of the home planet's radius, so 32-bit floats keep the camera's height to
+// Shader maths runs in units of the sky body's radius, so 32-bit floats keep the camera's height to
 // a few centimetres; the camera's distances to the two spheres are worked out in 64 bits here.
 
-const planetRadius = home.radius;
-const top = 1 + atmosphereTop / planetRadius;
-const rayleighHeight = scaleHeight / planetRadius;
-const mieHeight = 1200 / planetRadius;
-// Earth's sea-level scattering coefficients per metre, scaled to planet radii. They are what makes
-// the sky blue and the sunset red, so they stay physical rather than palette roles.
-const rayleigh = vec3(5.8e-6, 13.5e-6, 33.1e-6).mul(planetRadius);
-const mie = 5e-6 * planetRadius;
-const mieAbsorb = 1.1;
-const mieShape = 0.76;
-/**
- * Sunlight strength before the sky's exposure curve: the directional light's 3, raised as an
- * allowance for the multiple scattering left out. Shell and haze share it, or the horizon shows a seam.
- */
-const sunPower = 8;
-/** The share of a lit surface's colour left in the planet's shadow; Lambert shading already darkens the night side. */
+/** The share of a lit surface's colour left in the planet's shadow, reddened at sunset by the air the sunlight crossed. */
 const shadowFloor = 0.7;
-/** How soft the planet's shadow edge is, in planet radii (about 3 km). */
-const shadowSoftness = 0.005;
+/**
+ * How much the dim blue fill light is then raised in the planet's shadow, standing in for moon-
+ * and starlight, so the night side is dark but its ground can still be read. Lambert shading
+ * already takes the sun away there.
+ */
+const nightLift = 3;
+/** How soft the planet's shadow edge is, in planet radii (about 30 km on the home planet), standing in for the twilight that air bending and lighting the ground beyond it would give. */
+const shadowSoftness = 0.05;
 
 // In the render group, so a change reaches every material at the next render, not only moved objects.
 const sunDirection = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
-/** The camera's position relative to the home planet's centre, in planet radii. */
+/** The camera's position relative to the sky body's centre, in its radii. */
 const eyeAt = uniform(new Vector3()).setGroup(renderGroup);
 /** The camera's squared distance from the centre minus the squared radius of the planet and of the atmosphere's top. */
 const eyeOffsets = uniform(new Vector2()).setGroup(renderGroup);
 
+// The sky body's air, in units of its radius; set by showAir.
+const planetRadius = uniform(home.radius).setGroup(renderGroup);
+const top = uniform(1).setGroup(renderGroup);
+const rayleighHeight = uniform(1).setGroup(renderGroup);
+const mieHeight = uniform(1).setGroup(renderGroup);
+const rayleigh = uniform(new Vector3()).setGroup(renderGroup);
+/** What the gas takes out of a ray per radius: what it scatters plus what its ozone absorbs. */
+const gasExtinction = uniform(new Vector3()).setGroup(renderGroup);
+const mie = uniform(new Vector3()).setGroup(renderGroup);
+/** What the haze or dust takes out of a ray per radius: what it scatters plus what it absorbs. */
+const mieExtinction = uniform(new Vector3()).setGroup(renderGroup);
+const mieShape = uniform(new Vector3()).setGroup(renderGroup);
+/** Shell and haze share it, or the horizon shows a seam. */
+const sunPower = uniform(8).setGroup(renderGroup);
+
 type Vec3 = Node<"vec3">;
 type Float = Node<"float">;
 
-// The density of each kind of air at a point; below the radius it stays at its sea-level value.
-function density(point: Vec3): { r: Float; m: Float }
-{
-    const height = max(point.length().sub(1), 0);
-    return { r: exp(height.div(-rayleighHeight)), m: exp(height.div(-mieHeight)) };
+/** How much of each kind of air there is at a point, or along a stretch: gas, and haze or dust. */
+interface Air {
+    r: Float;
+    m: Float;
 }
 
-function extinction(r: Float, m: Float): Vec3
+// The density of each kind of air at a point; below the radius it stays at its sea-level value.
+function density(point: Vec3): Air
 {
-    return rayleigh.mul(r).add(m.mul(mie * mieAbsorb));
+    const height = max(point.length().sub(1), 0);
+    return { r: exp(height.div(rayleighHeight).negate()), m: exp(height.div(mieHeight).negate()) };
+}
+
+function extinction({ r, m }: Air): Vec3
+{
+    return gasExtinction.mul(r).add(mieExtinction.mul(m));
 }
 
 // Optical depth (Rayleigh, Mie) from a point to the atmosphere's top along the sun, in a few steps.
 // A ray that passes through the planet gets a depth no light survives, softened at the edge, so the
 // terminator doesn't depend on how many steps sample the planet's inside.
-function towardsSun(point: Vec3, steps: number): { r: Float; m: Float }
+function towardsSun(point: Vec3, steps: number): Air
 {
     const b = point.dot(sunDirection);
-    const c = point.dot(point).sub(top * top);
+    const c = point.dot(point).sub(top.mul(top));
     const length = b.negate().add(sqrt(max(b.mul(b).sub(c), 0)));
     const r = float(0).toVar();
     const m = float(0).toVar();
@@ -89,7 +106,8 @@ function towardsSun(point: Vec3, steps: number): { r: Float; m: Float }
         m.addAssign(air.m);
     });
     const closest = sqrt(max(point.dot(point).sub(b.mul(b)), 0));
-    const blocked = b.lessThan(0).select(float(1).sub(smoothstep(1 - shadowSoftness, 1 + shadowSoftness, closest)), float(0)).mul(100);
+    // Faded in as the sun's direction turns away from the point's, so the edge has no seam where it turns.
+    const blocked = float(1).sub(smoothstep(1 - shadowSoftness, 1 + shadowSoftness, closest)).mul(smoothstep(0, shadowSoftness, b.negate())).mul(100);
     const step = length.div(steps);
     return { r: r.mul(step).add(blocked), m: m.mul(step).add(blocked) };
 }
@@ -104,9 +122,10 @@ function phased(lightR: Vec3, lightM: Vec3, direction: Vec3): Vec3
 {
     const mu = direction.dot(sunDirection);
     const phaseR = mu.mul(mu).add(1).mul(3 / (16 * Math.PI));
-    const g2 = mieShape * mieShape;
-    const phaseM = float(3 * (1 - g2) / (8 * Math.PI * (2 + g2))).mul(mu.mul(mu).add(1)).div(max(mu.mul(-2 * mieShape).add(1 + g2), 1e-4).pow(1.5));
-    return lightR.mul(rayleigh).mul(phaseR).add(lightM.mul(phaseM.mul(mie))).mul(sunPower);
+    // Cornette-Shanks per channel, so dust can throw one colour further forward than another.
+    const g2 = mieShape.mul(mieShape);
+    const phaseM = vec3(1).sub(g2).mul(3 / (8 * Math.PI)).div(g2.add(2)).mul(mu.mul(mu).add(1)).div(max(g2.add(1).sub(mieShape.mul(mu.mul(2))), 1e-4).pow(1.5));
+    return lightR.mul(rayleigh).mul(phaseR).add(lightM.mul(phaseM).mul(mie)).mul(sunPower);
 }
 
 /**
@@ -137,7 +156,7 @@ function scatter(direction: Vec3, tMax: Float, steps: number, sunSteps: number, 
         depthR.addAssign(air.r.mul(ds));
         depthM.addAssign(air.m.mul(ds));
         const sun = towardsSun(point, sunSteps);
-        const reaching = exp(extinction(depthR.add(sun.r), depthM.add(sun.m)).negate());
+        const reaching = exp(extinction({ r: depthR.add(sun.r), m: depthM.add(sun.m) }).negate());
         lightR.addAssign(reaching.mul(air.r.mul(ds)));
         lightM.addAssign(reaching.mul(air.m.mul(ds)));
         if (split)
@@ -150,8 +169,8 @@ function scatter(direction: Vec3, tMax: Float, steps: number, sunSteps: number, 
     });
     return {
         light: phased(lightR, lightM, direction),
-        through: exp(extinction(depthR, depthM).negate()),
-        front: { light: phased(frontR, frontM, direction), through: exp(extinction(frontDepth.x, frontDepth.y).negate()) },
+        through: exp(extinction({ r: depthR, m: depthM }).negate()),
+        front: { light: phased(frontR, frontM, direction), through: exp(extinction({ r: frontDepth.x, m: frontDepth.y }).negate()) },
     };
 }
 
@@ -169,7 +188,7 @@ function sunReaching(point: Vec3): Vec3
 {
     const sun = towardsSun(point, 3);
     const high = smoothstep(0.05, 0.5, point.normalize().dot(sunDirection));
-    return exp(extinction(sun.r, sun.m).mul(mix(float(1.3), float(0.4), high).negate())).mul(mix(vec3(1), sunColour, 0.4));
+    return exp(extinction(sun).mul(mix(float(1.3), float(0.4), high).negate())).mul(mix(vec3(1), sunColour, 0.4));
 }
 
 /** What the clouds along a ray look like from the camera, through the air in front of them; premultiplied by their alpha. */
@@ -195,6 +214,14 @@ function skyOf({ light, through }: Scattered): { colour: Vec3; veil: Float }
     return { colour, veil: max(float(1).sub(through.dot(vec3(1 / 3))), smoothstep(0.004, 0.04, luminance(colour))) };
 }
 
+// Half an 8-bit output step of noise per pixel, so smooth gradients don't band. The step is in
+// display (sRGB) terms, so it is scaled to the linear colour it is added to.
+function dithered(colour: Vec3): Vec3
+{
+    const noise = fract(fract(screenCoordinate.x.mul(0.067_11).add(screenCoordinate.y.mul(0.005_84))).mul(52.98)).sub(0.5);
+    return colour.add(max(colour, 1e-4).pow(0.545).mul(noise.mul(2.2 / 255)));
+}
+
 function skyColour(clouds: boolean): Node<"vec4">
 {
     return Fn(() =>
@@ -208,19 +235,20 @@ function skyColour(clouds: boolean): Node<"vec4">
         if (!clouds)
         {
             const sky = skyOf(scatter(direction, tMax, 12, 4));
-            return vec4(sky.colour, sky.veil);
+            return vec4(dithered(sky.colour), sky.veil);
         }
         const { cloud, seen, behind } = cloudsSeen(direction, tMax, 24, 12, 4);
         const sky = skyOf(behind);
         const clear = float(1).sub(cloud.alpha);
-        return vec4(sky.colour.mul(clear).add(seen), sky.veil.mul(clear).add(cloud.alpha));
+        return vec4(dithered(sky.colour.mul(clear).add(seen)), sky.veil.mul(clear).add(cloud.alpha));
     })();
 }
-const shell = new Mesh(new SphereGeometry(planetRadius * top * 1.01, 128, 64), skyMaterial);
+// A unit sphere, scaled and moved to the sky body's air.
+const shell = new Mesh(new SphereGeometry(1, 128, 64), skyMaterial);
 shell.frustumCulled = false;
 shell.renderOrder = 1;
 scene.add(shell);
-addBody(shell, home.position);
+const shellBody = addBody(shell, home.position);
 
 // The sun's disc and a soft glow round it, a camera-facing square drawn after the shell. The disc
 // covers the sky behind it and the glow adds to it, so the disc keeps its colour against a bright sky.
@@ -234,7 +262,8 @@ discMaterial.colorNode = Fn(() =>
     const core = float(1).sub(smoothstep(0.95, 1.05, r));
     const glow = max(float(1).sub(r.div(4)), 0).pow(3).mul(0.5);
     const { through } = scatter(positionWorld.normalize(), float(1e3), 8, 1);
-    return vec4(through.mul(sunColour).mul(core.add(glow)), core);
+    // A disc dimmed by thick air covers less of the sky, so it fades into the glow round it rather than showing dark.
+    return vec4(through.mul(sunColour).mul(core.add(glow)), core.mul(min(max(through.x, max(through.y, through.z)).mul(2), 1)));
 })();
 // The square is eight of the sun's radii across: the disc fills its middle quarter.
 const discSize = 8 * sun.radius;
@@ -253,7 +282,8 @@ function haze(clouds: boolean): Node<"vec4">
         const direction = offset.div(distance);
         const ground = eyeAt.add(offset);
         const sun = towardsSun(ground, 3);
-        const sunlit = mix(float(shadowFloor), float(1), exp(extinction(sun.r, sun.m).negate()));
+        const reaching = exp(extinction(sun).negate());
+        const sunlit = mix(vec3(shadowFloor), vec3(1), reaching).mul(mix(float(nightLift), float(1), reaching.dot(vec3(1 / 3))));
         // A screen blend: as if ground and haze went through the same exposure curve, so bright ground doesn't clip.
         const lit = (light: Vec3, through: Vec3, shade: Vec3): Vec3 =>
         {
@@ -280,14 +310,50 @@ scene.add(sunLight, sunLight.target, new HemisphereLight(color("spaceFill"), col
 let sunAngle = startSunAngle;
 let atmosphereOn = true;
 let cloudsOn = true;
+/** The body whose air is drawn: the one with air whose surface is nearest. */
+let skyBody: Planet = home;
 
-// The sky shell's colour and the fog node for the current switches.
+// The sky shell's colour and the fog node for the current switches and sky body.
 function applySky(): void
 {
+    const cloudy = cloudsOn && skyBody.atmosphere?.clouds === true;
     shell.visible = atmosphereOn;
-    skyMaterial.colorNode = cloudsOn ? skies.cloudy : skies.clear;
+    skyMaterial.colorNode = cloudy ? skies.cloudy : skies.clear;
     skyMaterial.needsUpdate = true;
-    Object.assign(scene, { fogNode: atmosphereOn ? (cloudsOn ? hazes.cloudy : hazes.clear) : null });
+    Object.assign(scene, { fogNode: atmosphereOn ? (cloudy ? hazes.cloudy : hazes.clear) : null });
+}
+
+// Loads a body's air into the shaders' uniforms, in units of its radius, and moves the shell there.
+function showAir(body: Planet): void
+{
+    const air = body.atmosphere;
+    if (!air) {return;}
+    skyBody = body;
+    const r = body.radius;
+    planetRadius.value = r;
+    top.value = 1 + air.top / r;
+    rayleighHeight.value = air.rayleighHeight / r;
+    mieHeight.value = air.mieHeight / r;
+    rayleigh.value.set(...air.rayleigh).multiplyScalar(r);
+    gasExtinction.value.set(air.rayleigh[0] + air.ozone[0], air.rayleigh[1] + air.ozone[1], air.rayleigh[2] + air.ozone[2]).multiplyScalar(r);
+    mie.value.set(...air.mie).multiplyScalar(r);
+    mieExtinction.value.set(air.mie[0] + air.mieAbsorb[0], air.mie[1] + air.mieAbsorb[1], air.mie[2] + air.mieAbsorb[2]).multiplyScalar(r);
+    mieShape.value.set(...air.mieShape);
+    sunPower.value = air.sunPower;
+    shell.scale.setScalar(r * top.value * 1.01);
+    shellBody.position = { ...body.position };
+    applySky();
+}
+
+// The body with air whose surface is nearest the camera.
+function nearestAir(): Planet
+{
+    let best = skyBody;
+    for (const body of planets)
+    {
+        if (body.atmosphere && surfaceDistance(body, eye) < surfaceDistance(best, eye)) {best = body;}
+    }
+    return best;
 }
 
 /** Moves the sun round the home planet to an angle from overhead at its north pole, in degrees; 90 is sunset there, 180 midnight. */
@@ -332,12 +398,16 @@ export function atmosphereShown(): boolean
 /** Updates the sky for the camera's current pose; call once per frame after the camera is placed. */
 export function updateSky(): void
 {
-    const [x, y, z] = [eye.x - home.position.x, eye.y - home.position.y, eye.z - home.position.z];
-    eyeAt.value.set(x / planetRadius, y / planetRadius, z / planetRadius);
+    const nearest = nearestAir();
+    if (nearest !== skyBody) {showAir(nearest);}
+    const { x, y, z } = relative(skyBody, eye);
+    const r = skyBody.radius;
+    eyeAt.value.set(x / r, y / r, z / r);
     // (r - R)(r + R) rather than r² - R², so the camera's height survives the subtraction.
-    const radii = Math.hypot(x, y, z) / planetRadius;
-    eyeOffsets.value.set((radii - 1) * (radii + 1), (radii - top) * (radii + top));
-    updateClouds(x, y, z);
+    const radii = Math.hypot(x, y, z) / r;
+    eyeOffsets.value.set((radii - 1) * (radii + 1), (radii - top.value) * (radii + top.value));
+    const fromHome = relative(home, eye);
+    updateClouds(fromHome.x, fromHome.y, fromHome.z);
     toScene(sun.position, disc.position);
     sunDirection.value.copy(disc.position).normalize();
     sunLight.position.copy(sunDirection.value);
@@ -345,4 +415,4 @@ export function updateSky(): void
 }
 
 setSunAngle(startSunAngle);
-setAtmosphere(true);
+showAir(home);
