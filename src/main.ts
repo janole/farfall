@@ -15,7 +15,7 @@ import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
-import { atmosphereShown, setAtmosphere, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import { atmosphereShown, cloudsShown, setAtmosphere, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
@@ -66,6 +66,8 @@ interface CheckHandle {
     setSun: (degrees: number) => void;
     /** Turns the atmosphere on or off. */
     setAtmosphere: (on: boolean) => void;
+    /** Turns the clouds on or off. */
+    setClouds: (on: boolean) => void;
     /** Turns the dust, star streaks and planet beacons on or off. */
     setSpaceFeel: (on: boolean) => void;
     /** The top speed at a height above the ground, in m/s. */
@@ -205,7 +207,7 @@ function writeHud(throttle: number): void
             `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,
             `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
             `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
-            `Sun       ${sunAngleNow().toFixed(0)}° from overhead at Home's pole${atmosphereShown() ? "" : " · no air"}`,
+            `Sun       ${sunAngleNow().toFixed(0)}° from overhead at Home's pole${atmosphereShown() ? "" : " · no air"}${cloudsShown() ? "" : " · no clouds"}`,
             `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
         ].join("\n");
     }
@@ -313,6 +315,7 @@ window.farfall = {
     },
     setSun: setSunAngle,
     setAtmosphere,
+    setClouds,
     setSpaceFeel,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
