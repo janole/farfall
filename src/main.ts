@@ -16,6 +16,7 @@ import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, render, scene, startRenderer, toScreen } from "./renderer.ts";
 import { makeShipModel } from "./ship-model.ts";
 import { atmosphereShown, setAtmosphere, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
@@ -65,6 +66,8 @@ interface CheckHandle {
     setSun: (degrees: number) => void;
     /** Turns the atmosphere on or off. */
     setAtmosphere: (on: boolean) => void;
+    /** Turns the dust, star streaks and planet beacons on or off. */
+    setSpaceFeel: (on: boolean) => void;
     /** The top speed at a height above the ground, in m/s. */
     speedLimit: (height: number) => number;
     /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
@@ -214,8 +217,9 @@ function writeHud(throttle: number): void
     }
 }
 
-function draw(): void
+function draw(dt: number): void
 {
+    updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateSky();
     placeBodies();
@@ -251,7 +255,7 @@ function frame(now: number): void
     model.quaternion.copy(pose.orientation);
     placeView(pose, model, dt);
     writeHud(input.throttle);
-    draw();
+    draw(dt);
     requestAnimationFrame(frame);
 }
 
@@ -267,7 +271,7 @@ window.farfall = {
         modelBody.position = pose.position;
         model.quaternion.copy(pose.orientation);
         placeView(pose, model, Infinity);
-        draw();
+        draw(fixedStep);
     },
     hold: on =>
     {
@@ -309,6 +313,7 @@ window.farfall = {
     },
     setSun: setSunAngle,
     setAtmosphere,
+    setSpaceFeel,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,

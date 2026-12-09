@@ -18,13 +18,14 @@
 - `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker, the patch cache and what is drawn.
 - `src/scenery.ts` - the rock field and markers on the home planet, and the stars.
+- `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
 - `src/sky.ts` - the sun's light and disc, from where the sun is, and the home planet's atmosphere in TSL: the sky shell and the haze every lit object gets through the scene's fog node.
 - `src/palette.ts` - every colour under a role name.
 - `src/clock.ts` - the scene clock.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw.
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, write the HUD and move the target marker, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera, place every body relative to the camera, draw.
 
 ## Invariants
 
