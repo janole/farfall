@@ -15,8 +15,9 @@ seed alone, patches of different planets never share a key, the reference
 body hands over once each way just past the halfway point, neighbouring
 patches meet on their shared edge, a point keeps its colour from level to
 level close up, its normals follow the ground, the ground never dips below
-the sea, the quadtree's levels stay within the patch budget near every planet, and the speed limit brings
-the trip between planets to about two minutes.
+the sea, the quadtree's levels stay within the patch budget near every planet, the speed limit brings
+the trip between planets to about two minutes, and assisted flight banks to
+turn in air, levels when let go and yaws flat without air.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
