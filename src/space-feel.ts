@@ -36,8 +36,9 @@ const dustFull = 4e8;
 /** The shortest streak above the cruise and the longest at full speed, in metres; a streak is never shorter than one and a half frames' move. */
 const shortStreak = 6;
 const longStreak = 140;
-/** Speeds at which the star streaks start to show and reach their full length, in m/s. */
-const starStreakStart = 2e5;
+/** The speed from which the ship counts as cruising, in m/s: the star streaks start to show. */
+export const cruiseSpeed = 2e5;
+/** The speed at which the star streaks reach their full length, in m/s. */
 const starStreakFull = 3e8;
 /** The star streaks' full length, in radians across the sky. */
 const starStreakLength = 0.02;
@@ -253,7 +254,7 @@ export function updateSpaceFeel(velocity: Vector3, height: number, dt: number): 
     // Longer streaks cover more screen, so they are fainter.
     const faint = Math.min(Math.max(15 / length, 0.4), 1);
     dustShown.value = 0.35 * faint * smoothstep1(2, 30, speed) * (1 - air);
-    const cruise = Math.min(Math.max(Math.log(speed / starStreakStart) / Math.log(starStreakFull / starStreakStart), 0), 1);
+    const cruise = Math.min(Math.max(Math.log(speed / cruiseSpeed) / Math.log(starStreakFull / cruiseSpeed), 0), 1);
     starStretch.value = starStreakLength * cruise;
     starStreakShown.value = smoothstep1(0, 0.15, cruise);
 }

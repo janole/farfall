@@ -38,6 +38,12 @@ const roles = {
     ship: 0x9aa3b5,
     shipTrim: 0xd8643a,
     marker: 0xff4fd8,
+    hud: 0x6dffa4,
+    hudTarget: 0xffc861,
+    hudEdge: 0x02100a,
+    cockpitFrame: 0x14181f,
+    cockpitShade: 0x07090d,
+    cockpitRim: 0x4b5666,
 } as const;
 
 /** A colour's role name. */
@@ -47,4 +53,10 @@ export type Role = keyof typeof roles;
 export function color(role: Role): number
 {
     return roles[role];
+}
+
+/** The colour for a role as CSS, for drawing on a 2D canvas. */
+export function cssColor(role: Role): string
+{
+    return `#${roles[role].toString(16).padStart(6, "0")}`;
 }
