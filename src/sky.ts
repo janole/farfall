@@ -1,16 +1,16 @@
-import { exp, float, Fn, fract, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec3, vec4 } from "three/tsl";
+import { exp, float, Fn, fract, If, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SphereGeometry, Vector3 } from "three/webgpu";
 
 import type { Scattered } from "./air.ts";
 import { airTo, drawAir, loadAir, sunReaching } from "./air.ts";
 import type { CloudDebug, CloudProbe, CloudSight } from "./clouds.ts";
-import { cloudsAlong, cloudShadow, cloudSpan, updateClouds } from "./clouds.ts";
+import { cloudsAlong, cloudShadow, cloudSpan, farClouds, updateClouds } from "./clouds.ts";
 import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
 import { camera, scene } from "./renderer.ts";
 import type { Planet } from "./system.ts";
-import { home, placeSun, planets, relative, startSunAngle, sun, surfaceDistance } from "./system.ts";
+import { groundHeight, home, placeSun, planets, relative, startSunAngle, sun, surfaceDistance } from "./system.ts";
 import { addBody } from "./world.ts";
 
 // The sky: the sun, and the atmosphere of the nearest body that has one. Each body's air
@@ -83,6 +83,24 @@ export function cloudsSeen(direction: Vec3, tMax: Float, jitter: Float, probe: C
     return { cloud, seen: cloud.light.mul(through).mul(vec3(1).sub(veil)).add(veil.mul(cloud.alpha)) };
 }
 
+/**
+ * The painted far clouds on a ray from the camera up to tMax (radii), as seen through the air in
+ * front of them: their light premultiplied by their alpha, and the alpha.
+ */
+export function farCloudsSeen(direction: Vec3, tMax: Float): Node<"vec4">
+{
+    const cloud = farClouds(eyeAt, direction, tMax, sunDirection, cloudSunlight);
+    const seen = vec4(0).toVar();
+    // The air's tables are read only where there is cloud to see through it.
+    If(cloud.alpha.greaterThan(0.002), () =>
+    {
+        const { light, through } = airTo(direction, cloud.depth);
+        const veil = exposed(light);
+        seen.assign(vec4(cloud.light.mul(through).mul(vec3(1).sub(veil)).add(veil.mul(cloud.alpha)), cloud.alpha));
+    });
+    return seen;
+}
+
 /** The stretch of a ray from the camera through the cloud layer; see cloudSpan. */
 export function cloudStretch(direction: Vec3): ReturnType<typeof cloudSpan>
 {
@@ -93,7 +111,9 @@ export function cloudStretch(direction: Vec3): ReturnType<typeof cloudSpan>
 export function skyReach(direction: Vec3): Float
 {
     const b = eyeAt.dot(direction);
-    const ground = b.mul(b).sub(eyeOffset);
+    // From far out b² is too coarse to take the offset from; the ray's closest distance to the centre is not.
+    const closest = eyeAt.cross(direction).length();
+    const ground = eyeAt.dot(eyeAt).greaterThan(4).select(float(1).sub(closest).mul(closest.add(1)), b.mul(b).sub(eyeOffset));
     const hit = b.negate().sub(sqrt(max(ground, 0)));
     return ground.greaterThan(0).and(hit.greaterThan(0)).select(hit, 1e3);
 }
@@ -293,7 +313,7 @@ export function updateSky(): void
     const radii = Math.hypot(x, y, z) / r;
     eyeOffset.value = (radii - 1) * (radii + 1);
     const fromHome = relative(home, eye);
-    updateClouds(fromHome.x, fromHome.y, fromHome.z);
+    updateClouds(fromHome.x, fromHome.y, fromHome.z, groundHeight(home, eye));
     toScene(sun.position, disc.position);
     sunDirection.value.copy(disc.position).normalize();
     sunLight.position.copy(sunDirection.value);

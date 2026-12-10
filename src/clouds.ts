@@ -1,6 +1,6 @@
 import { abs, Break, clamp, exp, float, floor, Fn, fract, If, Loop, max, min, mix, renderGroup, smoothstep, sqrt, step, texture, texture3DLevel, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Data3DTexture, Node } from "three/webgpu";
-import { Color, RenderTarget, Vector2, Vector3 } from "three/webgpu";
+import { Color, LinearMipmapLinearFilter, RenderTarget, Vector2, Vector3 } from "three/webgpu";
 
 import { clock } from "./clock.ts";
 import { detailNoise, shapeNoise, weatherNoise } from "./cloud-noise.ts";
@@ -19,7 +19,7 @@ import { home } from "./system.ts";
 // whole planet, six square faces of a cube side by side, one face redrawn per frame as the wind
 // blows, so the march reads a place's weather in one lookup.
 //
-// Shape. Within 90 km a cloud is a volume between 2.3 and 8 km up. Its kind and cover give a column
+// Shape. Within 50 km a cloud is a volume between 2.3 and 8 km up. Its kind and cover give a column
 // its base and top: sheets are thin, heaps dome up to 4.3 km, towers reach 7.8 km. How deep a point
 // lies inside, sideways by the cover and up and down by the column, is carved by a Perlin-Worley
 // noise into billows, by a finer Worley noise at the edge and, near the camera, by the same noise
@@ -37,22 +37,26 @@ import { home } from "./system.ts";
 // the cloud overhead, the ground's from below; high on a tower the bounce is the sunlit deck. The
 // sunlight is what the air lets through, tinted gold and pink as the sun nears the horizon.
 //
-// Far away. From 90 km the volume fades out and by 160 km three looks at a flat layer, 2.5 to
-// 4.5 km up, stand for the clouds: the same weather, read straight from the noise with its finer
-// octaves, each skipped once its cells shrink towards a pixel so far clouds don't shimmer.
+// Far away. From 30 km the volume fades out and by 50 km a painting stands for the clouds: one
+// sphere 3.6 km up, drawn by the composite pass for every pixel of the canvas with no history, so
+// it stays sharp while the camera moves. It is painted from the weather map, read as coarsely as a
+// pixel is wide, and a few finer octaves of the weather's noise, each faded out before it is finer
+// than a pixel. Its light is made up to look good, not worked out: white where the cloud is thick,
+// clear where it is thin, darker where the map's tops rise towards the sun, warm near the
+// terminator.
+//
+// Near high ground. Mountains stand higher than the clouds' floor; round a camera near such ground
+// the cloud is lifted clear of it, so the view from a mountain is not a white wall.
 //
 // The ground under a cloud gets its shadow from the weather map and one lookup of the shape along
 // the sun. Like the sky, the maths runs in units of the planet's radius; heights are in metres.
 
-type Vec2 = Node<"vec2">;
 type Vec3 = Node<"vec3">;
 type Float = Node<"float">;
 
 const radius = home.radius;
-// The far layer's bottom and top, 2.5 and 4.5 km above the radius, in radii.
-const base = 1 + 2500 / radius;
-const top = 1 + 4500 / radius;
-const middle = (base + top) / 2;
+/** Where the weather is read from the noise: 3.5 km above the radius, in radii. */
+const middle = 1 + 3500 / radius;
 /** The volume's floor and ceiling above the radius, in metres: no cloud reaches below or above. */
 const floorHeight = 2300;
 const ceilingHeight = 8000;
@@ -65,11 +69,14 @@ const wind = 14;
 
 /** How far the wind has blown, in planet radii. */
 const blown = uniform(0).setGroup(renderGroup);
-/** One pixel's angle at the middle of the screen, in radians, for skipping octaves finer than a pixel. */
+/** One pixel's angle at the middle of the screen, in radians, for fading out what is finer than a pixel. */
 const pixelAngle = uniform(0.001).setGroup(renderGroup);
-/** The camera's squared distance from the centre minus the squared radius of the far layer's bottom and top, and of the volume's floor and ceiling. */
-const slabOffsets = uniform(new Vector2()).setGroup(renderGroup);
+/** The camera's squared distance from the centre minus the squared radius of the volume's floor and of its ceiling. */
 const shellOffsets = uniform(new Vector2()).setGroup(renderGroup);
+/** The same for the painting's sphere. */
+const paintOffset = uniform(0).setGroup(renderGroup);
+/** The height above the radius, in metres, that the cloud near the camera is cleared up to: just over the ground under a camera near it. */
+const clearedTo = uniform(0).setGroup(renderGroup);
 const cloudColour = uniform(new Color(color("cloud")));
 const shadeColour = uniform(new Color(color("cloudShade")));
 const sunsetColour = uniform(new Color(color("cloudSunset")));
@@ -84,9 +91,6 @@ const octaves = [
     { frequency: 2.3, weight: 0.22, ridged: false },
     { frequency: 6.5, weight: 0.18, ridged: true },
     { frequency: 19, weight: 0.1, ridged: false },
-    { frequency: 55, weight: 0.06, ridged: false },
-    { frequency: 160, weight: 0.045, ridged: false },
-    { frequency: 470, weight: 0.03, ridged: false },
 ];
 
 function sample(point: Vec3, frequency: number): Node<"vec4">
@@ -115,11 +119,8 @@ function regional(point: Vec3): Float
     return climate.add(broad).sub(0.03);
 }
 
-/**
- * How cloudy a point is, about -0.5 to 0.5, positive inside a cloud, on top of the regional bias;
- * octaves finer than a few footprints (radii) are skipped.
- */
-function coverage(point: Vec3, footprint: Float, bias: Float, finest = octaves.length): Float
+/** How cloudy a point is, about -0.5 to 0.5, positive inside a cloud, on top of the regional bias. */
+function coverage(point: Vec3, bias: Float): Float
 {
     // The broad octaves are stretched east-west and sheared into bands by latitude, then swirled
     // by a warp of the same noise that is itself warped: commas and hooks rather than round blobs.
@@ -135,40 +136,14 @@ function coverage(point: Vec3, footprint: Float, bias: Float, finest = octaves.l
     const weather = moving.add(warp);
     const plain = point.add(drift).add(warp);
     const sum = float(bias).toVar();
-    for (const [o, { frequency, weight, ridged }] of octaves.slice(0, finest).entries())
+    for (const [o, { frequency, weight, ridged }] of octaves.entries())
     {
         // Finer octaves get their own drift and an axis shuffle, so they don't line up.
         const at = o < 2 ? weather : plain.add(vec3(blown.mul(0.7 * o), 0, blown.mul(0.4))).zxy;
-        const add = (shown: Float): void =>
-        {
-            const n = sample(at, frequency).x;
-            const value = ridged ? float(0.15).sub(abs(n.sub(0.5))) : n.sub(0.5);
-            sum.addAssign(value.mul(weight * 2).mul(shown));
-        };
-        if (o < 2) {add(float(1));}
-        else
-        {
-            const shown = smoothstep(2, 6, footprint.reciprocal().mul(1 / (16 * frequency)));
-            If(shown.greaterThan(0), () =>
-            {
-                add(shown);
-            });
-        }
+        const n = sample(at, frequency).x;
+        sum.addAssign((ridged ? float(0.15).sub(abs(n.sub(0.5))) : n.sub(0.5)).mul(weight * 2));
     }
     return sum;
-}
-
-/** How high a cloud's top reaches with this cover, in the layer's heights: tops rise where the cover is thick. */
-function topAt(cover: Float): Float
-{
-    return sqrt(max(cover, 0).div(0.2));
-}
-
-/** A cloud's density from its cover and height in the layer; its edge softens with a pixel's footprint, so far clouds trail veils. */
-function density(cover: Float, height: Float, footprint: Float): Float
-{
-    const edge = mix(float(0.07), float(0.25), smoothstep(0.0003, 0.004, footprint));
-    return smoothstep(0, edge, cover.sub(height.mul(height).mul(0.2))).mul(smoothstep(0, 0.08, height));
 }
 
 // --- The weather map -------------------------------------------------------------------------
@@ -176,7 +151,7 @@ function density(cover: Float, height: Float, footprint: Float): Float
 /** Pixels along a face of the weather map, and how far a face reaches past its edge so lookups never mix two faces. */
 const faceSize = 512;
 const faceMargin = 4 / faceSize;
-/** How much the cover is raised before it counts, so the carving leaves about as much cloud as the far layer shows. */
+/** How much the cover is raised before it counts, so the carving leaves enough cloud. */
 const spread = 0.09;
 
 /** The map holds bytes: the cover from -0.6 to 0.6, heights from the volume's floor to its ceiling. */
@@ -199,6 +174,9 @@ function columnHeights(cover: Float, kind: Float): { base: Float; top: Float }
 
 /** The weather map, three faces of a cube by two: the cover, and a column's base and top. */
 export const weatherMap = new RenderTarget(3 * faceSize, 2 * faceSize, { depthBuffer: false });
+// Coarser levels for the painting of far clouds; the march reads the finest.
+weatherMap.texture.generateMipmaps = true;
+weatherMap.texture.minFilter = LinearMipmapLinearFilter;
 
 /** What the weather map's pass draws: each face's pixel as the weather in its direction. */
 export const weatherPicture = Fn(() =>
@@ -212,7 +190,7 @@ export const weatherPicture = Fn(() =>
     const direction = pair.lessThan(0.5).select(vec3(sign, across), pair.lessThan(1.5).select(vec3(across.x, sign, across.y), vec3(across, sign)));
     const point = direction.normalize().mul(middle);
     const wet = regional(point);
-    const cover = coverage(point, float(1e-7), wet, 4);
+    const cover = coverage(point, wet);
     // The kind of cloud, 0 sheets, 0.5 heaps, 1 towers: broad patches, with towers likelier where it is wet.
     const patches = sample(point.add(vec3(blown.mul(0.5), 0, 0)), 1.3).w.mul(0.6).add(sample(point.zxy.add(vec3(0, blown.mul(0.5), 0)), 4.1).w.mul(0.4));
     const broad = patches.sub(0.5).mul(3.2).add(0.5).add(wet.mul(1.5));
@@ -229,8 +207,8 @@ interface Column {
     reach: Float;
 }
 
-/** The column of cloud over or under a point, from the weather map. */
-function columnAt(point: Vec3): Column
+/** Where the weather map holds the weather in a point's direction. */
+function mapSpot(point: Vec3): Node<"vec2">
 {
     const size = abs(point);
     const isX = size.x.greaterThanEqual(size.y).and(size.x.greaterThanEqual(size.z));
@@ -239,7 +217,13 @@ function columnAt(point: Vec3): Column
     const across = isX.select(point.yz, isY.select(point.xz, point.xy)).div(abs(major));
     const face = isX.select(float(0), isY.select(float(2), float(4))).add(step(float(0), major));
     const tile = vec2(face.mod(3), floor(face.div(3)));
-    const at = tile.add(across.div(1 + faceMargin).mul(0.5).add(0.5)).div(vec2(3, 2));
+    return tile.add(across.div(1 + faceMargin).mul(0.5).add(0.5)).div(vec2(3, 2));
+}
+
+/** The column of cloud over or under a point, from the weather map. */
+function columnAt(point: Vec3): Column
+{
+    const at = mapSpot(point);
     // An explicit level, so the lookup is allowed inside loops and branches.
     const stored = texture(weatherMap.texture, at).level(float(0)).toVar();
     const heights = stored.yz.mul(ceilingHeight - floorHeight).add(floorHeight).toVar();
@@ -339,15 +323,14 @@ export interface CloudSight {
     alpha: Float;
     /** How far the clouds are, on average weighted by what is seen of them, in radii. */
     depth: Float;
-    /** For debug views (with `count`): the steps and looks taken, and the share of alpha the far looks gave. */
+    /** For debug views (with `count`): the steps taken. */
     steps?: Float;
-    farAlpha?: Float;
 }
 
 /**
  * What a debug view changes in the march: whether its steps are jittered, whether the light takes
- * the clouds' colour, and whether steps and the far looks' alpha are counted. Off, the march is
- * exactly the normal one, so a debug view costs nothing until it is shown.
+ * the clouds' colour and whether steps are counted. Off, the march is exactly the normal one, so a
+ * debug view costs nothing until it is shown.
  */
 export interface CloudProbe {
     dither: boolean;
@@ -355,40 +338,45 @@ export interface CloudProbe {
     count: boolean;
 }
 
-/** A cloud debug view: off, alpha, march steps, lighting alone, sky against ground, no jitter, the near march against the far looks, or the history's weight. */
+/**
+ * A cloud debug view: off, alpha, march steps, lighting alone, sky against ground, no jitter, the
+ * volume against the painting, the history's weight.
+ */
 export type CloudDebug = "off" | "alpha" | "steps" | "lighting" | "skyground" | "nodither" | "handover" | "history";
 
-/** How a debug view marches the clouds; a later view (which look a pixel uses) adds its own. */
+/** How a debug view marches the clouds. */
 export function cloudProbe(mode: CloudDebug): CloudProbe
 {
-    return {
-        dither: mode !== "nodither",
-        albedo: mode !== "lighting",
-        count: mode === "steps" || mode === "handover",
-    };
+    return { dither: mode !== "nodither", albedo: mode !== "lighting", count: mode === "steps" };
 }
 
-/** The most steps a ray's march takes. */
+/** The most steps a ray's march takes through the volume. */
 export const mostSteps = 80;
-/** The far looks a ray takes beyond the march. */
-export const farLooks = 3;
+/** Where the volume starts to fade into the painting and where only the painting is left, in radii from the camera. */
+const fadeFrom = 30_000 / radius;
+const fadeTo = 50_000 / radius;
 /** The shortest march step, in radii (50 m), and how steps lengthen with distance. */
 const shortestStep = 50 / radius;
 const stepGrowth = 0.022;
 /** The most a step dims what lies behind it, as an optical depth: a step into thick cloud counts for less length and the next one follows sooner, so a cloud's lit skin gets more than one step. */
 const deepestStep = 0.6;
-/** Where the volume starts to fade into the far looks, and where only they are left, in radii (90 and 160 km). */
-const fadeFrom = 90_000 / radius;
-const fadeTo = 160_000 / radius;
 /** How much of the cloud's extinction dims the sunlight inside it: the rest is scattered on, not lost. */
 const sunDimming = 0.5;
+/** The volume's floor and ceiling from the centre, in radii. */
+const floorRadius = 1 + floorHeight / radius;
+const ceilingRadius = 1 + ceilingHeight / radius;
 
-/** The first stretch of a ray from the camera inside a top sphere and outside a bottom one, in radii, from the camera's offsets from the two; no cloud unless `any`. */
-function span(eye: Vec3, direction: Vec3, offsets: Vec2): { start: Float; end: Float; any: Node<"bool"> }
+/** The first stretch of a ray from the camera through the clouds' volume, in radii; no cloud unless `any`. */
+export function cloudSpan(eye: Vec3, direction: Vec3): { start: Float; end: Float; any: Node<"bool"> }
 {
     const b = eye.dot(direction);
-    const discTop = b.mul(b).sub(offsets.y);
-    const discBase = b.mul(b).sub(offsets.x);
+    // Near the layer the offsets keep the camera's height. From far out b² is too coarse to take them
+    // from, and the ray's closest distance to the centre gives the same without the large numbers.
+    const closest = eye.cross(direction).length();
+    const far = eye.dot(eye).greaterThan(4);
+    const inside = (sphere: number, offset: Float): Float => far.select(float(sphere).sub(closest).mul(float(sphere).add(closest)), b.mul(b).sub(offset));
+    const discTop = inside(ceilingRadius, shellOffsets.y);
+    const discBase = inside(floorRadius, shellOffsets.x);
     const rootTop = sqrt(max(discTop, 0));
     const rootBase = sqrt(max(discBase, 0));
     const start = max(b.negate().sub(rootTop), 0).toVar();
@@ -396,22 +384,16 @@ function span(eye: Vec3, direction: Vec3, offsets: Vec2): { start: Float; end: F
     If(discBase.greaterThan(0), () =>
     {
         const near = b.negate().sub(rootBase);
-        const far = b.negate().add(rootBase);
+        const beyond = b.negate().add(rootBase);
         If(near.greaterThan(0), () =>
         {
             end.assign(min(end, near));
-        }).ElseIf(far.greaterThan(0), () =>
+        }).ElseIf(beyond.greaterThan(0), () =>
         {
-            start.assign(max(start, far));
+            start.assign(max(start, beyond));
         });
     });
     return { start, end, any: discTop.greaterThan(0).and(end.greaterThan(start)) };
-}
-
-/** The first stretch of a ray from the camera through the clouds' volume, in radii; no cloud unless `any`. */
-export function cloudSpan(eye: Vec3, direction: Vec3): { start: Float; end: Float; any: Node<"bool"> }
-{
-    return span(eye, direction, shellOffsets);
 }
 
 // Henyey and Greenstein's phase function, scaled so light scattered evenly is 1.
@@ -419,6 +401,9 @@ function phase(cosine: Float, g: number): Float
 {
     return float(1 - g * g).div(float(1 + g * g).sub(cosine.mul(2 * g)).pow(1.5));
 }
+
+/** The widest a cloud's edge gets, in metres, seen from afar with long steps. */
+const widestEdge = 600;
 
 /**
  * Marches a view ray through the clouds: eye is the camera relative to the planet's centre in
@@ -431,8 +416,7 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, 
     const seen = float(0).toVar();
     const depth = float(0).toVar();
     const looks = probe.count ? float(0).toVar() : null;
-    const farAlpha = probe.count ? float(0).toVar() : null;
-    const shell = span(eye, direction, shellOffsets);
+    const shell = cloudSpan(eye, direction);
     const shellEnd = min(shell.end, tMax);
     If(shell.any.and(shellEnd.greaterThan(shell.start)), () =>
     {
@@ -440,19 +424,16 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, 
         const cosine = direction.dot(sun);
         const towardsSun = max(cosine, 0);
         const tint = mix(sunsetColour, goldColour, towardsSun.pow(3));
-        // Sunlight and the sun's height once for a stretch of the ray, a way into it; they change slowly
-        // along it. Not at its middle: that jumps where the ground cuts the ray short, and the light with it.
-        const lightAt = (from: Float, to: Float, most: number): { mu: Float; low: Float; reaching: Vec3; ambient: Vec3; bounce: Vec3 } =>
+        /** The light at a point of the layer: the sun's height there, the sunlight that reaches it, the sky's and the ground's. */
+        const lightAt = (point: Vec3): { mu: Float; reaching: Vec3; ambient: Vec3; bounce: Vec3 } =>
         {
-            const point = eye.add(direction.mul(from.add(min(to.sub(from).mul(0.5), most / radius))));
             const mu = point.normalize().dot(sun).toVar();
             const low = float(1).sub(smoothstep(0, 0.22, mu)).toVar();
             const reaching = sunlight(point).mul(mix(vec3(1), tint, low.mul(0.3))).toVar();
             const brightness = reaching.dot(vec3(0.3, 0.5, 0.2));
             const ambient = vec3(brightness.mul(mix(float(0.65), float(0.35), low)).add(0.005)).mul(shadeColour).toVar();
-            return { mu, low, reaching, ambient, bounce: vec3(brightness.mul(max(mu, 0)).mul(0.12)).toVar() };
+            return { mu, reaching, ambient, bounce: vec3(brightness.mul(max(mu, 0)).mul(0.12)).toVar() };
         };
-        const { mu, reaching, ambient, bounce } = lightAt(shell.start, shellEnd, 12_000);
         const through = float(1).toVar();
         const add = (lit: Vec3, alpha: Float, t: Float): void =>
         {
@@ -461,14 +442,38 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, 
             through.mulAssign(float(1).sub(alpha));
         };
 
-        // The volume. Three orders of scattering, each with half the light, 0.3 of the dimming and
-        // half the forward lean of the one before; scaled so a sunlit face comes out about 1.
+        // Three orders of scattering, each with half the light, 0.3 of the dimming and half the
+        // forward lean of the one before; scaled so a sunlit face comes out about 1.
         const orders = [0, 1, 2].map(order => ({
             weight: 0.62 * 0.5 ** order,
             dimming: 0.3 ** order,
             lobes: mix(phase(cosine, -0.25 * 0.5 ** order), phase(cosine, 0.5 * 0.5 ** order), 0.6).toVar(),
         }));
+        /**
+         * The light of a place in a cloud: sunDepth is the cloud in the sun's way as an optical depth,
+         * veil what the ray has gone through on top of it, for the powder; over and under are the
+         * metres of cloud above and below, full how much of a column the cloud above is.
+         */
+        const litBy = (from: ReturnType<typeof lightAt>, sunDepth: Float, veil: Float, over: Float, under: Float, full: Float): Vec3 =>
+        {
+            const direct = float(0).toVar();
+            for (const { weight, dimming, lobes } of orders) {direct.addAssign(exp(sunDepth.mul(-dimming)).mul(lobes).mul(weight));}
+            // Powder: a thin edge facing the camera has scattered little light towards it yet; what the
+            // ray already went through counts, so a top seen along itself shows no dark rim.
+            const powder = float(1).sub(exp(sunDepth.add(veil).mul(-2)));
+            direct.mulAssign(mix(float(1), powder, float(1).sub(towardsSun).mul(0.35)));
+            // The sky's light fades with the cloud overhead, the ground's with the cloud below;
+            // high in a tower the light from below is the sunlit deck round it.
+            const overhead = exp(over.mul(full).mul(-0.0008));
+            const beneath = exp(under.mul(-0.0008));
+            const deck = smoothstep(1500, 3000, under).mul(3);
+            return from.reaching.mul(direct).add(from.ambient.mul(overhead.mul(0.65).add(0.35))).add(from.bounce.mul(beneath.add(deck)));
+        };
+
+        // The volume. Sunlight and the sun's height once for the ray, a way into the layer; they change
+        // slowly along it. Not at its middle: that jumps where the ground cuts the ray short, and the light with it.
         const marchEnd = min(shellEnd, fadeTo);
+        const near = lightAt(eye.add(direction.mul(shell.start.add(min(shellEnd.sub(shell.start).mul(0.5), 12_000 / radius)))));
         const t = float(shell.start).toVar();
         Loop(mostSteps, ({ i }) =>
         {
@@ -497,9 +502,11 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, 
             }).Else(() =>
             {
                 // Long steps see a wider edge and less of the detail, which would only be grain.
-                const edge = clamp(metres.mul(0.8), softEdge, 600).toVar();
+                const edge = clamp(metres.mul(0.8), softEdge, widestEdge).toVar();
                 const fine = float(1).sub(smoothstep(250, 900, metres)).toVar();
-                const density = densityAt(point, column, edge, climb, fine).toVar();
+                // Near a camera on high ground the cloud is lifted clear of the ground; farther off it stands as it is.
+                const lifted = max(smoothstep(clearedTo, clearedTo.add(500), height), smoothstep(3000, 12_000, at.mul(radius)));
+                const density = densityAt(point, column, edge, climb, fine).mul(lifted).toVar();
                 If(density.greaterThan(0), () =>
                 {
                     // The cloud in the sun's way: a near sample of the shape with its detail, a farther one without, then the column above.
@@ -507,21 +514,9 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, 
                     const sunward = densityAt(point.add(sun.mul(reachSun.mul(0.6).div(radius))), column, edge, climb, fine);
                     const beyond = densityAt(point.add(sun.mul(reachSun.mul(2.2).div(radius))), column, edge, climb, null);
                     const full = clamp(column.reach.div(0.22 * reachPerCover), 0, 1);
-                    const thick = thickOf(column);
-                    const above = max(min(column.top.sub(height).div(max(mu, 0.12)), 3000).sub(reachSun.mul(3)), 0).mul(full).mul(0.5);
-                    const sunDepth = density.mul(0.3).add(sunward.mul(0.9)).add(beyond.mul(1.8)).mul(reachSun).add(above.mul(thick)).mul(extinction * sunDimming).toVar();
-                    const direct = float(0).toVar();
-                    for (const { weight, dimming, lobes } of orders) {direct.addAssign(exp(sunDepth.mul(-dimming)).mul(lobes).mul(weight));}
-                    // Powder: a thin edge facing the camera has scattered little light towards it yet; what the
-                    // ray already went through counts, so a top seen along itself shows no dark rim.
-                    const powder = float(1).sub(exp(sunDepth.add(float(1).sub(through).mul(2)).mul(-2)));
-                    direct.mulAssign(mix(float(1), powder, float(1).sub(towardsSun).mul(0.35)));
-                    // The sky's light fades with the cloud overhead, the ground's with the cloud below;
-                    // high in a tower the light from below is the sunlit deck round it.
-                    const overhead = exp(column.top.sub(height).mul(full).mul(-0.0008));
-                    const beneath = exp(height.sub(column.base).mul(-0.0008));
-                    const deck = smoothstep(1500, 3000, height.sub(column.base)).mul(3);
-                    const lit = reaching.mul(direct).add(ambient.mul(overhead.mul(0.65).add(0.35))).add(bounce.mul(beneath.add(deck)));
+                    const above = max(min(column.top.sub(height).div(max(near.mu, 0.12)), 3000).sub(reachSun.mul(3)), 0).mul(full).mul(0.5);
+                    const sunDepth = density.mul(0.3).add(sunward.mul(0.9)).add(beyond.mul(1.8)).mul(reachSun).add(above.mul(thickOf(column))).mul(extinction * sunDimming).toVar();
+                    const lit = litBy(near, sunDepth, float(1).sub(through).mul(2), column.top.sub(height), height.sub(column.base), full);
                     // A step into thick cloud counts for less length, and the next one follows sooner.
                     const taken = min(metres, float(deepestStep / extinction).div(density));
                     const alpha = float(1).sub(exp(density.mul(taken).mul(float(1).sub(smoothstep(fadeFrom, fadeTo, at))).mul(-extinction)));
@@ -538,44 +533,110 @@ export function cloudsAlong(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, 
         {
             through.assign(0);
         });
-
-        // The far layer, fading in where the volume fades out: looks low in it, each standing for
-        // a share of the far stretch, shaded as the side that faces the camera: tops from above,
-        // bases from below.
-        const nearThrough = farAlpha ? float(through).toVar() : null;
-        const slab = span(eye, direction, slabOffsets);
-        const farStart = max(slab.start, fadeFrom);
-        const farSpan = min(slab.end, tMax).sub(farStart);
-        If(slab.any.and(farSpan.greaterThan(0)).and(through.greaterThan(0.01)), () =>
-        {
-            const bias = regional(eye.add(direction.mul(farStart.add(farSpan.mul(0.5)))));
-            const { mu, low, reaching, ambient } = lightAt(farStart, farStart.add(farSpan), 60_000);
-            const glow = towardsSun.pow(8).mul(0.6).add(1);
-            const lining = towardsSun.pow(48).mul(2);
-            const faced = (cover: Float): Float => slabOffsets.y.greaterThan(0).select(min(topAt(cover), 1), slabOffsets.x.lessThan(0).select(float(0.1), float(0.5)));
-            for (let k = 0; k < farLooks; k++)
-            {
-                const at = farStart.add(farSpan.mul((k + 0.5) / farLooks));
-                const point = eye.add(direction.mul(at)).normalize().mul(base + (top - base) * 0.3);
-                // A pixel seen at a grazing angle covers more of the layer than its distance says.
-                const grazing = max(abs(direction.dot(point.normalize())), 0.08);
-                const footprint = max(at.mul(pixelAngle).div(grazing), 1e-7);
-                const cover = coverage(point, footprint, bias, 5);
-                const d = density(cover, float(0.3), footprint).mul(smoothstep(fadeFrom, fadeTo, at));
-                const alpha = float(1).sub(exp(d.mul(farSpan).mul(-extinction * radius / farLooks)));
-                // Self-shadow read off the cover's top: dark bases under thick tops, bright wisps.
-                const lookHeight = faced(cover);
-                const sunward = mix(max(topAt(cover).sub(lookHeight), 0).div(max(mu, 0.25)), lookHeight, low);
-                const shade = exp(sunward.mul(-3.5)).mul(0.6).add(0.4);
-                const direct = shade.mul(lookHeight.mul(0.3).add(0.7)).mul(glow.add(lining.mul(float(1).sub(d))));
-                looks?.addAssign(1);
-                add(ambient.mul(lookHeight.mul(0.6).add(0.4)).add(reaching.mul(direct)), alpha, at);
-            }
-        });
-        if (farAlpha && nearThrough) {farAlpha.assign(nearThrough.sub(through));}
         seen.assign(float(1).sub(through));
     });
-    return { light, alpha: seen, depth: depth.div(max(seen, 1e-4)), ...(looks && farAlpha ? { steps: looks, farAlpha } : {}) };
+    return { light, alpha: seen, depth: depth.div(max(seen, 1e-4)), ...(looks ? { steps: looks } : {}) };
+}
+
+// --- The painting of far clouds ----------------------------------------------------------------
+
+/** The painting's sphere from the centre, in radii: 3.6 km up, among the heaps. */
+const paintRadius = 1 + 3600 / radius;
+/** A texel of the weather map on the ground, in metres, and the coarsest level read: beyond it a face's margin would show. */
+const mapTexel = Math.PI * radius / (2 * faceSize);
+const coarsestLevel = 2;
+/** The painting's finer octaves: repeats of the weather's noise per radius, and how much each adds to the cover. */
+const paintOctaves = [
+    { frequency: 47, weight: 0.075 },
+    { frequency: 131, weight: 0.05 },
+    { frequency: 367, weight: 0.03 },
+];
+
+/** The painted clouds on a view ray from the camera: their light before the air in front, premultiplied by alpha, and how far they are, in radii. */
+export interface CloudPainting {
+    light: Vec3;
+    alpha: Float;
+    depth: Float;
+}
+
+/**
+ * The far clouds on a view ray, painted where it meets their sphere, from 30 km and no farther
+ * than tMax (radii): eye is the camera relative to the planet's centre in radii, sun the unit
+ * direction to the sun, sunlight what reaches a point through the air.
+ */
+export function farClouds(eye: Vec3, direction: Vec3, tMax: Float, sun: Vec3, sunlight: (point: Vec3) => Vec3): CloudPainting
+{
+    const light = vec3(0).toVar();
+    const alpha = float(0).toVar();
+    const b = eye.dot(direction);
+    // As for the volume's span: from far out the ray's closest distance to the centre, not b².
+    const closest = eye.cross(direction).length();
+    const disc = eye.dot(eye).greaterThan(4).select(float(paintRadius).sub(closest).mul(closest.add(paintRadius)), b.mul(b).sub(paintOffset));
+    const root = sqrt(max(disc, 0));
+    // From above the near side of the sphere, from below the far one.
+    const under = paintOffset.lessThan(0);
+    const t = under.select(b.negate().add(root), b.negate().sub(root)).toVar();
+    If(disc.greaterThan(0).and(t.greaterThan(fadeFrom)).and(t.lessThan(tMax)), () =>
+    {
+        const point = eye.add(direction.mul(t)).toVar();
+        const up = point.normalize().toVar();
+        const slant = max(abs(direction.dot(up)), 0.2).toVar();
+        // What a pixel covers of the sphere, in metres: nothing finer is painted.
+        const footprint = t.mul(pixelAngle).mul(radius).div(slant).toVar();
+        const level = clamp(footprint.div(mapTexel).log2(), 0, coarsestLevel).toVar();
+        const read = (at: Vec3): { cover: Float; tall: Float } =>
+        {
+            const stored = texture(weatherMap.texture, mapSpot(at)).level(level).toVar();
+            return { cover: stored.x.sub(0.5).div(coverScale).add(spread), tall: stored.z.sub(stored.y) };
+        };
+        const here = read(point);
+        // The finer octaves, bent by a broader one so none shows its repeat, each gone before it is finer than a pixel.
+        const drifted = point.add(vec3(blown, 0, blown.mul(-0.4)));
+        const bent = drifted.add(sample(drifted, 19).gba.sub(0.5).mul(0.006)).toVar();
+        const fine = float(0).toVar();
+        for (const [o, { frequency, weight }] of paintOctaves.entries())
+        {
+            const cell = radius / frequency / 6;
+            const shown = float(1).sub(smoothstep(cell * 0.4, cell * 1.2, footprint));
+            const at = o === 0 ? bent : (o === 1 ? bent.zxy : bent.yzx);
+            fine.addAssign(sample(at, frequency).x.sub(0.5).mul(shown).mul(weight * 2));
+        }
+        // Open sea between the weather from far out; where the volume takes over, as much cloud as it has.
+        const farness = smoothstep(fadeTo, 400_000 / radius, t);
+        const edge = mix(float(0.035), float(0.065), farness);
+        const cover = here.cover.add(fine);
+        const cloud = smoothstep(edge, edge.add(mix(float(0.06), float(0.1), farness)), cover).toVar();
+        const thick = smoothstep(0.05, 0.4, here.tall).mul(0.6).add(smoothstep(0.1, 0.35, cover).mul(0.4)).toVar();
+
+        // Made-up light. One more look at the map towards the sun: where the cloud rises that way, this place is on its far side.
+        const mu = up.dot(sun).toVar();
+        const low = float(1).sub(smoothstep(0, 0.35, mu)).toVar();
+        const flat = sun.sub(up.mul(mu));
+        const sunward = read(point.add(flat.div(max(flat.length(), 1e-3)).mul(max(footprint.mul(2), 3000).div(radius))));
+        const heightOf = (place: { cover: Float; tall: Float }): Float => smoothstep(0, 0.3, place.cover).mul(0.5).add(place.tall);
+        const rising = heightOf(sunward).sub(heightOf(here));
+        const shade = clamp(rising.mul(mix(float(1.6), float(3.5), low)), -0.2, 0.55);
+        // Puffs of the finer octaves stand a little brighter than the gaps between them.
+        const puff = fine.mul(2.4);
+        const top = mix(float(0.8), float(1.04), thick).sub(shade).add(puff);
+        // From below a thick cloud is a grey base.
+        const bottom = mix(float(0.85), float(0.42), thick);
+        // White under a high sun, whatever the air made of the sunlight; warm as the sun goes down.
+        const sunlit = sunlight(point).toVar();
+        const whitened = mix(sunlit, vec3(max(sunlit.x, max(sunlit.y, sunlit.z))), smoothstep(0.1, 0.5, mu).mul(0.7));
+        const reaching = whitened.mul(mix(vec3(1), goldColour, low.mul(smoothstep(-0.1, 0.1, mu)).mul(0.35))).toVar();
+        const ambient = shadeColour.mul(reaching.dot(vec3(0.3, 0.5, 0.2)).mul(0.22).add(0.004));
+        // Where the volume takes over it is dimmer than the painting; the painting comes down to it.
+        const matched = mix(float(0.82), float(1), smoothstep(fadeTo, 150_000 / radius, t));
+        const lit = reaching.mul(under.select(bottom, top)).add(ambient).mul(cloudColour).mul(matched);
+        // Thin cloud is clear rather than grey: its alpha falls off faster than its light.
+        const depth = cloud.mul(cloud).mul(thick.mul(5).add(2.5)).div(max(slant, 0.3));
+        // Ground that rises through the sphere comes out of the cloud softly.
+        const clearOf = smoothstep(0, 500, tMax.sub(t).mul(slant).mul(radius));
+        alpha.assign(float(1).sub(exp(depth.negate())).mul(smoothstep(fadeFrom, fadeTo, t)).mul(clearOf));
+        light.assign(lit.mul(alpha));
+    });
+    return { light, alpha, depth: t };
 }
 
 /** The height above the radius, in radii, where a ground point's shadow is looked up: low in the heaps. */
@@ -597,16 +658,21 @@ export function cloudShadow(point: Vec3, sun: Vec3): Float
     return float(1).sub(cloud.mul(below).mul(0.6));
 }
 
-/** Updates the clouds' uniforms for the camera's offset from the home planet's centre (metres); once per frame. */
-export function updateClouds(x: number, y: number, z: number): void
+/**
+ * Updates the clouds' uniforms for the camera's offset from the home planet's centre and the
+ * ground's height above the radius under it (metres); once per frame.
+ */
+export function updateClouds(x: number, y: number, z: number, ground: number): void
 {
     blown.value = clock.play * wind / radius;
     pixelAngle.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(canvas.height, 1);
     // (r - R)(r + R) rather than r² - R², so the camera's height survives the subtraction.
     const r = Math.hypot(x, y, z) / radius;
-    const offsets = (low: number, high: number): [number, number] => [(r - low) * (r + low), (r - high) * (r + high)];
-    slabOffsets.value.set(...offsets(base, top));
-    shellOffsets.value.set(...offsets(1 + floorHeight / radius, 1 + ceilingHeight / radius));
+    shellOffsets.value.set((r - floorRadius) * (r + floorRadius), (r - ceilingRadius) * (r + ceilingRadius));
+    paintOffset.value = (r - paintRadius) * (r + paintRadius);
+    // Clear to 300 m over the ground under the camera, and less the higher the camera is over it.
+    const above = (r - 1) * radius - ground;
+    clearedTo.value = ground + 300 - 1.5 * Math.max(above - 200, 0);
 }
 
 /** How far the wind has blown the clouds, in metres; the weather map is redrawn as it grows. */

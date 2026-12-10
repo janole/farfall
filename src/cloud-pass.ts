@@ -3,10 +3,10 @@ import type { Node, RenderTarget, Texture } from "three/webgpu";
 import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudDebug } from "./clouds.ts";
-import { cloudProbe, cloudsBlown, farLooks, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
+import { cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
 import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto, twoOutputs } from "./renderer.ts";
-import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, skyReach } from "./sky.ts";
+import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, farCloudsSeen, skyReach } from "./sky.ts";
 import { home, relative } from "./system.ts";
 
 // The frame with clouds in it. The clouds are not part of the scene: the scene is drawn into a
@@ -25,7 +25,9 @@ import { home, relative } from "./system.ts";
 //   it show now, so it cannot trail; where it left the screen, or the scene in front changed, the
 //   marched pixels round it stand in until its own turn comes.
 // - Composite: at the canvas's size, the history's four nearest pixels weighted by how alike the
-//   scene's depth is, so cloud edges against mountains stay sharp, over the scene.
+//   scene's depth is, so cloud edges against mountains stay sharp, over the scene. Under them,
+//   straight onto the scene, goes the painting of the far clouds, worked out for every pixel of
+//   the canvas each frame: it has no history, so it is as sharp in motion as at rest.
 //
 // The history starts afresh on a jump, a turn or a move too large for it, a new size or view.
 
@@ -76,9 +78,6 @@ function makeTarget(): RenderTarget
 {
     return new Target(1, 1, { count: 2, type: HalfFloatType, depthBuffer: false });
 }
-
-/** The most steps and looks a ray can take, the top of the steps heat map. */
-const mostCounted = mostSteps + farLooks;
 
 const marchTarget = makeTarget();
 const histories = [makeTarget(), makeTarget()] as const;
@@ -155,7 +154,7 @@ function march(mode: CloudDebug): Node
         const { start, end, any } = cloudStretch(direction);
         const empty = any.select(min(start.add(end).mul(0.5), tMax), farthest / toKm);
         const distance = min(cloud.alpha.greaterThan(0.002).select(cloud.depth, empty).mul(toKm), farthest);
-        const counted = mode === "steps" ? (cloud.steps ?? float(0)).div(mostCounted) : (mode === "handover" ? cloud.farAlpha ?? float(0) : float(0));
+        const counted = mode === "steps" ? (cloud.steps ?? float(0)).div(mostSteps) : float(0);
         side.assign(vec4(distance, openOf(direction, tMax), 0, counted));
         return vec4(mode === "lighting" ? cloud.light : seen, cloud.alpha);
     });
@@ -278,14 +277,13 @@ function cloudsAt(here: Vec2, open: Float): { colour: Vec4; aux: Vec4 }
 /**
  * The canvas's picture: the clouds over the scene, or a debug view:
  * - alpha: the clouds' alpha in grey;
- * - steps: looks taken at the layer as a heat map, blue to red, black where the ray missed it;
+ * - steps: steps taken through the layer as a heat map, blue to red, black where the ray missed it;
  * - lighting: the clouds' light alone, without their colour or the air in front, over black;
  * - skyground: sky pixels in red and ground pixels in green, by luminance, with the clouds' alpha
  *   in blue, so a seam between the two shows as a jump in blue along the edge;
- * - handover: the near march's alpha in red, the far looks' it fades into in blue, luminance in green;
+ * - handover: the volume's alpha in red, the painting's it fades into in blue, luminance in green;
  * - history: the history's weight in green and what it lacks in red (all red after a reset), the
  *   clouds' alpha in blue.
- * A later view (which look a pixel uses) adds a case here and a probe in clouds.ts.
  */
 function composite(mode: CloudDebug): Node
 {
@@ -294,23 +292,27 @@ function composite(mode: CloudDebug): Node
         const here = uv();
         const depth = sceneDepth.sample(here).r;
         const { direction, slant } = rayAt(here);
-        const { colour: cloud, aux } = cloudsAt(here, openOf(direction, reachOf(depth, direction, slant)));
+        const tMax = reachOf(depth, direction, slant);
+        const { colour: near, aux } = cloudsAt(here, openOf(direction, tMax));
+        // The painted far clouds lie behind the marched ones, and are left out where those hide them.
+        const far = farCloudsSeen(direction, near.a.greaterThan(0.98).select(0, tMax)).toVar();
+        const cloud = vec4(far.rgb.mul(float(1).sub(near.a)).add(near.rgb), float(1).sub(float(1).sub(near.a).mul(float(1).sub(far.a)))).toVar();
         const scene = sceneColour.sample(here);
         const picture = scene.rgb.mul(float(1).sub(cloud.a)).add(cloud.rgb);
         const lum = luminance(picture);
         if (mode === "alpha") {return vec4(vec3(cloud.a), 1);}
-        if (mode === "lighting") {return vec4(cloud.rgb, 1);}
+        if (mode === "lighting") {return vec4(near.rgb, 1);}
         if (mode === "skyground")
         {
             const sky = depthReversed() ? depth.lessThanEqual(0) : depth.greaterThanEqual(1);
             return vec4(sky.select(vec3(lum, 0, cloud.a), vec3(0, lum, cloud.a)), 1);
         }
-        if (mode === "handover") {return vec4(cloud.a.sub(aux.a), lum.mul(0.5), aux.a, 1);}
-        if (mode === "history") {return vec4(float(1).sub(aux.b), aux.b, cloud.a, 1);}
+        if (mode === "handover") {return vec4(near.a, lum.mul(0.5), cloud.a.sub(near.a), 1);}
+        if (mode === "history") {return vec4(float(1).sub(aux.b), aux.b, near.a, 1);}
         if (mode === "steps")
         {
             const heat = aux.a.clamp(0, 1);
-            return vec4(heat.greaterThan(0.5 / mostCounted).select(vec3(heat, float(1).sub(abs(heat.mul(2).sub(1))), float(1).sub(heat)), vec3(0)), 1);
+            return vec4(heat.greaterThan(0.5 / mostSteps).select(vec3(heat, float(1).sub(abs(heat.mul(2).sub(1))), float(1).sub(heat)), vec3(0)), 1);
         }
         return vec4(picture, 1);
     })();
@@ -324,7 +326,7 @@ const composites = new Map<CloudDebug, Node>();
 function marchMaterial(mode: CloudDebug): NodeMaterial
 {
     // Only these change the march; every other view shows the normal one differently.
-    const key = mode === "steps" || mode === "handover" || mode === "lighting" || mode === "nodither" ? mode : "off";
+    const key = mode === "steps" || mode === "lighting" || mode === "nodither" ? mode : "off";
     let material = marches.get(key);
     if (!material)
     {

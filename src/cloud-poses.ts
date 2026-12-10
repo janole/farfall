@@ -9,7 +9,7 @@ import type { WorldVec } from "./world.ts";
 // the clouds' noise and the planet are seeded, so a pose draws the same picture on every load.
 
 /** A fixed cloud view's name. */
-export type CloudPoseName = "orbit" | "limb" | "high" | "descent" | "tops" | "inside" | "under" | "ground";
+export type CloudPoseName = "far" | "distant" | "orbit" | "hundred" | "limb" | "high" | "descent" | "tops" | "inside" | "under" | "ground";
 
 /** Where the sun stands for a cloud view: the game's start (37° from overhead at the pole) or low over the spot. */
 export type CloudSun = "37" | "sunset";
@@ -34,13 +34,18 @@ const sunsetElevation = 2;
 // radius) keep the camera's place among the clouds (bases from 2.4 km above the radius) exact.
 /** The fixed cloud views. */
 export const cloudPoses: Record<CloudPoseName, CloudPose> = {
+    // The planet as a small disc and as a large one, where the clouds are finer than a pixel.
+    far: { lat: 20, lon: 10, height: 30_000_000, over: "radius", heading: 0, pitch: -90 },
+    distant: { lat: 20, lon: 10, height: 6_000_000, over: "radius", heading: 0, pitch: -90 },
     // The whole planet: the day side's weather bands, the limb and the night beyond the terminator.
     orbit: { lat: 20, lon: 10, height: 2_000_000, over: "radius", heading: 0, pitch: -90 },
+    // Straight down from 100 km: the painted clouds at their finest, a pixel about 80 m of them.
+    hundred: { lat: 20, lon: 10, height: 100_000, over: "radius", heading: 0, pitch: -90 },
     // The planet's edge across the screen over broken cloud, so the limb crosses cloud.
     limb: { lat: 20, lon: 10, height: 65_000, over: "radius", heading: 0, pitch: -18 },
-    // Broken cloud and a coast under a 40° look, the volume below, the far looks it fades into towards the horizon.
+    // Broken cloud and a coast under a 40° look, the volume below, the painting it fades into towards the horizon.
     high: { lat: 20, lon: 10, height: 40_000, over: "radius", heading: 0, pitch: -40 },
-    // The equator south of a broken deck: heaps below and ahead, towers and the hand-over to the far looks beyond.
+    // The equator south of a broken deck: heaps below and ahead, towers and the hand-over to the painting beyond.
     descent: { lat: 0, lon: -20, height: 10_000, over: "radius", heading: 180, pitch: -30 },
     // Same spot, just above the heaps' tops: a broken deck below, towers and an overcast bank further off.
     tops: { lat: 0, lon: -20, height: 4800, over: "radius", heading: 180, pitch: -20 },
