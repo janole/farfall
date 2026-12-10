@@ -36,9 +36,9 @@ export const splitFactor = 1.6;
 /** It merges back beyond this many. */
 const mergeFactor = splitFactor * 1.15;
 /**
- * The first few levels split this many times further out: a planet seen whole from orbit needs
- * finer vertex colours for its coastlines and ice than the ground near the camera does, and those
- * levels are few and mostly behind the horizon near the ground.
+ * The first few levels split this many times further out: seen whole from orbit, a planet needs a
+ * rounder edge, and the more of its relief the vertices carry the less each pixel has to work out.
+ * Those levels are few and mostly behind the horizon near the ground.
  */
 const coarseBoost = 2;
 const coarseLevels = 3;
