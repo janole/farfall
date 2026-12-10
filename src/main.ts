@@ -12,6 +12,8 @@ import type { Action } from "./controls.ts";
 import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
 import { copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
+import type { HudMode } from "./hud.ts";
+import { debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
@@ -24,13 +26,13 @@ import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
-import { cycleTarget, placeMarker, setTarget, targetBody, targetRange } from "./target.ts";
+import { cycleTarget, setTarget, targetBody, targetRange } from "./target.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
 
 // The frame loop: read the controls, step the flight model at a fixed 60 Hz, draw the pose between
-// the last two steps, and write the HUD. The ship starts 2,000 km above the home planet's north
+// the last two steps, and draw the HUD. The ship starts 2,000 km above the home planet's north
 // pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
 // above each planet's north pole, N picks the next target and T moves the sun.
 
@@ -80,6 +82,8 @@ interface CheckHandle {
     target: () => { name: string; distance: number; eta: number };
     /** Makes the planet with a name the target. */
     setTarget: (name: string) => void;
+    /** Shows the full HUD, a minimal one or none. */
+    setHud: (mode: HudMode) => void;
     /**
      * Holds the loop and poses a fixed cloud view (src/cloud-poses.ts) in the cockpit view, with the
      * clock and sun fixed, then draws until the planet has loaded; resolves to the sun's angle and its
@@ -167,16 +171,22 @@ function act(action: Action): void
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
 
+/** The throttle of the last simulated step, for the HUD. */
+let throttle = 0;
+
 function simulate(input: FlightInput): void
 {
+    throttle = input.throttle;
     copyShip(ship, previous);
     stepShip(ship, input, settings);
 }
 
 startControls(canvas);
+startHud();
 const backend = await startRenderer();
-const hud = document.querySelector("#hud");
-const status = document.querySelector("#status");
+const debug = document.querySelector<HTMLElement>("#debug");
+const status = document.querySelector<HTMLElement>("#status");
+if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · README lists the keys";}
 const backendName = backend === "webgpu" ? "WebGPU" : "WebGL 2";
 
 function distance(metres: number): string
@@ -210,37 +220,37 @@ function onOff(on: boolean): string
     return on ? "on" : "off";
 }
 
-function writeHud(throttle: number): void
+function writeDebug(): void
 {
+    if (!debug) {return;}
+    debug.hidden = !debugShown();
+    if (debug.hidden) {return;}
     const height = heightAboveGround(pose.position);
     const terrain = planetStats();
     const range = targetRange(pose.position);
-    const name = targetBody().name;
-    placeMarker(`${name} · ${shortDistance(range.distance)}`);
-    if (hud)
-    {
-        hud.textContent = [
-            `Speed     ${speed(pose.velocity.length())} / ${speed(speedLimit(height))}`,
-            `Height    ${distance(height)} above ${referenceBody().name}${isLanded() ? " · landed" : ""}`,
-            `Target    ${name} · ${shortDistance(range.distance)} · ${duration(range.eta)} at full throttle`,
-            `Throttle  ${(throttle * 100).toFixed(0)} %`,
-            `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"}`,
-            `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
-            `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
-            `Sun       ${sunAngleNow().toFixed(0)}° from overhead at Home's pole${atmosphereShown() ? "" : " · no air"}${cloudsShown() ? "" : " · no clouds"}`,
-            `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
-        ].join("\n");
-    }
-    if (status)
-    {
-        const pad = gamepadName() ? "gamepad connected" : "no gamepad";
-        const mouse = mouseCaptured() ? "Esc frees the mouse" : "click to steer with the mouse";
-        status.textContent = `${mouse} · ${pad} · ${viewMode()} view · README lists the keys`;
-    }
+    debug.textContent = [
+        `Speed     ${speed(pose.velocity.length())} / ${speed(speedLimit(height))}`,
+        `Height    ${distance(height)} above ${referenceBody().name}${isLanded() ? " · landed" : ""}`,
+        `Target    ${targetBody().name} · ${shortDistance(range.distance)} · ${duration(range.eta)} at full throttle`,
+        `Throttle  ${(throttle * 100).toFixed(0)} %`,
+        `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"} · ${viewMode()} view`,
+        `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
+        `Gamepad   ${gamepadName() ?? "none"}`,
+        `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
+        `Sun       ${sunAngleNow().toFixed(0)}° from overhead at Home's pole${atmosphereShown() ? "" : " · no air"}${cloudsShown() ? "" : " · no clouds"}`,
+        `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
+    ].join("\n");
+}
+
+// The hint is only for a pilot who may not know how to steer yet.
+function updateHint(): void
+{
+    if (status) {status.hidden = hudMode() === "off" || mouseCaptured() || gamepadName() !== null;}
 }
 
 function draw(dt: number): void
 {
+    drawHud(pose, throttle, settings);
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateSky();
@@ -276,7 +286,8 @@ function frame(now: number): void
     modelBody.position = pose.position;
     model.quaternion.copy(pose.orientation);
     placeView(pose, model, dt);
-    writeHud(input.throttle);
+    writeDebug();
+    updateHint();
     draw(dt);
     requestAnimationFrame(frame);
 }
@@ -367,6 +378,7 @@ window.farfall = {
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,
+    setHud,
     cloudPose,
     setCloudDebug,
     finish: finishFrame,

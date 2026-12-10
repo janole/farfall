@@ -1,0 +1,418 @@
+import { Vector3 } from "three/webgpu";
+
+import { showCockpit } from "./cockpit.ts";
+import type { FlightSettings, Ship } from "./flight.ts";
+import { heightAboveGround, isLanded, referenceBody } from "./flight.ts";
+import { beginHud, fill, stroke, turned, write } from "./hud-pen.ts";
+import { drawTarget } from "./hud-target.ts";
+import type { Reading } from "./readings.ts";
+import { attitude, distanceReading, horizonShare, signed, speedReading, tapeStep } from "./readings.ts";
+import { camera, focalLength, viewBearing } from "./renderer.ts";
+import { cruiseSpeed } from "./space-feel.ts";
+import { speedLimit } from "./speed.ts";
+import { centreDistance, relative } from "./system.ts";
+import { targetBody } from "./target.ts";
+import { viewMode } from "./view.ts";
+
+// The flight HUD, drawn afresh each frame on one 2D canvas over the picture, so the page never lays
+// anything out for it. The horizon, pitch ladder, nose and velocity marks and the target sit where
+// those directions really are in the picture, for either camera; the tapes read the ship. The
+// horizon is the level through the ship, so from high up the planet's edge lies below it, and it
+// fades out in space with the heading. H cycles full, minimal and off, I shows the debug numbers.
+
+/** How much the HUD shows. */
+export type HudMode = "full" | "minimal" | "off";
+
+const modes: readonly HudMode[] = ["full", "minimal", "off"];
+const degree = Math.PI / 180;
+
+// Sizes below are in HUD units: CSS pixels in a window of 1600 x 900, scaled with the window.
+/** How far the tapes' lines are from the centre, and how far a tape reaches up and down. */
+const tapeOffset = 400;
+const tapeReach = 140;
+/** The distance between two labels on a tape. */
+const tapeSpacing = 56;
+const readoutWidth = 88;
+/** How far the bars beside the tapes are from the tapes' lines. */
+const barOffset = 122;
+/** Pitch rungs fade out over this range of distances from the centre. */
+const ladderReach = [190, 260] as const;
+const rungStep = 5;
+/** The radar altimeter shows below this height above the ground, in metres. */
+const radarTop = 1500;
+/** How far the target's edge arrow stays above the window's lower edge, clear of the hint or of the glareshield. */
+const edgeInset = { chase: 100, cockpit: 190 };
+
+let mode: HudMode = "full";
+let debug = false;
+
+const forward = new Vector3();
+const right = new Vector3();
+const top = new Vector3();
+const up = new Vector3();
+const direction = new Vector3();
+
+/** Shows more or less of the HUD. */
+export function setHud(next: HudMode): void
+{
+    mode = next;
+}
+
+/** How much of the HUD is shown. */
+export function hudMode(): HudMode
+{
+    return mode;
+}
+
+/** Whether the debug numbers are shown. */
+export function debugShown(): boolean
+{
+    return debug;
+}
+
+/** Starts listening to the HUD's own keys. */
+export function startHud(): void
+{
+    window.addEventListener("keydown", event =>
+    {
+        if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) {return;}
+        if (event.code === "KeyH") {mode = modes[(modes.indexOf(mode) + 1) % modes.length] ?? "full";}
+        else if (event.code === "KeyI") {debug = !debug;}
+    });
+}
+
+function clamp(v: number, low: number, high: number): number
+{
+    return Math.max(low, Math.min(high, v));
+}
+
+// Where a direction is seen, in CSS pixels from the centre, or null behind the camera.
+function seen(way: Vector3): { x: number; y: number } | null
+{
+    const { x, y, ahead } = viewBearing(way);
+    return ahead ? { x: x * innerWidth / 2, y: -y * innerHeight / 2 } : null;
+}
+
+function drawNose(ship: Ship, s: number): void
+{
+    const at = seen(direction.set(0, 0, -1).applyQuaternion(ship.orientation));
+    if (!at) {return;}
+    stroke(path =>
+    {
+        for (const side of [-1, 1])
+        {
+            path.moveTo(at.x + side * 54 * s, at.y);
+            path.lineTo(at.x + side * 34 * s, at.y);
+            path.lineTo(at.x + side * 34 * s, at.y + 8 * s);
+        }
+    }, { size: 2.2 * s });
+    fill(path => { path.arc(at.x, at.y, 1.8 * s, 0, 2 * Math.PI); });
+}
+
+// The way the ship moves: a circle with wings; flying backwards, a crossed circle where it came from.
+function drawVelocity(ship: Ship, s: number): void
+{
+    if (ship.velocity.length() < 1) {return;}
+    const ahead = seen(direction.copy(ship.velocity).normalize());
+    const at = ahead ?? seen(direction.negate());
+    if (!at) {return;}
+    const r = 9 * s;
+    stroke(path =>
+    {
+        path.moveTo(at.x + r, at.y);
+        path.arc(at.x, at.y, r, 0, 2 * Math.PI);
+        if (ahead)
+        {
+            path.moveTo(at.x - r, at.y);
+            path.lineTo(at.x - 2.4 * r, at.y);
+            path.moveTo(at.x + r, at.y);
+            path.lineTo(at.x + 2.4 * r, at.y);
+            path.moveTo(at.x, at.y - r);
+            path.lineTo(at.x, at.y - 2 * r);
+            return;
+        }
+        const d = r * Math.SQRT1_2;
+        path.moveTo(at.x - d, at.y - d);
+        path.lineTo(at.x + d, at.y + d);
+        path.moveTo(at.x + d, at.y - d);
+        path.lineTo(at.x - d, at.y + d);
+    }, { size: 2 * s });
+}
+
+// One rung of the ladder, its ends bent towards the horizon; dashed below it, labelled in degrees.
+function drawRung(angle: number, y: number, alpha: number, s: number): void
+{
+    // Past straight up or down the ladder comes back on the other side.
+    const pitch = Math.abs(angle) > 90 ? Math.sign(angle) * 180 - angle : angle;
+    const major = pitch % 10 === 0;
+    const [inner, outer] = [70 * s, (major ? 130 : 100) * s];
+    const bend = Math.sign(angle) * (Math.abs(angle) > 90 ? -1 : 1) * 8 * s;
+    stroke(path =>
+    {
+        for (const side of [-1, 1])
+        {
+            if (pitch > 0)
+            {
+                path.moveTo(side * inner, y);
+                path.lineTo(side * outer, y);
+            }
+            else
+            {
+                const dash = (outer - inner) / (major ? 5 : 3);
+                for (let x = inner; x < outer - 1e-3; x += 2 * dash)
+                {
+                    path.moveTo(side * x, y);
+                    path.lineTo(side * (x + dash), y);
+                }
+            }
+            path.moveTo(side * outer, y);
+            path.lineTo(side * outer, y + bend);
+        }
+    }, { alpha, size: 1.5 * s });
+    if (!major) {return;}
+    for (const side of [-1, 1]) {write(String(pitch), side * (outer + 20 * s), y, { alpha, size: 13 * s, align: "center" });}
+}
+
+// The horizon and the ladder as the camera sees them. Every rung's middle lies straight above or
+// below the view's centre along the local up, so its place is exact at any bank.
+function drawHorizon(alpha: number, s: number, rungs: boolean): void
+{
+    forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    right.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    top.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    const { pitch, bank } = attitude(forward, right, top, up, up);
+    const focal = focalLength();
+    const place = (angle: number): number => -focal * Math.tan(angle * degree - pitch);
+    const shown = (y: number): number => clamp((ladderReach[1] * s - Math.abs(y)) / ((ladderReach[1] - ladderReach[0]) * s), 0, 1);
+    turned(0, 0, -bank, () =>
+    {
+        const level = place(0);
+        if (Math.abs(pitch) < 60 * degree && shown(level) > 0)
+        {
+            stroke(path =>
+            {
+                for (const side of [-1, 1])
+                {
+                    path.moveTo(side * 70 * s, level);
+                    path.lineTo(side * 290 * s, level);
+                }
+            }, { alpha: alpha * shown(level), size: 2 * s });
+        }
+        if (!rungs) {return;}
+        const span = Math.atan(ladderReach[1] * s / focal) / degree;
+        const nose = pitch / degree;
+        for (let angle = Math.ceil((nose - span) / rungStep) * rungStep; angle <= nose + span; angle += rungStep)
+        {
+            const y = place(angle);
+            if (angle !== 0 && shown(y) > 0) {drawRung(angle, y, alpha * shown(y), s);}
+        }
+    });
+}
+
+function headingLabel(degrees: number): string
+{
+    const whole = (degrees % 360 + 360) % 360;
+    return { 0: "N", 90: "E", 180: "S", 270: "W" }[whole] ?? String(whole).padStart(3, "0");
+}
+
+function drawHeading(ship: Ship, alpha: number, s: number): void
+{
+    forward.set(0, 0, -1).applyQuaternion(ship.orientation);
+    right.set(1, 0, 0).applyQuaternion(ship.orientation);
+    top.set(0, 1, 0).applyQuaternion(ship.orientation);
+    const [x, y, z] = referenceBody().terrain.axis;
+    const heading = attitude(forward, right, top, up, direction.set(x, y, z)).heading / degree;
+    const line = -innerHeight / 2 + 62 * s;
+    const [perDegree, reach] = [7 * s, 30];
+    const first = Math.ceil((heading - reach) / 5) * 5;
+    stroke(path =>
+    {
+        for (let mark = first; mark <= heading + reach; mark += 5)
+        {
+            const at = (mark - heading) * perDegree;
+            path.moveTo(at, line);
+            path.lineTo(at, line - (mark % 10 === 0 ? 10 : 6) * s);
+        }
+        path.moveTo(-reach * perDegree, line);
+        path.lineTo(reach * perDegree, line);
+        path.moveTo(-7 * s, line + 10 * s);
+        path.lineTo(0, line + 2 * s);
+        path.lineTo(7 * s, line + 10 * s);
+    }, { alpha, size: 1.5 * s });
+    for (let mark = first; mark <= heading + reach; mark += 5)
+    {
+        if (mark % 10 !== 0) {continue;}
+        const ending = clamp((reach - Math.abs(mark - heading)) / 4, 0, 1);
+        write(headingLabel(mark), (mark - heading) * perDegree, line - 20 * s, { alpha: alpha * ending, size: 13 * s, align: "center" });
+    }
+    write(`${String(Math.round(heading) % 360).padStart(3, "0")}°`, 0, line + 22 * s, { alpha, size: 17 * s, align: "center" });
+}
+
+/** A vertical tape: where it stands, which side its labels are on and what it reads. */
+interface Tape {
+    x: number;
+    side: -1 | 1;
+    name: string;
+    value: number;
+    reading: Reading;
+    /** The finest spacing of its labels. */
+    least: number;
+    /** The lowest value it has marks for. */
+    from: number;
+}
+
+function drawTape({ x, side, name, value, reading, least, from }: Tape, s: number): void
+{
+    const step = tapeStep(value, least);
+    const minor = step / 5;
+    const span = tapeReach / tapeSpacing * step;
+    const first = Math.ceil(Math.max(value - span, from) / minor);
+    const last = Math.floor((value + span) / minor);
+    const place = (mark: number): number => (value - mark * minor) / step * tapeSpacing * s;
+    const gap = 19 * s;
+    stroke(path =>
+    {
+        path.moveTo(x, -tapeReach * s);
+        path.lineTo(x, tapeReach * s);
+        for (let mark = first; mark <= last; mark++)
+        {
+            const y = place(mark);
+            if (Math.abs(y) < gap) {continue;}
+            path.moveTo(x, y);
+            path.lineTo(x + side * (mark % 5 === 0 ? 12 : 6) * s, y);
+        }
+        // The readout's box, its point on the line.
+        const box = side * 10 * s;
+        path.moveTo(x, 0);
+        path.lineTo(x + box, -8 * s);
+        path.lineTo(x + box, -15 * s);
+        path.lineTo(x + box + side * readoutWidth * s, -15 * s);
+        path.lineTo(x + box + side * readoutWidth * s, 15 * s);
+        path.lineTo(x + box, 15 * s);
+        path.lineTo(x + box, 8 * s);
+        path.closePath();
+    }, { size: 1.5 * s });
+    const align = side < 0 ? "right" : "left";
+    for (let mark = Math.ceil(first / 5) * 5; mark <= last; mark += 5)
+    {
+        const y = place(mark);
+        if (Math.abs(y) < gap + 5 * s) {continue;}
+        const label = Number((mark * minor / reading.size).toFixed(3)).toLocaleString("en", { useGrouping: reading.size > 1 });
+        write(label, x + side * 18 * s, y, { size: 13 * s, align });
+    }
+    write(reading.value, x + side * (10 + readoutWidth / 2) * s, 1 * s, { size: 19 * s, align: "center" });
+    write(`${name} ${reading.unit}`, x, -(tapeReach + 16) * s, { size: 13 * s, align });
+}
+
+// The throttle lever: full ahead at the top, reverse below the long mark.
+function drawThrottle(x: number, throttle: number, s: number): void
+{
+    const zero = 60 * s;
+    const end = throttle >= 0 ? zero - throttle * (tapeReach + 60) * s : zero - throttle * (tapeReach - 60) * s;
+    if (Math.abs(end - zero) > 0.5) {fill(path => { path.rect(x - 8 * s, Math.min(zero, end), 8 * s, Math.abs(end - zero)); }, { alpha: 0.85 });}
+    stroke(path =>
+    {
+        path.rect(x - 8 * s, -tapeReach * s, 8 * s, 2 * tapeReach * s);
+        path.moveTo(x - 14 * s, zero);
+        path.lineTo(x, zero);
+        path.moveTo(x - 14 * s, end);
+        path.lineTo(x - 22 * s, end - 5 * s);
+        path.lineTo(x - 22 * s, end + 5 * s);
+        path.closePath();
+    }, { size: 1.3 * s });
+    write(`THR ${(throttle * 100).toFixed(0)}%`, x + 14 * s, -(tapeReach + 16) * s, { size: 13 * s, align: "right" });
+}
+
+// Height above the ground as a column over hatched ground, finer towards the bottom.
+function drawRadar(x: number, height: number, s: number): void
+{
+    const alpha = clamp((radarTop - height) / (radarTop * 0.2), 0, 1);
+    if (alpha === 0) {return;}
+    const place = (h: number): number => (tapeReach - 2 * tapeReach * Math.sqrt(clamp(h / radarTop, 0, 1))) * s;
+    const ground = place(0);
+    fill(path => { path.rect(x, place(height), 8 * s, ground - place(height)); }, { alpha: alpha * 0.85 });
+    stroke(path =>
+    {
+        for (const mark of [50, 200, 500, 1000])
+        {
+            path.moveTo(x, place(mark));
+            path.lineTo(x + 14 * s, place(mark));
+        }
+        path.rect(x, place(radarTop), 8 * s, ground - place(radarTop));
+        for (let i = 0; i < 4; i++)
+        {
+            path.moveTo(x + (i * 7 - 6) * s, ground + 1 * s);
+            path.lineTo(x + (i * 7 - 12) * s, ground + 8 * s);
+        }
+    }, { alpha, size: 1.3 * s });
+    for (const mark of [50, 200, 500, 1000]) {write(String(mark), x + 18 * s, place(mark), { alpha, size: 11 * s });}
+    write(`RDR ${height.toFixed(0)} m`, x, (tapeReach + 20) * s, { alpha, size: 15 * s });
+}
+
+function stateLines(ship: Ship, settings: FlightSettings): string[]
+{
+    const lines = [settings.mode === "assisted" ? "ASSISTED" : "NEWTONIAN"];
+    if (isLanded()) {lines.push("LANDED");}
+    if (ship.velocity.length() >= cruiseSpeed) {lines.push("CRUISE");}
+    if (!settings.gravity) {lines.push("GRAVITY OFF");}
+    if (!settings.air) {lines.push("DRAG OFF");}
+    return lines;
+}
+
+function drawInstruments(ship: Ship, height: number, throttle: number, settings: FlightSettings, s: number): void
+{
+    const body = referenceBody();
+    // Narrow windows pull the tapes in, as long as they stay clear of the middle.
+    const x = Math.max(Math.min(tapeOffset * s, innerWidth / 2 - 180 * s), 200 * s);
+    const speed = ship.velocity.length();
+    const altitude = centreDistance(body, ship.position) - body.radius - (body.terrain.seaLevel ?? 0);
+    drawTape({ x: -x, side: -1, name: "SPD", value: speed, reading: speedReading(speed), least: 10, from: 0 }, s);
+    drawTape({ x, side: 1, name: "ALT", value: altitude, reading: distanceReading(altitude), least: 20, from: -Infinity }, s);
+    drawThrottle(-x - barOffset * s, throttle, s);
+    drawRadar(x + barOffset * s, height, s);
+
+    const under = (tapeReach + 20) * s;
+    const limit = speedReading(speedLimit(height));
+    write(`MAX ${limit.value} ${limit.unit}`, -x, under, { size: 13 * s, align: "right" });
+    stateLines(ship, settings).forEach((line, i) =>
+    {
+        write(line, -x, under + (i + 1) * 20 * s, { size: 15 * s, align: "right" });
+    });
+    const climb = speedReading(ship.velocity.dot(up));
+    write(`V/S ${signed(climb)} ${climb.unit}`, x, under, { size: 13 * s });
+    write(body.name.toUpperCase(), x, under + 20 * s, { size: 15 * s });
+}
+
+function drawReadouts(ship: Ship, height: number, s: number): void
+{
+    const speed = speedReading(ship.velocity.length());
+    const above = distanceReading(height);
+    write(`${speed.value} ${speed.unit}`, -310 * s, 0, { size: 17 * s, align: "right" });
+    write(`${above.value} ${above.unit}`, 310 * s, 0, { size: 17 * s });
+}
+
+/** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. */
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings): void
+{
+    showCockpit(viewMode() === "cockpit" && mode !== "off");
+    beginHud();
+    if (mode === "off") {return;}
+    const full = mode === "full";
+    const s = clamp(Math.min(innerWidth / 1600, innerHeight / 900), 0.6, 2);
+    const body = referenceBody();
+    const height = heightAboveGround(ship.position);
+    const { x, y, z } = relative(body, ship.position);
+    up.set(x, y, z).normalize();
+    const near = horizonShare(height / body.radius);
+    if (near > 0)
+    {
+        drawHorizon(near * (full ? 0.9 : 0.6), s, full);
+        if (full) {drawHeading(ship, near, s);}
+    }
+    drawNose(ship, s);
+    drawVelocity(ship, s);
+    if (full) {drawInstruments(ship, height, throttle, settings, s);}
+    else {drawReadouts(ship, height, s);}
+    // Down at the target there is nothing left to point at: its centre is below the ground.
+    if (targetBody() !== body || near < 1) {drawTarget(ship, s, !full, edgeInset[viewMode()]);}
+}

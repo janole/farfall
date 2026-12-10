@@ -79,6 +79,12 @@ export function viewBearing(position: Vector3): { x: number; y: number; ahead: b
     return { x: inView.x, y: inView.y, ahead: true };
 }
 
+/** How far from the window's centre a direction is seen, in CSS pixels per unit of the tangent of its angle from the view's. */
+export function focalLength(): number
+{
+    return innerHeight / 2 / Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
+}
+
 const viewProjection = new Matrix4();
 
 /** The camera's view volume in scene space, written into target. */
