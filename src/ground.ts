@@ -1,19 +1,24 @@
-import { attribute, cameraViewMatrix, clamp, Discard, dot, float, floor, Fn, fract, fwidth, mix, mod, normalWorld, positionView, screenCoordinate, smoothstep, uniform, vec3, vec4, vertexColor } from "three/tsl";
-import type { Node } from "three/webgpu";
-import type { Object3D } from "three/webgpu";
-import { Color, MeshStandardNodeMaterial } from "three/webgpu";
+import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, floor, Fn, fract, fwidth, If, length, mix, mod, positionGeometry, positionView, property, screenCoordinate, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
+import type { Mesh, Node, Object3D } from "three/webgpu";
+import { Color, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 
+import { groundColour } from "./ground-colour.ts";
 import { color } from "./palette.ts";
+import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
+import { colourLevel } from "./surface.ts";
+import type { Planet } from "./system.ts";
+import { relative, sun } from "./system.ts";
+import type { Terrain } from "./terrain.ts";
 import { detailPeriod } from "./terrain.ts";
 
-// The planets' ground material, in TSL. The worker bakes the broad look into vertex colours; this
-// adds what a vertex can't hold. Value noise in the patch's detail coordinates, octaves from a
-// kilometre down to a quarter of a metre, varies the colour and, below 64 m, bends the normal per
-// pixel, so the ground keeps texture below one quad. Each octave fades out as its cells shrink towards a pixel, so far
-// ground is calm and nothing shimmers. Where the worker marks open water the surface turns smooth
-// and glossy, with small waves instead of rock, a sun glint that widens to a broad sheen from
-// orbit, where the waves are too small to see, and the sky reflected at grazing angles; the
-// shoreline is soft where the depth crosses zero, with a thin line of foam.
+// The planets' ground material, in TSL, one per planet. Each pixel gets the planet's own relief
+// (src/relief.ts) and from it the colour of the ground (src/ground-colour.ts), so both are sharp
+// from orbit down. Below what the relief holds, value noise in the patch's detail coordinates, octaves
+// from a kilometre down to a quarter of a metre, varies the colour and, below 64 m, bends the normal.
+// Each octave fades out as its cells shrink towards a pixel, so far ground is calm and nothing
+// shimmers, and isn't worked out there. Open water is smooth and glossy, with small waves instead of
+// rock, a sun glint that widens to a broad sheen from orbit, where the waves are too small to see,
+// and the sky reflected at grazing angles; near the ground the shoreline has a thin line of foam.
 //
 // The detail coordinates are the patch-relative positions plus the patch origin wrapped to
 // detailPeriod metres (see buildPatch), so they stay small for 32-bit floats. The noise lattice
@@ -27,8 +32,8 @@ const cells = [1024, 256, 64, 16, 4, 1, 0.25];
 /** Bump height per octave as a share of its cell, on land and on water: gentle broad swells, rougher fine detail. */
 const landBump = [0, 0, 0.02, 0.03, 0.05, 0.07, 0.09];
 const waveBump = [0, 0, 0, 0, 0.025, 0.025, 0.025];
-/** Colour variation per octave, as a share of the vertex colour. */
-const tintPerOctave = [0.12, 0.12, 0.14, 0.1, 0.07, 0.05, 0.04];
+/** Colour variation per octave, as a share of the ground's colour. */
+const tintPerOctave = [0.04, 0.07, 0.12, 0.1, 0.07, 0.05, 0.04];
 /** The finest octaves fold into grain rather than smooth blobs. */
 const grainFrom = 5;
 /** The octave whose cells hold foam along the shore. */
@@ -63,71 +68,158 @@ function valueNoise(p: Vec3, period: number): { value: Float; slope: Vec3 }
     return { value: value.mul(2).sub(1), slope: slope.mul(2) };
 }
 
-const detail = attribute<"vec3">("detail", "vec3");
-const water = attribute<"float">("water", "float");
-
-/** The ground a pixel covers, in metres. */
-const footprint = fwidth(detail).length().max(1e-4);
-/** 1 on open water, 0 on land and ice, soft across the shoreline. */
-const sea = smoothstep(0, 1.5, water);
-const octaves = cells.map((cell, o) =>
-{
-    const { value, slope } = valueNoise(detail.div(cell), detailPeriod / cell);
-    const shown = smoothstep(2, 8, float(cell).div(footprint));
-    // A noise of cell size c and height a·c has a times its lattice gradient as its slope.
-    const bump = slope.mul(shown.mul(mix(float(landBump[o] ?? 0), float(waveBump[o] ?? 0), sea)));
-    const grain = o >= grainFrom ? value.abs().mul(2).sub(1) : value;
-    return { value, shown, bump, tint: grain.mul(shown.mul(tintPerOctave[o] ?? 0)) };
-});
-const bump = octaves.reduce<Vec3>((sum, octave) => sum.add(octave.bump), vec3(0));
-const tint = octaves.reduce<Float>((sum, octave) => sum.add(octave.tint), float(0));
-const bent = normalWorld.sub(bump.sub(normalWorld.mul(dot(bump, normalWorld)))).normalize();
-const normal = cameraViewMatrix.mul(vec4(bent, 0)).xyz.normalize();
-
-// Broad patches shift the hue a little, warmer or cooler, as well as the brightness.
-const broad = octaves[0] ?? { value: float(0), shown: float(0) };
-const hue = broad.value.mul(broad.shown).mul(0.06);
-const land = vertexColor().rgb.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue)));
-// Water reflects the sky more the flatter it is seen, and foams in a thin broken line at the shore.
-const fresnel = float(1).sub(dot(normal, positionView.negate().normalize()).max(0)).pow(5);
-const foamCells = octaves[foamOctave] ?? { value: float(0), shown: float(0) };
-const foam = smoothstep(0.02, 0.25, water).mul(float(1).sub(smoothstep(0.35, 0.8, water.add(foamCells.value.mul(0.4))))).mul(foamCells.shown);
-const wet = mix(land, uniform(new Color(color("seaSky"))), fresnel.mul(0.6).mul(sea));
-
-/** The planets' ground: vertex colours from the worker, detail and water from the noise. */
-export const groundMaterial = new MeshStandardNodeMaterial({ metalness: 0 });
-groundMaterial.colorNode = mix(wet, uniform(new Color(color("foam"))), foam.mul(0.8));
-groundMaterial.normalNode = normal;
-// Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
-groundMaterial.roughnessNode = mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea);
-
-/** A patch's share of its pixels during a cross-fade, read by fadingGroundMaterial; see patchFade. */
-interface Fading {
-    fade?: number;
+/** A patch's share of its pixels during a cross-fade and its place, read by the materials per object. */
+interface PatchShading {
+    fade: number;
+    /** The patch's origin relative to its planet's centre, in the planet's radii. */
+    place: Vector3;
+    fineness: number;
+    shapeFineness: number;
+    planet: Planet;
 }
 
-// The patch being drawn's fade, from its userData; set per object, so one material serves every fading patch.
-const fade = uniform(1).onObjectUpdate(({ object }) => (object?.userData as Fading | undefined)?.fade ?? 1);
+function shadingOf(object: Object3D | null | undefined): Partial<PatchShading>
+{
+    return object?.userData ?? {};
+}
+
+// Set per object, so one material serves every patch of a planet.
+const fade = uniform(1).onObjectUpdate(({ object }) => shadingOf(object).fade ?? 1);
+const nowhere = new Vector3(0, 1, 0);
+const place = uniform(nowhere).onObjectUpdate(({ object }) => shadingOf(object).place ?? nowhere);
+const fineness = uniform(1).onObjectUpdate(({ object }) => shadingOf(object).fineness ?? 1);
+const shapeFineness = uniform(1).onObjectUpdate(({ object }) => shadingOf(object).shapeFineness ?? 1);
+const sunwards = new Vector3(0, 1, 0);
+/** The unit direction from the patch's planet to the sun. */
+const toSun = uniform(sunwards).onObjectUpdate(({ object }) =>
+{
+    const planet = shadingOf(object).planet;
+    if (!planet) {return sunwards;}
+    const away = relative(planet, sun.position);
+    return sunwards.set(away.x, away.y, away.z).normalize();
+});
 /** A fixed per-pixel threshold in [0, 1), spread evenly over the screen, so a cross-fade dissolves rather than wipes. */
 const threshold = fract(fract(screenCoordinate.x.mul(0.067_11).add(screenCoordinate.y.mul(0.005_84))).mul(52.98));
 
-/**
- * The ground for a patch in a cross-fade: a share of its pixels drawn by a fixed threshold per
- * pixel. A patch fading in (fade p from 0 to 1) keeps the pixels below p; the one it replaces
- * (fade -1 - p) keeps the rest, so each pixel shows exactly one of them and none shows through.
- * Kept apart from groundMaterial, whose pixels would otherwise lose early depth testing.
- */
-export const fadingGroundMaterial = groundMaterial.clone();
-const groundColour = groundMaterial.colorNode;
-fadingGroundMaterial.colorNode = Fn(() =>
+// The colour works the whole surface out and leaves these for the normal and the roughness, which are read after it.
+const surfaceNormal = property("vec3", "groundNormal");
+const surfaceRoughness = property("float", "groundRoughness");
+
+function surface(terrain: Terrain): () => Vec3
 {
-    const incoming = fade.greaterThanEqual(0);
-    Discard(incoming.select(threshold.greaterThanEqual(fade), threshold.lessThan(fade.negate().sub(1))));
-    return groundColour;
-})();
+    const relief = makeRelief(terrain);
+    const direction = varying(positionGeometry.div(terrain.radius).add(place));
+    return () =>
+    {
+        const detail = attribute<"vec3">("detail", "vec3").toVar();
+        const traits = attribute<"vec3">("traits", "vec3");
+        const fields = attribute<"float">("climate", "float");
+        const up = direction.normalize().toVar();
+        /** The ground a pixel covers, in metres, along its longer side. */
+        const footprint = fwidth(detail).length().max(1e-4).toVar();
+        // Seen at a slant a pixel is long and narrow; going by its mean side keeps far ground sharp.
+        const [across, down] = [length(dFdx(detail)), length(dFdy(detail))];
+        const mean = sqrt(across.mul(down)).max(across.max(down).mul(0.4)).max(1e-4).toVar();
+
+        const here = relief({ up, footprint: mean, fineness, shapeFineness }, {
+            land: traits.x,
+            ridge: traits.y,
+            climate: traits.z,
+            height: float(terrain.seaLevel ?? 0).sub(attribute<"float">("water", "float")),
+            slope: slopeOf(attribute<"vec3">("normal", "vec3"), up),
+            tilt: slopeOf(attribute<"vec3">("tilt", "vec3"), up),
+            shape: fields,
+        });
+        const { colour, water, sea } = groundColour(terrain, up, here, fields);
+
+        const bump = vec3(0).toVar();
+        const tint = float(0).toVar();
+        const hue = float(0).toVar();
+        const foamCells = float(0).toVar();
+        const foamShown = float(0).toVar();
+        cells.forEach((cell, o) =>
+        {
+            const shown = smoothstep(2, 8, float(cell).div(footprint)).toVar();
+            If(shown.greaterThan(0), () =>
+            {
+                const { value, slope } = valueNoise(detail.div(cell), detailPeriod / cell);
+                // A noise of cell size c and height a·c has a times its lattice gradient as its slope.
+                bump.addAssign(slope.mul(shown.mul(mix(float(landBump[o] ?? 0), float(waveBump[o] ?? 0), sea))));
+                const grain = o >= grainFrom ? value.abs().mul(2).sub(1) : value;
+                tint.addAssign(grain.mul(shown.mul(tintPerOctave[o] ?? 0)));
+                // Broad patches shift the hue a little, warmer or cooler, as well as the brightness.
+                if (o === 0) {hue.assign(value.mul(shown).mul(0.03));}
+                if (o === foamOctave)
+                {
+                    foamCells.assign(value);
+                    foamShown.assign(shown);
+                }
+            });
+        });
+        // Open water lies flat, whatever the sea floor under it does.
+        const slope = here.slope.mul(sea.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
+        const lit = up.sub(slope).normalize().toVar();
+        // Beyond the sunset line no slope catches the sun: the planet is in the way.
+        const night = smoothstep(0.02, -0.06, dot(up, toSun));
+        lit.subAssign(toSun.mul(dot(lit, toSun).max(0).mul(night)));
+        const normal = cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize().toVar();
+        surfaceNormal.assign(normal);
+        // Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
+        surfaceRoughness.assign(mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
+
+        const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue)));
+        if (terrain.seaLevel === null) {return land;}
+        // Water reflects the sky more the flatter it is seen, and foams in a thin broken line at the shore.
+        const fresnel = float(1).sub(dot(normal, positionView.negate().normalize()).max(0)).pow(5);
+        const foam = smoothstep(0.02, 0.25, water).mul(float(1).sub(smoothstep(0.35, 0.8, water.add(foamCells.mul(0.4))))).mul(foamShown);
+        const wet = mix(land, uniform(new Color(color("seaSky"))), fresnel.mul(0.6).mul(sea));
+        return mix(wet, uniform(new Color(color("foam"))), foam.mul(0.8));
+    };
+}
+
+/** A planet's ground: the material for its patches, and the one for a patch in a cross-fade. */
+export interface GroundMaterials {
+    solid: MeshStandardNodeMaterial;
+    /**
+     * Draws a share of a patch's pixels by a fixed threshold per pixel. A patch fading in (fade p from
+     * 0 to 1) keeps the pixels below p; the one it replaces (fade -1 - p) keeps the rest, so each pixel
+     * shows exactly one of them and none shows through. Kept apart from `solid`, whose pixels would
+     * otherwise lose early depth testing.
+     */
+    fading: MeshStandardNodeMaterial;
+}
+
+/** Makes a planet's ground materials. */
+export function makeGround(terrain: Terrain): GroundMaterials
+{
+    const shade = surface(terrain);
+    const make = (colour: () => Vec3): MeshStandardNodeMaterial =>
+    {
+        const material = new MeshStandardNodeMaterial({ metalness: 0 });
+        material.colorNode = Fn(colour)();
+        material.normalNode = surfaceNormal;
+        material.roughnessNode = surfaceRoughness;
+        return material;
+    };
+    const fading = make(() =>
+    {
+        // Worked out before the discard, as it compares neighbouring pixels.
+        const colour = shade().toVar();
+        Discard(fade.greaterThanEqual(0).select(threshold.greaterThanEqual(fade), threshold.lessThan(fade.negate().sub(1))));
+        return colour;
+    });
+    return { solid: make(shade), fading };
+}
+
+/** Tells the ground materials where a patch lies: its origin relative to its planet's centre, and its level. */
+export function placePatch(mesh: Mesh, planet: Planet, origin: readonly [number, number, number], level: number): void
+{
+    const shading: PatchShading = { fade: 1, place: new Vector3(...origin).divideScalar(planet.radius), fineness: vertexDetail(Math.min(level, colourLevel)), shapeFineness: vertexDetail(level), planet };
+    Object.assign(mesh.userData, shading);
+}
 
 /** Sets a patch mesh's share in a cross-fade: incoming with progress p, or outgoing as it is replaced by something at progress p. */
 export function patchFade(object: Object3D, progress: number, incoming: boolean): void
 {
-    (object.userData as Fading).fade = incoming ? progress : -1 - progress;
+    (object.userData as PatchShading).fade = incoming ? progress : -1 - progress;
 }

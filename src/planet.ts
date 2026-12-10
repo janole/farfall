@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Frustum, Mesh, Sphere } from "three/webgpu";
 
-import { fadingGroundMaterial, groundMaterial, patchFade } from "./ground.ts";
+import type { GroundMaterials } from "./ground.ts";
+import { makeGround, patchFade, placePatch } from "./ground.ts";
 import { eye } from "./origin.ts";
 import PlanetWorker from "./planet-worker.ts?worker&inline";
 import type { QuadNode } from "./quadtree.ts";
@@ -45,6 +46,7 @@ export interface PlanetStats {
 interface Patch {
     key: string;
     mesh: Mesh;
+    ground: GroundMaterials;
     body: Body;
     level: number;
     /** The last frame a node needed it. */
@@ -73,6 +75,7 @@ const lookAhead = 0.5;
 
 const worker = new PlanetWorker();
 const indices = patchIndices();
+const grounds = planets.map(body => makeGround(body.terrain));
 const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
 const waiting = new Set<string>();
@@ -127,19 +130,25 @@ function store(data: PatchData): void
     if (patches.has(data.key)) {return;}
     const geometry = new BufferGeometry();
     geometry.setAttribute("position", new BufferAttribute(data.positions, 3));
-    geometry.setAttribute("normal", new BufferAttribute(data.normals, 3));
-    geometry.setAttribute("color", new BufferAttribute(data.colours, 3));
+    const normal = new BufferAttribute(data.normals, 3);
+    geometry.setAttribute("normal", normal);
+    geometry.setAttribute("tilt", data.tilts ? new BufferAttribute(data.tilts, 3) : normal);
+    geometry.setAttribute("traits", new BufferAttribute(data.colours, 3));
+    geometry.setAttribute("climate", new BufferAttribute(data.climate, 1));
     geometry.setAttribute("detail", new BufferAttribute(data.details, 3));
     geometry.setAttribute("water", new BufferAttribute(data.water, 1));
     geometry.setIndex(new BufferAttribute(indices, 1));
-    const mesh = new Mesh(geometry, groundMaterial);
+    const planet = bodyOf(data.key);
+    const ground = grounds[planet.index] as GroundMaterials;
+    const mesh = new Mesh(geometry, ground.solid);
+    placePatch(mesh, planet, data.origin, level(data.key));
     // The quadtree culls against the view; three.js needn't test again.
     mesh.frustumCulled = false;
     mesh.visible = false;
     scene.add(mesh);
-    const centre = bodyOf(data.key).position;
+    const centre = planet.position;
     const [x, y, z] = [centre.x + data.origin[0], centre.y + data.origin[1], centre.z + data.origin[2]];
-    patches.set(data.key, { key: data.key, mesh, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame, fadeStart: -Infinity });
+    patches.set(data.key, { key: data.key, mesh, ground, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame, fadeStart: -Infinity });
 }
 
 function drop(key: string, patch: Patch): void
@@ -224,13 +233,13 @@ function crossFade(before: Patch[]): void
     for (const patch of drawn)
     {
         const progress = (frame - patch.fadeStart) / fadeFrames;
-        patch.mesh.material = progress < 1 ? fadingGroundMaterial : groundMaterial;
+        patch.mesh.material = progress < 1 ? patch.ground.fading : patch.ground.solid;
         patchFade(patch.mesh, progress, true);
     }
     for (const patch of leaving)
     {
         patch.used = frame;
-        patch.mesh.material = fadingGroundMaterial;
+        patch.mesh.material = patch.ground.fading;
         patchFade(patch.mesh, (frame - patch.fadeStart) / fadeFrames, false);
     }
 }

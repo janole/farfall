@@ -9,7 +9,6 @@ const roles = {
     abyss: 0x061a36,
     deepSea: 0x0a2240,
     shallowSea: 0x1c6878,
-    seaFloor: 0x3c5a50,
     seaIce: 0xdfeaf2,
     seaSky: 0x9dbad6,
     cloud: 0xf4f6f8,

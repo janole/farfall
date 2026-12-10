@@ -182,3 +182,40 @@ test("every body's heights and patches are finite and repeat", () =>
         assert.ok([...first.positions, ...first.colours, ...first.details].every(Number.isFinite), body.name);
     }
 });
+
+test("a patch's normals follow the ground it draws, on every body", () =>
+{
+    const level = 13;
+    for (const body of planets)
+    {
+        let [checked, error, flat] = [0, 0, 0];
+        for (let face = 0; face < faceCount; face++)
+        {
+            for (const spot of [0.21, 0.46, 0.73])
+            {
+                const at = Math.floor(spot * 2 ** level);
+                const { origin, positions, normals, water } = buildPatch(body.terrain, { key: patchKey(0, face, level, at, at), face, level, x: at, y: at });
+                const vertex = (array, k) => [...array.subarray(k * 3, k * 3 + 3)];
+                for (let j = 1; j < patchQuads; j += 3)
+                {
+                    for (let i = 1; i < patchQuads; i += 3)
+                    {
+                        const k = j * side + i;
+                        // The sea is drawn flat over its floor.
+                        if (body.terrain.seaLevel !== null && water[k] > -50) {continue;}
+                        const [a, b, c, d] = [k + 1, k - 1, k + side, k - side].map(n => vertex(positions, n));
+                        const [u, v] = [a.map((p, n) => p - b[n]), c.map((p, n) => p - d[n])];
+                        const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                        const angle = to => Math.acos(Math.min(Math.abs(cross.reduce((sum, p, n) => sum + p * to[n], 0)) / Math.hypot(...cross) / Math.hypot(...to), 1));
+                        error += angle(vertex(normals, k));
+                        flat += angle(origin);
+                        checked++;
+                    }
+                }
+            }
+        }
+        assert.ok(checked > 300, `${body.name}: only ${checked} points on land`);
+        // The rest of the slope is in the octaves and dunes each pixel adds.
+        assert.ok(error < flat / 2, `${body.name}: normals miss ${(error / flat * 100).toFixed(0)}% of the slope`);
+    }
+});

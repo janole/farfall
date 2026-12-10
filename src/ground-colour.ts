@@ -1,0 +1,163 @@
+import { abs, clamp, dot, exp, float, fwidth, length, mix, sign, sin, smoothstep, sqrt, vec3 } from "three/tsl";
+import type { Node } from "three/webgpu";
+import { Color } from "three/webgpu";
+
+import type { Role } from "./palette.ts";
+import { color } from "./palette.ts";
+import type { Relief } from "./relief.ts";
+import type { Terrain } from "./terrain.ts";
+import { wind } from "./terrain.ts";
+
+// The colour of a body's ground in TSL, per pixel, from its relief (src/relief.ts), the latitude and
+// the worker's climate fields. Each kind of body has its own rules over its own palette roles: an
+// Earth-like planet gets seas tinted by their depth, beaches, biomes by temperature and moisture,
+// snow on the peaks and ice caps at the poles; the moon grey highlands, dark basins and bright rays
+// round young craters; the desert planet red sand, pale dunes, banded canyon walls and frost at the
+// poles. Borders that should be sharp are only as soft as a pixel needs.
+
+type Float = Node<"float">;
+type Vec3 = Node<"vec3">;
+
+/** A pixel's colour, and how deep the water over it is in metres: negative on land, and on ice. */
+export interface GroundColour {
+    colour: Vec3;
+    water: Float;
+    /** 1 on open water, 0 on land and ice. */
+    sea: Float;
+}
+
+function tone(role: Role): Vec3
+{
+    const { r, g, b } = new Color(color(role));
+    return vec3(r, g, b);
+}
+
+/** A colour built up by laying roles over each other. */
+class Paint
+{
+    readonly colour;
+
+    constructor(role: Role)
+    {
+        this.colour = tone(role).toVar();
+    }
+
+    lay(role: Role, share: Float): void
+    {
+        this.colour.assign(mix(this.colour, tone(role), share));
+    }
+}
+
+// How steep, 0 to 1, as the share of bare rock: from about 23°.
+function steepness(tilt: Vec3): Float
+{
+    const slope = float(1).sub(float(1).div(sqrt(dot(tilt, tilt).add(1))));
+    return smoothstep(0.08, 0.2, slope).toVar();
+}
+
+/** The sine of the latitude, measured from a body's spin axis; 0 at the equator, 1 at the poles. */
+function latitude({ axis }: Terrain, up: Vec3): Float
+{
+    return abs(dot(up, vec3(...axis))).toVar();
+}
+
+/** Uphill along it is towards the nearer pole, so ground that rises that way faces the midday sun. */
+function sunward({ axis }: Terrain, up: Vec3): Vec3
+{
+    const pole = vec3(...axis);
+    return pole.mul(sign(dot(up, pole)));
+}
+
+// The Earth-like planet. Temperature falls towards the poles and with height; moisture is a noise
+// field, drier in the subtropics, wetter along the creases between hills. Below sea level the colour
+// is the water's, tinted by depth over the sea floor; where the sea is cold enough it freezes.
+function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): GroundColour
+{
+    const above = relief.height.sub(terrain.seaLevel ?? 0).toVar();
+    const pixel = fwidth(above).max(0.01).toVar();
+    const lat = latitude(terrain, up);
+    const crease = relief.ridge.sub(0.63).toVar();
+    const warmth = float(1).sub(lat.pow(10).mul(1.3)).add(fields.mul(0.08)).toVar();
+    const temperature = warmth.sub(above.max(0).div(4500)).add(relief.rough.mul(0.12)).toVar();
+    const belt = lat.sub(0.42).div(0.16);
+    const moisture = relief.climate.mul(0.7).add(0.62).sub(exp(belt.mul(belt).negate()).mul(0.22))
+        .add(smoothstep(0, 400, above).oneMinus().mul(0.12)).add(crease.mul(0.3)).toVar();
+    // Slopes that face the equator are drier.
+    moisture.subAssign(dot(relief.tilt, sunward(terrain, up)).mul(0.5));
+    const steep = steepness(relief.tilt);
+
+    // Ice where it is cold enough, over the sea as well as the land, breaking up along its edge.
+    const cold = float(0.1).sub(warmth).sub(crease.mul(0.16)).sub(relief.climate.mul(0.05)).toVar();
+    const ice = smoothstep(-0.008, 0.008, cold).toVar();
+
+    const depth = above.negate().max(0).toVar();
+    const sunk = new Paint("beach");
+    sunk.lay("shallowSea", exp(depth.div(-1.5)).oneMinus().mul(0.75).add(0.25));
+    sunk.lay("deepSea", exp(depth.div(-220)).oneMinus());
+    sunk.lay("abyss", exp(depth.div(-1500)).oneMinus());
+
+    const land = new Paint("dryland");
+    land.lay("savanna", smoothstep(0.26, 0.36, moisture));
+    land.lay("grassland", smoothstep(0.42, 0.5, moisture));
+    land.lay("forest", smoothstep(0.57, 0.66, moisture));
+    land.lay("taiga", smoothstep(0.5, 0.38, temperature).mul(smoothstep(0.38, 0.47, moisture)));
+    land.lay("tundra", smoothstep(0.29, 0.2, temperature));
+    // Sand in some bays and not in others; a beach narrower than a pixel only tints it.
+    const sandy = smoothstep(0.02, -0.06, crease).toVar();
+    land.lay("beach", smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(clamp(float(2).div(pixel), 0, 1)).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, length(relief.tilt)).oneMinus()));
+    land.lay("rock", steep.max(smoothstep(2600, 4200, above).mul(0.8)));
+    land.lay("snow", smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()));
+
+    const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();
+    const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
+    // Near the ground the shoreline is soft over the first metre and a half of water.
+    const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
+    return { colour, water: mix(above.negate(), float(-20), ice), sea };
+}
+
+// The moon: light highlands, dark lava basins where the continent band is low, darker rock on
+// steep slopes and bright fresh ground round the younger craters.
+function moon(relief: Relief): GroundColour
+{
+    const paint = new Paint("moonHighland");
+    paint.lay("moonMare", smoothstep(-0.12, -0.15, relief.land.add(relief.climate.mul(0.05)).add(relief.ridge.sub(0.63).mul(0.08))));
+    paint.lay("moonRock", steepness(relief.tilt).mul(0.5));
+    paint.lay("moonEjecta", relief.crater.max(0).mul(0.85));
+    const shade = relief.crater.min(0).mul(0.25).add(relief.climate.mul(0.25)).add(1);
+    return { colour: paint.colour.mul(shade), water: float(-1000), sea: float(0) };
+}
+
+// The desert planet: rust-red sand, butterscotch dust on the high plains, pale dune crests, canyon
+// walls banded by height with dark floors, bare rock on steep slopes and frost at the poles.
+function desert(terrain: Terrain, up: Vec3, relief: Relief): GroundColour
+{
+    const { land, climate, dune, canyon, height } = relief;
+    const steep = steepness(relief.tilt);
+    const crease = relief.ridge.sub(0.63).toVar();
+    const paint = new Paint("desertSand");
+    paint.lay("desertDust", smoothstep(0, 0.3, land.add(climate.mul(0.12)).add(crease.mul(0.3))).mul(0.8));
+    paint.lay("desertDust", smoothstep(0.1, 0.45, dune).mul(0.7));
+    paint.lay("desertDark", smoothstep(-0.08, -0.3, land.add(climate.mul(0.15)).add(crease.mul(0.25))).mul(0.8));
+    // Pale dust settles on the slopes away from the wind and is blown off those facing it.
+    const lee = dot(relief.tilt, vec3(...wind)).toVar();
+    paint.lay("desertDust", smoothstep(0.01, 0.2, lee).mul(0.5));
+    paint.lay("desertRock", smoothstep(-0.01, -0.2, lee).mul(0.5));
+    // Canyon walls in strata: rock and paler layers by height, plain where the layers are thinner than a pixel.
+    const layered = smoothstep(120, 40, fwidth(height));
+    const bands = sin(height.div(55).add(sin(height.div(230)).mul(2))).mul(0.5).mul(layered).add(0.5).toVar();
+    const wall = steep.min(0.5).max(canyon.mul(steep)).toVar();
+    paint.lay("desertRock", wall.mul(bands.mul(0.7).add(0.3)));
+    paint.lay("desertStratum", wall.mul(canyon).mul(bands.oneMinus()).mul(0.6));
+    paint.lay("desertDark", smoothstep(0.6, 1, canyon).mul(steep.oneMinus()));
+    const lat = latitude(terrain, up).add(crease.mul(0.05)).add(climate.mul(0.03));
+    paint.lay("desertFrost", smoothstep(0.936, 0.944, lat).mul(steep.mul(0.6).oneMinus()));
+    return { colour: paint.colour.mul(climate.mul(0.2).add(crease.mul(0.5)).add(1)), water: float(-1000), sea: float(0) };
+}
+
+/** A pixel's ground colour by its body's kind; `fields` is the home planet's second climate field. */
+export function groundColour(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): GroundColour
+{
+    if (terrain.kind === "moon") {return moon(relief);}
+    if (terrain.kind === "desert") {return desert(terrain, up, relief);}
+    return earth(terrain, up, relief, fields);
+}
