@@ -11,7 +11,7 @@ import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
 import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
-import { copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
+import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
@@ -126,6 +126,7 @@ function stop(): void
 {
     ship.velocity.set(0, 0, 0);
     ship.spin.set(0, 0, 0);
+    ship.turnRate = 0;
     setThrottle(0);
     copyShip(ship, previous);
 }
@@ -265,7 +266,7 @@ function frame(now: number): void
     last = now;
     advanceClock(dt);
     for (const action of takeActions()) {act(action);}
-    const input = readInput(dt);
+    const input = readInput(dt, bankingShare());
     accumulator += dt;
     while (accumulator >= fixedStep)
     {
@@ -340,6 +341,7 @@ window.farfall = {
         if (next.velocity) {ship.velocity.copy(next.velocity);}
         if (next.orientation) {ship.orientation.copy(next.orientation);}
         if (next.spin) {ship.spin.copy(next.spin);}
+        if (next.turnRate !== undefined) {ship.turnRate = next.turnRate;}
         copyShip(ship, previous);
     },
     step: (count, input) =>

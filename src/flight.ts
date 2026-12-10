@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
+import { airShare, bankedTurn, bankTuning, smoothstep, wantedBank } from "./bank.ts";
 import { speedLimit, thrustAcceleration } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { centreDistance, chooseReference, groundHeight, home, relative } from "./system.ts";
@@ -9,10 +10,11 @@ import type { WorldVec } from "./world.ts";
 // the ship's own axes (forward is -z, up +y, right +x, as for a three.js camera) and torque about
 // them. Assisted mode flies like an arcade ship: letting go of the stick stops the spin, sideways
 // drift is cancelled and the throttle sets a target speed, with gravity and drag compensated, so
-// zero throttle hovers. Near the ground it also rolls the wings back to the horizon when the roll
-// is let go, cushions the sink and climbs over the ground ahead; below a few metres, slow and with
-// the throttle at zero, it sinks and settles on the ground until throttle or lift take it off
-// again. Newtonian mode keeps velocity and spin until thrust cancels them. Hitting the ground too
+// zero throttle hovers. In air, left/right banks the ship and the bank turns it (src/bank.ts), the
+// velocity turning with the nose; in space and at a hover it yaws flat. Near the ground it also
+// rolls the wings back to the horizon when the roll is let go, cushions the sink and climbs over
+// the ground ahead; below a few metres, slow and with the throttle at zero, it sinks and settles on
+// the ground until throttle or lift take it off again. Newtonian mode keeps velocity and spin until thrust cancels them. Hitting the ground too
 // fast is a bump that stops the ship, never a crash.
 //
 // The speed limit and the thrust grow with the height above the ground (src/speed.ts). Height,
@@ -34,6 +36,8 @@ export interface Ship {
     orientation: Quaternion;
     /** Angular velocity about the ship's own axes, in radians per second. */
     spin: Vector3;
+    /** How fast a bank turns the heading, about straight up and on top of the spin, in radians per second; positive to the right. */
+    turnRate: number;
 }
 
 /** The pilot's commands, each from -1 to 1. Positive is nose up, nose right, roll right, right, up and forward. */
@@ -163,39 +167,99 @@ function upAt(position: WorldVec, target: Vector3): Vector3
     return target.set(x, y, z).normalize();
 }
 
-/** The roll rate, about the ship's backward axis, that brings the wings back to level near the ground. */
-function levelRoll(ship: Ship, height: number): number
+/** The ship's bank against the reference body's horizon in radians: positive with the right wing down, up to half a turn when upside down. */
+export function bankAngle(ship: Ship): number
 {
-    const strength = Math.min(1, Math.max(0, (levelNone - height) / (levelNone - levelFull)));
-    if (strength === 0) {return 0;}
     upAt(ship.position, up);
     right.set(1, 0, 0).applyQuaternion(ship.orientation);
     shipUp.set(0, 1, 0).applyQuaternion(ship.orientation);
-    // The bank angle, up to half a turn when upside down; a positive roll spin lifts the right wing.
-    return -strength * Math.atan2(right.dot(up), shipUp.dot(up)) / levelLag;
+    return Math.atan2(-right.dot(up), shipUp.dot(up));
 }
 
-function steer(ship: Ship, input: FlightInput, mode: FlightMode, height: number, dt: number): void
+/** How much the air carries the ship in assisted mode: 1 flying forward in thick air, 0 without air or at a hover. */
+function liftShare(ship: Ship, settings: FlightSettings): number
 {
-    const assisted = mode === "assisted";
-    const command = [input.pitch, -input.yaw, -input.roll];
-    const levelling = assisted && input.roll === 0 ? levelRoll(ship, height) : 0;
-    command.forEach((stick, i) =>
-    {
-        const spin = ship.spin.getComponent(i);
-        const limit = maxAngularAcceleration.getComponent(i);
-        const rate = maxRate.getComponent(i);
-        const wanted = Math.max(-rate, Math.min(rate, stick * rate + (i === 2 ? levelling : 0)));
-        const next = assisted
-            ? approach(spin, wanted, rateLag, limit, dt)
-            : spin + stick * limit * dt;
-        ship.spin.setComponent(i, next);
-    });
+    if (!settings.air) {return 0;}
+    forward.set(0, 0, -1).applyQuaternion(ship.orientation);
+    return airShare(reference, ship.position) * smoothstep(bankTuning.hoverSpeed, bankTuning.flyingSpeed, ship.velocity.dot(forward));
+}
+
+let banking = 0;
+
+/** How much left/right banks the ship rather than yawing it flat, from 0 to 1, as of the last step. */
+export function bankingShare(): number
+{
+    return banking;
+}
+
+/** The roll rate, about the ship's backward axis, that brings the wings back to level near the ground without air to bank in. */
+function levelRoll(bank: number, height: number): number
+{
+    const strength = Math.min(1, Math.max(0, (levelNone - height) / (levelNone - levelFull)));
+    return strength * bank / levelLag;
+}
+
+/** The roll rate, about the ship's backward axis, towards the bank the stick asks for; level when it is let go. */
+function bankRoll(bank: number, input: FlightInput): number
+{
+    // Upside down and still pulling is a loop: leave the roll alone until the pull or the loop ends.
+    const loop = Math.abs(input.pitch) * (1 - Math.abs(input.yaw)) * smoothstep(Math.PI / 2, Math.PI * 2 / 3, Math.abs(bank));
+    return (1 - loop) * (bank - wantedBank(input.yaw, input.pitch)) / bankTuning.bankLag;
+}
+
+function mix(from: number, to: number, share: number): number
+{
+    return from + (to - from) * share;
+}
+
+function turnBySpin(ship: Ship, dt: number): void
+{
     const angle = ship.spin.length() * dt;
     if (angle > 0)
     {
         ship.orientation.multiply(turn.setFromAxisAngle(axis.copy(ship.spin).normalize(), angle)).normalize();
     }
+}
+
+function steerNewtonian(ship: Ship, input: FlightInput, dt: number): void
+{
+    banking = 0;
+    ship.turnRate = 0;
+    ship.spin.x += input.pitch * maxAngularAcceleration.x * dt;
+    ship.spin.y -= input.yaw * maxAngularAcceleration.y * dt;
+    ship.spin.z -= input.roll * maxAngularAcceleration.z * dt;
+    turnBySpin(ship, dt);
+}
+
+function steerAssisted(ship: Ship, input: FlightInput, settings: FlightSettings, dt: number): void
+{
+    const lift = liftShare(ship, settings);
+    const bank = bankAngle(ship);
+    // With the nose near straight up or down there is no bank to speak of, so the ship yaws flat.
+    banking = lift * smoothstep(bankTuning.steepest, bankTuning.steep, Math.hypot(right.dot(up), shipUp.dot(up)));
+
+    const { spin } = ship;
+    spin.x = approach(spin.x, input.pitch * maxRate.x, rateLag, maxAngularAcceleration.x, dt);
+    spin.y = approach(spin.y, -input.yaw * maxRate.y * (1 - banking), rateLag, maxAngularAcceleration.y, dt);
+    if (input.roll === 0)
+    {
+        const top = mix(maxRate.z, bankTuning.rollRate, banking);
+        const rate = (1 - lift) * levelRoll(bank, heightAboveGround(ship.position)) + banking * bankRoll(bank, input);
+        spin.z = approach(spin.z, Math.max(-top, Math.min(top, rate)), mix(rateLag, bankTuning.rollLag, banking), mix(maxAngularAcceleration.z, bankTuning.rollAcceleration, banking), dt);
+    }
+    else {spin.z = approach(spin.z, -input.roll * maxRate.z, rateLag, maxAngularAcceleration.z, dt);}
+
+    // A free roll flies straight on, so a barrel roll doesn't weave, unless left/right is held too.
+    const turning = banking * (input.roll === 0 ? 1 : Math.abs(input.yaw));
+    ship.turnRate = approach(ship.turnRate, turning * bankedTurn(bank, ship.velocity.length()), bankTuning.turnLag, Infinity, dt);
+
+    forward.set(0, 0, -1).applyQuaternion(ship.orientation);
+    turnBySpin(ship, dt);
+    ship.orientation.premultiply(turn.setFromAxisAngle(up, -ship.turnRate * dt)).normalize();
+    // The air turns the velocity with the nose, so the ship doesn't skid. Only the heading: climbing
+    // and sinking stay with the thrust, which keeps the ship off the ground.
+    const swing = forward.cross(axis.set(0, 0, -1).applyQuaternion(ship.orientation)).dot(up);
+    ship.velocity.applyAxisAngle(up, lift * swing);
 }
 
 /** Whether the pilot leaves the throttle, lift and slide alone. */
@@ -270,7 +334,8 @@ export function stepShip(ship: Ship, input: FlightInput, settings: FlightSetting
         sit(ship, input, dt);
         return;
     }
-    steer(ship, input, settings.mode, heightAboveGround(ship.position), dt);
+    if (assisted) {steerAssisted(ship, input, settings, dt);}
+    else {steerNewtonian(ship, input, dt);}
 
     const height = heightAboveGround(ship.position);
     const density = settings.air ? reference.air * airDensity(height) : 0;
@@ -312,6 +377,7 @@ function touch(ship: Ship, idle: boolean): void
     {
         ship.velocity.copy(normal).multiplyScalar(0.2 * into);
         ship.spin.set(0, 0, 0);
+        ship.turnRate = 0;
         return;
     }
     if (into > 0) {ship.velocity.addScaledVector(normal, into);}
@@ -328,6 +394,8 @@ function sit(ship: Ship, input: FlightInput, dt: number): void
 {
     ship.velocity.set(0, 0, 0);
     ship.spin.set(0, 0, 0);
+    ship.turnRate = 0;
+    banking = 0;
     if (input.yaw !== 0)
     {
         upAt(ship.position, up);
@@ -357,7 +425,7 @@ function sit(ship: Ship, input: FlightInput, dt: number): void
 /** A ship at rest at a world position, pointing along its default axes. */
 export function makeShip(position: WorldVec, orientation = new Quaternion()): Ship
 {
-    return { position: { ...position }, velocity: new Vector3(), orientation: orientation.clone(), spin: new Vector3() };
+    return { position: { ...position }, velocity: new Vector3(), orientation: orientation.clone(), spin: new Vector3(), turnRate: 0 };
 }
 
 /** Copies one ship's state into another. */
@@ -367,6 +435,7 @@ export function copyShip(from: Ship, to: Ship): void
     to.velocity.copy(from.velocity);
     to.orientation.copy(from.orientation);
     to.spin.copy(from.spin);
+    to.turnRate = from.turnRate;
 }
 
 /** The pose between two steps, alpha from 0 (previous) to 1 (current), written into target. */
@@ -380,4 +449,5 @@ export function interpolate(previous: Ship, current: Ship, alpha: number, target
     target.velocity.lerpVectors(previous.velocity, current.velocity, alpha);
     target.orientation.slerpQuaternions(previous.orientation, current.orientation, alpha);
     target.spin.copy(current.spin);
+    target.turnRate = current.turnRate;
 }

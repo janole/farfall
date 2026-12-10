@@ -3,7 +3,8 @@
 ## Modules
 
 - `src/main.ts` - the frame loop, the fixed-step simulation, the HUD and the `window.farfall` handle for the checks, which can hold the loop so only a check steps and draws.
-- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground.
+- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also banks to turn in air, levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground.
+- `src/bank.ts` - bank to turn: how much a planet's air carries the ship, the bank the stick asks for, the turn a bank gives, and every tuning value of it in one place. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/target.ts` - the navigation target, its distance and time to arrive, and the on-screen marker that shows where it is.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
