@@ -3,12 +3,12 @@ import type { FlightInput } from "./flight.ts";
 
 // Keyboard, mouse and gamepad onto one set of flight axes. The mouse, with pointer lock, deflects
 // a virtual stick that springs back to the centre when the mouse stops, so it commands a turn rate
-// like a real stick; the arrow keys stand in for it without a mouse. Pitch is not inverted on any
-// device. W and S, or the triggers, move a throttle lever that stays where it is left. Toggles come
+// like a real stick; the arrow keys stand in for it without a mouse. In the
+// plane style, pushing any of them up or forward puts the nose down; otherwise it lifts it. W and S, or the triggers, move a throttle lever that stays where it is left. Toggles come
 // out as a queue of actions, read once per frame.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
+export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
 
 const actionKeys: Partial<Record<string, Action>> = {
     KeyM: "mode",
@@ -18,6 +18,8 @@ const actionKeys: Partial<Record<string, Action>> = {
     KeyX: "zeroThrottle",
     KeyT: "sun",
     KeyN: "target",
+    KeyP: "pitch",
+    KeyV: "steering",
     Digit1: "jump1",
     Digit2: "jump2",
     Digit3: "jump3",
@@ -76,7 +78,7 @@ export function startControls(canvas: HTMLCanvasElement): void
     window.addEventListener("keydown", event =>
     {
         const action = actionKeys[event.code];
-        if (action && !event.repeat) {actions.push(action);}
+        if (action && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {actions.push(action);}
         if (flightKeys.has(event.code)) {held.add(event.code); event.preventDefault();}
     });
     window.addEventListener("keyup", event => held.delete(event.code));
@@ -114,8 +116,8 @@ export function setThrottle(value: number): void
     lever = clamp(value);
 }
 
-/** Reads every device into one flight input; call once per frame with the frame's duration and how much left/right banks the ship, from 0 to 1. */
-export function readInput(dt: number, banking: number): FlightInput
+/** Reads every device into one flight input; call once per frame with the frame's duration, how much left/right banks the ship, from 0 to 1, and whether up puts the nose down, as in a plane. */
+export function readInput(dt: number, banking: number, planePitch: boolean): FlightInput
 {
     const pad = firstPad();
     const axes = pad?.axes ?? [];
@@ -130,8 +132,9 @@ export function readInput(dt: number, banking: number): FlightInput
     padPressed = pressed;
 
     lever = clamp(lever + (key("KeyW") - key("KeyS") + button(padRT) - button(padLT)) * leverRate * dt);
+    const stickUp = clamp(mouseStick.y - padAxis(axes[3]) + key("ArrowUp") - key("ArrowDown"));
     const input: FlightInput = {
-        pitch: clamp(mouseStick.y - padAxis(axes[3]) + key("ArrowUp") - key("ArrowDown")),
+        pitch: planePitch ? -stickUp : stickUp,
         yaw: clamp(mouseStick.x + padAxis(axes[2]) + key("ArrowRight") - key("ArrowLeft")),
         roll: clamp(key("KeyE") - key("KeyQ") + button(padRB) - button(padLB)),
         strafe: clamp(key("KeyD") - key("KeyA") + padAxis(axes[0])),

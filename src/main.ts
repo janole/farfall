@@ -13,10 +13,11 @@ import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, take
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
 import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
 import type { HudMode } from "./hud.ts";
-import { debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
+import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
+import { loadPreferences, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, finishFrame, scene, startRenderer, toScreen } from "./renderer.ts";
@@ -117,7 +118,8 @@ function abovePole(body: Planet, height: number): WorldVec
     return { x: body.position.x, y: body.position.y + body.radius + height, z: body.position.z };
 }
 
-const settings: FlightSettings = { mode: "assisted", gravity: true, air: true };
+const preferences = loadPreferences();
+const settings: FlightSettings = { mode: "assisted", steering: preferences.steering, gravity: true, air: true };
 const ship = makeShip(abovePole(home, jumpHeights[4]), noseDown);
 const previous = makeShip(ship.position);
 copyShip(ship, previous);
@@ -131,6 +133,7 @@ function stop(): void
     ship.velocity.set(0, 0, 0);
     ship.spin.set(0, 0, 0);
     ship.turnRate = 0;
+    ship.lean = 0;
     setThrottle(0);
     copyShip(ship, previous);
 }
@@ -155,6 +158,21 @@ function jumpTo(body: Planet, height = orbitRadii * body.radius): void
     resetCloudHistory();
 }
 
+function togglePitch(): void
+{
+    preferences.planePitch = !preferences.planePitch;
+    savePreferences(preferences);
+    announce(preferences.planePitch ? "PITCH PLANE · UP DIVES" : "PITCH DIRECT · UP CLIMBS");
+}
+
+function toggleSteering(): void
+{
+    settings.steering = settings.steering === "plane" ? "classic" : "plane";
+    preferences.steering = settings.steering;
+    savePreferences(preferences);
+    announce(settings.steering === "plane" ? "STEERING PLANE · BANKS EVERYWHERE" : "STEERING CLASSIC · BANKS IN AIR ONLY");
+}
+
 function act(action: Action): void
 {
     if (action === "mode") {settings.mode = settings.mode === "assisted" ? "newtonian" : "assisted";}
@@ -168,6 +186,8 @@ function act(action: Action): void
     else if (action === "zeroThrottle") {setThrottle(0);}
     else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
     else if (action === "target") {cycleTarget();}
+    else if (action === "pitch") {togglePitch();}
+    else if (action === "steering") {toggleSteering();}
     else if (action.startsWith("planet")) {jumpTo(planets[Number(action.slice(6)) - 1] ?? home);}
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
@@ -276,7 +296,7 @@ function frame(now: number): void
     last = now;
     advanceClock(dt);
     for (const action of takeActions()) {act(action);}
-    const input = readInput(dt, bankingShare());
+    const input = readInput(dt, bankingShare(), preferences.planePitch);
     accumulator += dt;
     while (accumulator >= fixedStep)
     {
@@ -353,6 +373,7 @@ window.farfall = {
         if (next.orientation) {ship.orientation.copy(next.orientation);}
         if (next.spin) {ship.spin.copy(next.spin);}
         if (next.turnRate !== undefined) {ship.turnRate = next.turnRate;}
+        if (next.lean !== undefined) {ship.lean = next.lean;}
         copyShip(ship, previous);
     },
     step: (count, input) =>

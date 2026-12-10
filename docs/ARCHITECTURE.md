@@ -3,16 +3,17 @@
 ## Modules
 
 - `src/main.ts` - the frame loop, the fixed-step simulation, the debug numbers and the `window.farfall` handle for the checks, which can hold the loop so only a check steps and draws.
-- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also banks to turn in air, levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground.
+- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also banks to turn (in the plane style everywhere, in space against a level the ship carries along; in the classic style only in air), levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground.
 - `src/bank.ts` - bank to turn: how much a planet's air carries the ship, the bank the stick asks for, the turn a bank gives, and every tuning value of it in one place. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
-- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes and its own keys.
+- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
 - `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
 - `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps and units. No three.js, so it runs in Node.
 - `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
+- `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
 - `src/view.ts` - the chase and cockpit camera.
 - `src/ship-model.ts` - the placeholder ship mesh.
 - `src/world.ts` - world positions (64-bit, metres, centred on the sun) and the scene objects that live at them.
