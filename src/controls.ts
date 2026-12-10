@@ -1,3 +1,4 @@
+import { bankTuning } from "./bank.ts";
 import type { FlightInput } from "./flight.ts";
 
 // Keyboard, mouse and gamepad onto one set of flight axes. The mouse, with pointer lock, deflects
@@ -113,8 +114,8 @@ export function setThrottle(value: number): void
     lever = clamp(value);
 }
 
-/** Reads every device into one flight input; call once per frame with the frame's duration. */
-export function readInput(dt: number): FlightInput
+/** Reads every device into one flight input; call once per frame with the frame's duration and how much left/right banks the ship, from 0 to 1. */
+export function readInput(dt: number, banking: number): FlightInput
 {
     const pad = firstPad();
     const axes = pad?.axes ?? [];
@@ -137,8 +138,7 @@ export function readInput(dt: number): FlightInput
         lift: clamp(key("KeyR") - key("KeyF") - padAxis(axes[1])),
         throttle: lever,
     };
-    const spring = Math.exp(-dt / mouseReturn);
-    mouseStick.x *= spring;
-    mouseStick.y *= spring;
+    mouseStick.x *= Math.exp(-dt / (mouseReturn + (bankTuning.mouseReturn - mouseReturn) * banking));
+    mouseStick.y *= Math.exp(-dt / mouseReturn);
     return input;
 }
