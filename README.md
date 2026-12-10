@@ -6,7 +6,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 
 | Key | Gamepad | Does |
 | --- | --- | --- |
-| Mouse (click to capture) or arrow keys | Right stick | Pitch and turn: banking in air, flat yaw in space |
+| Mouse (click to capture) or arrow keys | Right stick | Pitch and turn: up puts the nose down, left / right banks and turns |
 | Q / E | LB / RB | Roll left / right |
 | W / S | RT / LT | Throttle lever up / down |
 | X | X | Throttle to zero |
@@ -14,7 +14,9 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | R / F | Left stick up / down | Rise / sink |
 | M | A | Assisted / Newtonian flight |
 | G | Back | Gravity on / off |
-| B | B | Air on / off, for drag and banking |
+| B | B | Air on / off, for drag and how a bank turns |
+| P | | Pitch: plane (up dives, the default) or direct (up climbs), for keys, stick and mouse |
+| V | | Steering: plane (banks to turn everywhere, the default) or classic (flat yaw outside air) |
 | C | Y | Chase / cockpit view |
 | 1–5 | | Jump to 50 m, 1 km, 10 km, 100 km or 2,000 km above the ground |
 | 6 / 7 / 8 | | Jump high above the north pole of the home planet, its moon or the second planet |
@@ -23,7 +25,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | I | | Debug numbers on / off |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
 
-In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. In air, left / right banks the ship and the bank turns it; pull up as well to tighten the turn, let go and the wings level. In space, at a hover and on the airless moon it yaws flat. Near the ground the wings level there too, and the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. In Newtonian flight the ship keeps its speed and spin until thrust cancels them. Hitting the ground too fast is a bump that stops the ship, never a crash.
+In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. Left / right banks the ship and the bank turns it; pull the nose up as well to tighten the turn, let go and the wings level: to the horizon near a planet, in space to where they were, and Q / E sets a new level there. At a hover it yaws flat, and with classic steering also in space and on the airless moon. The browser remembers the pitch and steering settings. Near the ground the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. In Newtonian flight the ship keeps its speed and spin until thrust cancels them. Hitting the ground too fast is a bump that stops the ship, never a crash.
 
 Open `dist/index.html` directly in a desktop browser. It is one self-contained file: everything is made in code and it runs offline. Build it once with `pnpm install` and `pnpm run build`.
 

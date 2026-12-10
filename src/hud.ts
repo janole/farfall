@@ -43,8 +43,13 @@ const radarTop = 1500;
 /** How far the target's edge arrow stays above the window's lower edge, clear of the hint or of the glareshield. */
 const edgeInset = { chase: 100, cockpit: 190 };
 
+/** How long a notice shows, and how much of that it fades out over, in milliseconds. */
+const noticeTime = 2200;
+const noticeFade = 500;
+
 let mode: HudMode = "full";
 let debug = false;
+let notice = { text: "", at: -Infinity };
 
 const forward = new Vector3();
 const right = new Vector3();
@@ -68,6 +73,18 @@ export function hudMode(): HudMode
 export function debugShown(): boolean
 {
     return debug;
+}
+
+/** Shows a short notice for a moment, such as a changed setting; also with the HUD off. */
+export function announce(text: string): void
+{
+    notice = { text, at: performance.now() };
+}
+
+function drawNotice(s: number): void
+{
+    const left = notice.at + noticeTime - performance.now();
+    if (left > 0) {write(notice.text, 0, -250 * s, { alpha: Math.min(1, left / noticeFade), size: 20 * s, align: "center" });}
 }
 
 /** Starts listening to the HUD's own keys. */
@@ -396,9 +413,10 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings):
 {
     showCockpit(viewMode() === "cockpit" && mode !== "off");
     beginHud();
+    const s = clamp(Math.min(innerWidth / 1600, innerHeight / 900), 0.6, 2);
+    drawNotice(s);
     if (mode === "off") {return;}
     const full = mode === "full";
-    const s = clamp(Math.min(innerWidth / 1600, innerHeight / 900), 0.6, 2);
     const body = referenceBody();
     const height = heightAboveGround(ship.position);
     const { x, y, z } = relative(body, ship.position);

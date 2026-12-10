@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Quaternion, Vector3 } from "three/webgpu";
+import { Euler, Quaternion, Vector3 } from "three/webgpu";
 
 import { bankTuning } from "../src/bank.ts";
 import { bankAngle, fixedStep, heightAboveGround, makeShip, settleReference, stepShip } from "../src/flight.ts";
@@ -8,11 +8,13 @@ import { speedLimit } from "../src/speed.ts";
 import { desert, groundPoint, home, moon, relative } from "../src/system.ts";
 
 // Assisted flight's left/right: in air it banks and the bank turns the ship, level and without
-// skidding; let go, the wings level; pulled, the turn tightens. Without air, above it and at a
-// hover the ship yaws flat. Every flight starts level over a planet's north pole.
+// skidding; let go, the wings level; pulled, the turn tightens. Without air and above it the plane
+// style goes on banking and the classic style yaws flat, as both do at a hover. Every flight starts
+// over a planet's north pole, level unless it says otherwise.
 
 const degrees = 180 / Math.PI;
-const assisted = { mode: "assisted", gravity: true, air: true };
+const assisted = { mode: "assisted", steering: "plane", gravity: true, air: true };
+const classic = { ...assisted, steering: "classic" };
 
 function level(body, height, speed = speedLimit(height))
 {
@@ -67,11 +69,11 @@ function fullTurn(body, height, input, settings = assisted)
 
 test("in air, left/right banks and turns level, without skidding, at 50 m and 3 km", () =>
 {
-    for (const [height, fastest, slowest] of [[50, 10, 15], [3000, 18, 25]])
+    for (const [height, fastest, slowest, settings] of [[50, 10, 15, assisted], [3000, 18, 25, assisted], [50, 10, 15, classic], [3000, 18, 25, classic]])
     {
         for (const yaw of [1, -1])
         {
-            const { time, gained, steepest, slip, right } = fullTurn(home, height, { yaw });
+            const { time, gained, steepest, slip, right } = fullTurn(home, height, { yaw }, settings);
             assert.equal(right, yaw > 0, "it turns the way it banks");
             assert.ok(time > fastest && time < slowest, `a turn at ${height} m takes ${time.toFixed(1)} s`);
             assert.ok(Math.abs(steepest - bankTuning.bank * degrees) < 2, `it banks ${steepest.toFixed(1)}°`);
@@ -111,13 +113,15 @@ test("the roll into a bank is quick, and let go the wings level from 60° withou
     assert.ok(Math.abs(ship.turnRate) < 0.001, "and the turn stops");
 });
 
-test("without air, above it, at a hover and in Newtonian flight, left/right doesn't bank", () =>
+test("in the classic style without air, and in both at a hover and in Newtonian flight, left/right doesn't bank", () =>
 {
     const flights = [
-        ["on the Moon", level(moon, 1000), {}],
-        ["above the air", level(home, 70_000), {}],
-        ["above the desert planet's air", level(desert, 70_000), {}],
-        ["with the air off", level(home, 1000), {}, { ...assisted, air: false }],
+        ["on the Moon", level(moon, 1000), {}, classic],
+        ["above the air", level(home, 70_000), {}, classic],
+        ["above the desert planet's air", level(desert, 70_000), {}, classic],
+        ["with the air off", level(home, 1000), {}, { ...classic, air: false }],
+        ["at a hover in the classic style", level(home, 200, 0), { throttle: 0 }, classic],
+        ["at a hover over the Moon", level(moon, 200, 0), { throttle: 0 }],
         ["at a hover", level(home, 200, 0), { throttle: 0 }],
         ["in Newtonian flight", level(home, 1000), {}, { ...assisted, mode: "newtonian" }],
     ];
@@ -129,6 +133,55 @@ test("without air, above it, at a hover and in Newtonian flight, left/right does
         assert.ok(Math.abs(bank(ship)) < 3, `it banks ${bank(ship).toFixed(1)}° ${where}`);
         assert.equal(ship.turnRate, 0, where);
         assert.ok(ship.spin.y < -0.55, `it yaws at ${ship.spin.y.toFixed(2)} rad/s ${where}`);
+    }
+});
+
+test("in the plane style the ship banks to turn without air too, at the same rate at every speed", () =>
+{
+    for (const [body, height] of [[moon, 50], [moon, 3000], [home, 40_000]])
+    {
+        const { time, steepest, slip, right } = fullTurn(body, height, { yaw: 1 });
+        assert.ok(right && time > 11 && time < 14, `a turn over ${body.name} at ${height} m takes ${time.toFixed(1)} s`);
+        assert.ok(Math.abs(steepest - bankTuning.bank * degrees) < 2, `it banks ${steepest.toFixed(1)}°`);
+        assert.ok(slip < 2, `it skids by ${slip.toFixed(1)}°`);
+        assert.ok(fullTurn(body, height, { yaw: 1, pitch: 1 }).time < time / 2, "pulling tightens it");
+    }
+});
+
+test("in space the plane style banks against the ship's own level, whichever way it points", () =>
+{
+    for (const pitch of [0, -90, 90, 40])
+    {
+        const ship = level(home, 2_000_000);
+        ship.orientation.setFromEuler(new Euler(pitch / degrees, 0, 0.7));
+        ship.velocity.applyQuaternion(ship.orientation);
+        const top = () => new Vector3(0, 1, 0).applyQuaternion(ship.orientation);
+        const [nose0, top0] = [nose(ship), top()];
+        fly(ship, 3, { yaw: 1 });
+        assert.ok(Math.abs(top().angleTo(top0) * degrees - 60) < 1, "it banks 60° from where it was level");
+        assert.ok(nose(ship).angleTo(nose0) > 1, "and turns");
+        fly(ship, 2, {});
+        assert.ok(top().angleTo(top0) < 0.02, "let go, it rolls back to its level");
+
+        // A free roll takes the level along: the ship stays where it is let go.
+        const nose1 = nose(ship);
+        fly(ship, 1.5, { roll: 1 });
+        const let1 = top();
+        fly(ship, 2, {});
+        assert.ok(top().angleTo(top0) > 1.5, "a free roll isn't undone");
+        assert.ok(top().angleTo(let1) * degrees < 25, "it only coasts out");
+        assert.ok(nose(ship).angleTo(nose1) * degrees < 2, "and keeps its aim");
+    }
+});
+
+test("a full barrel roll let go near the ground just stops level", () =>
+{
+    for (const body of [home, moon])
+    {
+        const ship = level(body, 1500);
+        fly(ship, 4.7, { roll: 1 });
+        fly(ship, 1.5, {});
+        assert.ok(Math.abs(bank(ship)) < 2, `it ends banked ${bank(ship).toFixed(1)}° over ${body.name}`);
     }
 });
 

@@ -6,7 +6,9 @@ import type { WorldVec } from "./world.ts";
 // the bank turns the heading, as a plane's lift would; pulling up rolls deeper, so the pitch tightens
 // the turn instead of climbing. It takes over from the flat yaw of space where the planet's own air
 // is thick enough and the ship flies forward. Tuned by feel, not an aerodynamic model. Every value
-// that shapes it is in `bankTuning`. Nothing here touches three.js.
+// that shapes it is in `bankTuning`. In the plane steering style it goes on without air, at one turn
+// rate whatever the speed, and in space, where there is no horizon, against a level the ship carries
+// along (src/flight.ts). Nothing here touches three.js.
 
 const degree = Math.PI / 180;
 
@@ -26,6 +28,12 @@ export const bankTuning = {
     /** The slowest and fastest turn a full bank gives, whatever the speed, in rad/s. */
     slowestTurn: 0.3,
     fastestTurn: 0.7,
+    /** The turn a full bank gives without air, in rad/s: about the air's at 80 m/s. */
+    spaceTurn: 0.5,
+    /** How quickly the ship's own level swings to the planet's horizon where that is half faded, per second. */
+    horizonPull: 1,
+    /** How quickly a free roll takes the ship's own level along. */
+    freeRollLag: 0.1,
     /** How quickly the turn follows the bank. */
     turnLag: 0.1,
     /** The air density, relative to the home planet's at its radius, below which the ship yaws flat and above which it fully banks. */
@@ -64,11 +72,12 @@ export function wantedBank(yaw: number, pitch: number): number
     return yaw * (bankTuning.bank + Math.max(pitch, 0) * (bankTuning.pulledBank - bankTuning.bank));
 }
 
-/** The heading's turn rate from a bank at a speed, in rad/s, positive to the right; none with the wings level either way up. */
-export function bankedTurn(bank: number, speed: number): number
+/** The heading's turn rate from a bank at a speed and a share of thick air, in rad/s, positive to the right; none with the wings level either way up. */
+export function bankedTurn(bank: number, speed: number, air: number): number
 {
     const natural = bankTuning.pull * Math.tan(bankTuning.bank) / Math.max(speed, 1);
-    const full = Math.max(bankTuning.slowestTurn, Math.min(bankTuning.fastestTurn, natural));
+    const inAir = Math.max(bankTuning.slowestTurn, Math.min(bankTuning.fastestTurn, natural));
+    const full = bankTuning.spaceTurn + (inAir - bankTuning.spaceTurn) * air;
     // By the sine rather than the tangent: a shallow bank already turns, and past a full bank it adds no more.
     const share = Math.sin(bank) / Math.sin(bankTuning.bank);
     return full * Math.max(-1, Math.min(1, share));
