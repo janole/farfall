@@ -18,6 +18,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | P | | Pitch: plane (up dives, the default) or direct (up climbs), for keys, stick and mouse |
 | V | | Steering: plane (banks to turn everywhere, the default) or classic (flat yaw outside air) |
 | C | Y | Chase / cockpit view |
+| K | | Next ship design: the player's ship and the three enemy types, to look at |
 | 1–5 | | Jump to 50 m, 1 km, 10 km, 100 km or 2,000 km above the ground |
 | 6 / 7 / 8 | | Jump high above the north pole of the home planet, its moon or the second planet |
 | N | D-pad right | Next target planet |

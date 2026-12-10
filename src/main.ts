@@ -3,7 +3,7 @@ import "./scenery.ts";
 import { Quaternion, Vector3 } from "three/webgpu";
 
 import type { SceneClock } from "./clock.ts";
-import { advanceClock, setClock } from "./clock.ts";
+import { advanceClock, clock, setClock } from "./clock.ts";
 import { drawFrame, resetCloudHistory } from "./cloud-pass.ts";
 import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
@@ -21,7 +21,8 @@ import { loadPreferences, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, finishFrame, scene, startRenderer, toScreen } from "./renderer.ts";
-import { makeShipModel } from "./ship-model.ts";
+import type { ShipDesignName } from "./ship-model.ts";
+import { makeShipModel, shipDesignNames } from "./ship-model.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
@@ -35,7 +36,8 @@ import { addBody } from "./world.ts";
 // The frame loop: read the controls, step the flight model at a fixed 60 Hz, draw the pose between
 // the last two steps, and draw the HUD. The ship starts 2,000 km above the home planet's north
 // pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
-// above each planet's north pole, N picks the next target and T moves the sun.
+// above each planet's north pole, N picks the next target, T moves the sun and K swaps the ship
+// for the next design.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -85,6 +87,10 @@ interface CheckHandle {
     setTarget: (name: string) => void;
     /** Shows the full HUD, a minimal one or none. */
     setHud: (mode: HudMode) => void;
+    /** Every ship design's name, the player's first. */
+    shipDesigns: readonly ShipDesignName[];
+    /** Flies the ship of a design. */
+    setShipDesign: (name: ShipDesignName) => void;
     /**
      * Holds the loop and poses a fixed cloud view (src/cloud-poses.ts) in the cockpit view, with the
      * clock and sun fixed, then draws until the planet has loaded; resolves to the sun's angle and its
@@ -124,9 +130,37 @@ const ship = makeShip(abovePole(home, jumpHeights[4]), noseDown);
 const previous = makeShip(ship.position);
 copyShip(ship, previous);
 const pose = makeShip(ship.position);
-const model = makeShipModel();
-scene.add(model);
-const modelBody = addBody(model, ship.position);
+const models = new Map(shipDesignNames.map(name => [name, makeShipModel(name)]));
+let design: ShipDesignName = "kestrel";
+let model = models.get(design) ?? makeShipModel(design);
+scene.add(model.object);
+const modelBody = addBody(model.object, ship.position);
+
+function setShipDesign(name: ShipDesignName): void
+{
+    const next = models.get(name);
+    if (!next) {throw new Error(`No ship design named ${name}.`);}
+    scene.remove(model.object);
+    design = name;
+    model = next;
+    scene.add(model.object);
+    modelBody.object = model.object;
+}
+
+function nextShipDesign(): void
+{
+    setShipDesign(shipDesignNames[(shipDesignNames.indexOf(design) + 1) % shipDesignNames.length] ?? "kestrel");
+    announce(`SHIP ${design.toUpperCase()}`);
+}
+
+// Puts the model at the drawn pose, behind it the camera, and sets the engines and lights.
+function placeShip(dt: number): void
+{
+    modelBody.position = pose.position;
+    model.object.quaternion.copy(pose.orientation);
+    placeView(pose, model.object, dt);
+    model.update(throttle, clock.play, toScene(pose.position).length());
+}
 
 function stop(): void
 {
@@ -188,6 +222,7 @@ function act(action: Action): void
     else if (action === "target") {cycleTarget();}
     else if (action === "pitch") {togglePitch();}
     else if (action === "steering") {toggleSteering();}
+    else if (action === "ship") {nextShipDesign();}
     else if (action.startsWith("planet")) {jumpTo(planets[Number(action.slice(6)) - 1] ?? home);}
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
@@ -304,9 +339,7 @@ function frame(now: number): void
         accumulator -= fixedStep;
     }
     interpolate(previous, ship, accumulator / fixedStep, pose);
-    modelBody.position = pose.position;
-    model.quaternion.copy(pose.orientation);
-    placeView(pose, model, dt);
+    placeShip(dt);
     writeDebug();
     updateHint();
     draw(dt);
@@ -316,9 +349,7 @@ function frame(now: number): void
 function drawShip(): void
 {
     copyShip(ship, pose);
-    modelBody.position = pose.position;
-    model.quaternion.copy(pose.orientation);
-    placeView(pose, model, Infinity);
+    placeShip(Infinity);
     draw(fixedStep);
 }
 
@@ -402,6 +433,8 @@ window.farfall = {
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,
     setHud,
+    shipDesigns: shipDesignNames,
+    setShipDesign,
     cloudPose,
     setCloudDebug,
     finish: finishFrame,

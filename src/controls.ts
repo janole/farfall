@@ -8,7 +8,7 @@ import type { FlightInput } from "./flight.ts";
 // out as a queue of actions, read once per frame.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
+export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
 
 const actionKeys: Partial<Record<string, Action>> = {
     KeyM: "mode",
@@ -20,6 +20,7 @@ const actionKeys: Partial<Record<string, Action>> = {
     KeyN: "target",
     KeyP: "pitch",
     KeyV: "steering",
+    KeyK: "ship",
     Digit1: "jump1",
     Digit2: "jump2",
     Digit3: "jump3",
