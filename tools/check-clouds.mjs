@@ -8,13 +8,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // start sun (37°) and at sunset, saves screenshots of the normal picture and every cloud debug view,
 // and prints per view the frame time with the clouds on and off and four measures:
 //
-// - hand-over: the luminance jump where the near march fades into the shell (45 to 70 km), from
+// - hand-over: the luminance jump where the near march fades into the painted far clouds (30 to 50 km), from
 //   the `handover` view: the normal picture's luminance a few pixels either side of the first place
 //   in each column where the two give as much of a pixel's alpha, mean |near - far| and the signed mean;
 // - silhouette: the clouds' alpha a pixel either side of the edge between sky-shell and haze
 //   (ground) pixels in each column, from the `skyground` view, mean |sky - ground|, apart for edges
 //   whose clouds on both sides come from the near march (in front of the edge, should agree) and
-//   from the shell (the limb; the layer may be thinner than a pixel there);
+//   from the painting (the limb; the layer may be thinner than a pixel there);
 // - deck (tops only): the standard deviation of the luminance of the opaque deck (alpha > 0.9), with
 //   the dither off;
 // - ghosting (descent only): the mean frame-to-frame luminance difference over 60 frames while flying
@@ -33,9 +33,9 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const gamePage = pathToFileURL(root + "dist/index.html").href;
 const viewport = { width: 960, height: 540 };
 
-const allViews = ["far", "distant", "orbit", "limb", "high", "descent", "tops", "inside", "under", "ground"];
+const allViews = ["far", "distant", "orbit", "hundred", "limb", "high", "descent", "tops", "inside", "under", "ground"];
 const allSuns = ["37", "sunset"];
-const debugModes = ["alpha", "steps", "lighting", "skyground", "nodither", "handover", "history", "shell", "volume"];
+const debugModes = ["alpha", "steps", "lighting", "skyground", "nodither", "handover", "history"];
 // Draws before a picture counts: two rounds of the four-frame march after the history is full.
 const settle = 16;
 
@@ -128,13 +128,13 @@ try {
                 const split = view("handover");
                 const normal = view("nodither");
                 f.setCloudDebug("off");
-                // first: the near march gives most of a cloudy pixel's alpha; second: the shell.
+                // first: the near march gives most of a cloudy pixel's alpha; second: the painting.
                 const kind = i => split.r[i] + split.b[i] < 0.3 ? null : (split.r[i] > split.b[i] ? "first" : "second");
                 const pairs = acrossEdges(split, kind, i => normal.lum[i]);
                 return { columns: pairs.length, jump: mean(pairs.map(([near, far]) => Math.abs(near - far))), signed: mean(pairs.map(([near, far]) => near - far)) };
             },
             // Split by what gives the alpha on both sides: the near march (a cloud in front of the
-            // edge, where the two should agree) or the shell (the limb, where the layer can be
+            // edge, where the two should agree) or the painting (the limb, where the layer can be
             // thinner than the pixel gap, so part of a difference there is real).
             silhouette() {
                 const sides = view("skyground");
