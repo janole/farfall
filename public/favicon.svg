@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-7 -7.6 14 14">
+    <!-- The Kestrel seen from above, nose up, in its palette roles; thickened to read at 16 px. -->
+    <rect x="-7" y="-7.6" width="14" height="14" rx="2" fill="#05060c"/>
+    <path fill="#b4bcc8" d="M1 -0.8 5.6 2.6 5.6 4.2 1 4.8ZM-1 -0.8-5.6 2.6-5.6 4.2-1 4.8Z"/>
+    <path fill="#b4bcc8" d="M0.4 -7.2 0.85 -5.4 1.3 -3 1.4 0 1.55 3 1.3 5.4-1.3 5.4-1.55 3-1.4 0-1.3 -3-0.85 -5.4-0.4 -7.2Z"/>
+    <path fill="#3fb8e8" d="M0.6 2.2 1.75 3.9 1.75 5.4 0.6 5.4ZM-0.6 2.2-1.75 3.9-1.75 5.4-0.6 5.4ZM3.9 1.35 5.6 2.6 5.6 4.2 3.9 4.42ZM-3.9 1.35-5.6 2.6-5.6 4.2-3.9 4.42Z"/>
+    <path fill="#1d3a52" d="M0 -3.8 0.85 -2.6 0.9 -0.8 0.4 0.6-0.4 0.6-0.9 -0.8-0.85 -2.6Z"/>
+    <path fill="#7fc8ff" d="M-1.1 5.4h2.2v0.9h-2.2Z"/>
+</svg>
