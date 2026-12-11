@@ -1,4 +1,13 @@
-# Farfall
+<h1 align="center">Farfall</h1>
+
+<p align="center">
+  <a href="https://github.com/janole/farfall/actions/workflows/pages.yml"><img src="https://github.com/janole/farfall/actions/workflows/pages.yml/badge.svg" alt="Pages"></a>
+  <a href="https://github.com/janole/farfall/actions/workflows/ci.yml"><img src="https://github.com/janole/farfall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+</p>
+
+<h3 align="center"><a href="https://janole.github.io/farfall/">▶ Play in your browser</a></h3>
+
+<p align="center">Desktop browser with WebGPU or WebGL 2, and a keyboard (mouse or gamepad optional).</p>
 
 A 3D sci-fi flight simulator for the browser: fly a ship through deep space and down to the surface of a planet.
 
@@ -39,6 +48,7 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 - `pnpm run build` writes the playable game to `dist/` as a static site with relative paths, and `pnpm run preview` serves it. `dist/` is not committed.
 - `pnpm run ok` runs what a change must pass: build, a check that `dist/` stays under 1 MB gzipped, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
 - `pnpm run boot:check` serves the built page locally, with every other request blocked, in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs all three; locally they are run by hand.
+- `.github/workflows/pages.yml` builds the game and publishes it to GitHub Pages on every push to `main`.
 
 `AGENTS.md` holds the rules for changes.
 
