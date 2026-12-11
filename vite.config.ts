@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 // The planet worker imports shared modules, so it is bundled as an ES module worker.
 export default defineConfig({
     base: "./",
-    // size:check owns the budget for the whole of dist/, so the per-chunk warning is only noise.
+    // size:check reports the size of the whole of dist/, so the per-chunk warning is only noise.
     build: { target: "es2022", modulePreload: { polyfill: false }, chunkSizeWarningLimit: 1024 },
     worker: { format: "es" },
 });
