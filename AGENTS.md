@@ -6,10 +6,11 @@ Before finishing any code, package metadata or behavior-affecting
 change, run:
 
 ```bash
-pnpm run ok  # => build + typecheck + lint:fix + test
+pnpm run ok  # => build + size:check + typecheck + lint:fix + test
 ```
 
-`pnpm run qa` is the same without `--fix`. `pnpm run test` runs the Node
+`pnpm run qa` is the same without `--fix`. `size:check` gzips every file in
+`dist/`, prints the total and the largest files, and fails over 1 MB. `pnpm run test` runs the Node
 tests in `test/` without a browser: every planet's heights follow from its
 seed alone, patches of different planets never share a key, the reference
 body hands over once each way just past the halfway point, neighbouring
@@ -27,8 +28,8 @@ rather than while iterating, and not in parallel with other sessions' checks:
 
 - `pnpm run test:browser` - every browser check together.
 - `boot:check` - when a change touches startup, the renderer setup, the page
-  or the build. It opens the built page offline on the default backend and
-  on the forced WebGL 2 fallback.
+  or the build. It opens the built page, served locally with every other
+  request blocked, on the default backend and on the forced WebGL 2 fallback.
 - `descent:check` - when a change touches the flight model, the planet, its
   worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
   down to 50 m on WebGL 2 and fails on page errors, a state that is not a
@@ -57,7 +58,7 @@ rather than while iterating, and not in parallel with other sessions' checks:
 They need Chromium once: `pnpm exec playwright install chromium`. CI runs
 `pnpm run qa:ci`, which is `qa` plus `test:browser`. Headless Chromium has no
 WebGPU here, so the checks cover the WebGL 2 fallback; look at WebGPU in a
-real browser. For a look, prefer a screenshot of the built `dist/index.html`
+real browser. For a look, prefer a screenshot of the built game in `pnpm run preview`
 in a real browser.
 
 For documentation-only changes, do not run the full gate by default.
@@ -73,8 +74,10 @@ Farfall is one browser game in a single root package, not a workspace:
 
 ## Ground Rules
 
-- **Keep the double-click launch.** `pnpm run build` must produce one
-  self-contained `dist/index.html` that opens from a file with networking off.
+- **A static site under 1 MB.** `pnpm run build` writes a static site to
+  `dist/` with relative paths that works from any subpath (GitHub Pages
+  serves it at `/farfall/`). It requests nothing but its own files.
+  Everything in `dist/` stays under 1 MB gzipped (`size:check`).
 - **Three.js as the renderer, no game engine.** It is used through
   `three/webgpu` (`WebGPURenderer`, node materials, TSL for shaders), which
   draws with WebGPU and falls back to WebGL 2. Everything must work on both;

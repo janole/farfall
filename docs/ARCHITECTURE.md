@@ -23,7 +23,7 @@
 - `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed, relief, kind and sea level, cube-sphere mapping, seeded height noise with craters, canyons and dunes per kind, and the patch builder, with the slopes worked out from the noise itself. No three.js, so it runs in the worker and in Node.
 - `src/surface.ts` - the climate noise a vertex carries for the ground's colour, and the level its shading stops getting finer at. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
-- `src/planet-worker.ts` - the worker that builds patches; bundled inline into the page.
+- `src/planet-worker.ts` - the worker that builds patches; bundled as its own file.
 - `src/relief.ts` - the height function of `src/terrain.ts` again in TSL, per pixel: it adds the noise octaves, craters, canyons and dunes that lie between what a patch's vertices carry and what a pixel can show.
 - `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas tinted by depth, beaches, biomes, snow and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet.
 - `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, and glossy water with a sun glint, sky reflection and foam; and a copy of each that dissolves a patch in or out during a cross-fade.

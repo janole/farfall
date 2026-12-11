@@ -1,10 +1,10 @@
 import { defineConfig } from "vite";
-import { viteSingleFile } from "vite-plugin-singlefile";
 
-// Browsers refuse module scripts loaded from file:// URLs, so the build inlines the scripts
-// and stylesheet into one dist/index.html that still opens with a double-click.
+// Relative paths, so the same dist/ works at any subpath (GitHub Pages serves it at /farfall/).
+// The planet worker imports shared modules, so it is bundled as an ES module worker.
 export default defineConfig({
     base: "./",
-    plugins: [viteSingleFile()],
-    build: { target: "es2022", modulePreload: { polyfill: false } },
+    // size:check owns the budget for the whole of dist/, so the per-chunk warning is only noise.
+    build: { target: "es2022", modulePreload: { polyfill: false }, chunkSizeWarningLimit: 1024 },
+    worker: { format: "es" },
 });

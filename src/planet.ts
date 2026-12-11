@@ -3,7 +3,7 @@ import { BufferAttribute, BufferGeometry, Frustum, Mesh, Sphere } from "three/we
 import type { GroundMaterials } from "./ground.ts";
 import { makeGround, patchFade, placePatch } from "./ground.ts";
 import { eye } from "./origin.ts";
-import PlanetWorker from "./planet-worker.ts?worker&inline";
+import PlanetWorker from "./planet-worker.ts?worker";
 import type { QuadNode } from "./quadtree.ts";
 import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";

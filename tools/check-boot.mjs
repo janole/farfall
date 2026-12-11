@@ -1,20 +1,19 @@
 import { chromium } from "playwright";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { serveDist } from "./serve-dist.mjs";
 
-// Opens the built single-file game from a file with networking off, the way a player
-// double-clicks it, and fails on page errors, a missing handle, a canvas that doesn't fill the
-// window, a blank frame, or a `?renderer=webgl` that doesn't end up on WebGL. The canvas is read
-// back in the same task that draws it, before the browser clears it, by copying it into a 2D
-// canvas.
-const root = fileURLToPath(new URL("../", import.meta.url));
-const gamePage = pathToFileURL(root + "dist/index.html").href;
+// Opens the built game, served locally with every other request blocked, and fails on page
+// errors, a missing handle, a canvas that doesn't fill the window, a blank frame, or a
+// `?renderer=webgl` that doesn't end up on WebGL. The canvas is read back in the same task that
+// draws it, before the browser clears it, by copying it into a 2D canvas.
 const viewport = { width: 960, height: 540 };
 
+const server = await serveDist();
+const gamePage = server.origin + "/index.html";
 // Software WebGL, so the check also runs on machines without a GPU, such as CI.
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 try {
-    const context = await browser.newContext({ offline: true, viewport });
-    await context.route(url => !url.href.startsWith("file:"), route => route.abort());
+    const context = await browser.newContext({ viewport });
+    await context.route(url => url.origin !== server.origin, route => route.abort());
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error));
@@ -49,4 +48,5 @@ try {
     console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, no page errors`);
 } finally {
     await browser.close();
+    await server.close();
 }

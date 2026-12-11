@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { serveDist } from "./serve-dist.mjs";
 
 // Flies the built game from 50 m above the home planet to 50 m above the desert planet and back
 // through the `window.farfall` hooks, with the frame loop held so only the check steps and draws.
@@ -10,14 +10,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // reference body not handing over exactly once per leg, or a ground point near the resting ship
 // moving more than half a pixel over 120 frames at either end. Leg times are printed. Frame times
 // are not budgeted: headless Chromium renders in software.
-const root = fileURLToPath(new URL("../", import.meta.url));
-const gamePage = pathToFileURL(root + "dist/index.html").href;
 const viewport = { width: 960, height: 540 };
 
+const server = await serveDist();
+const gamePage = server.origin + "/index.html";
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 try {
-    const context = await browser.newContext({ offline: true, viewport });
-    await context.route(url => !url.href.startsWith("file:"), route => route.abort());
+    const context = await browser.newContext({ viewport });
+    await context.route(url => url.origin !== server.origin, route => route.abort());
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error));
@@ -196,4 +196,5 @@ try {
         + `${result.frames} frames drawn in software, CPU time per draw median ${result.medianFrameMs.toFixed(1)} ms, worst ${result.worstFrameMs.toFixed(1)} ms (not budgeted)`);
 } finally {
     await browser.close();
+    await server.close();
 }

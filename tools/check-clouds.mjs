@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { serveDist } from "./serve-dist.mjs";
 
 // Poses the built game at each fixed cloud view (`window.farfall.cloudPose`) on WebGL 2, at the
 // start sun (37°) and at sunset, saves screenshots of the normal picture and every cloud debug view,
@@ -29,8 +29,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // test:browser or CI. Screenshots go to --out <dir> (default a new folder in the system's tmp dir);
 // --views and --suns pick a subset (comma-separated), --frames sets the frames timed per case and
 // --shots skips the timing and measures.
-const root = fileURLToPath(new URL("../", import.meta.url));
-const gamePage = pathToFileURL(root + "dist/index.html").href;
 const viewport = { width: 960, height: 540 };
 
 const allViews = ["far", "distant", "orbit", "hundred", "limb", "high", "descent", "tops", "inside", "under", "ground"];
@@ -51,10 +49,12 @@ const frames = Number(option("frames") ?? 15);
 const shotsOnly = args.includes("--shots");
 mkdirSync(out, { recursive: true });
 
+const server = await serveDist();
+const gamePage = server.origin + "/index.html";
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 try {
-    const context = await browser.newContext({ offline: true, viewport });
-    await context.route(url => !url.href.startsWith("file:"), route => route.abort());
+    const context = await browser.newContext({ viewport });
+    await context.route(url => url.origin !== server.origin, route => route.abort());
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error));
@@ -242,4 +242,5 @@ try {
     console.log("clouds: luminance and alpha are linear 0-1; hand-over and silhouette use the first edge in each column.");
 } finally {
     await browser.close();
+    await server.close();
 }

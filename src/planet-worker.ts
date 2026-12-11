@@ -3,7 +3,7 @@ import type { PatchRequest } from "./terrain.ts";
 import { buildPatch } from "./terrain.ts";
 
 // Builds the planets' patches off the main thread, one request at a time, and hands the vertex arrays
-// back without copying them. Bundled inline into the page so the game stays one file.
+// back without copying them.
 
 addEventListener("message", (event: MessageEvent<PatchRequest>) =>
 {
