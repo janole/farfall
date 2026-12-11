@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { serveDist } from "./serve-dist.mjs";
 
 // Flies the built game from 2,000 km above the home planet's north pole down to 50 m above the ground through
 // the `window.farfall` hooks, with the frame loop held so only the check steps and draws. It fails
@@ -8,14 +8,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // pixel over 120 frames. At 100 km, 10 km, 1 km and 50 m it lets the planet finish loading before
 // counting, and at 50 m it also looks level in four headings, where the most patches show. Frame
 // times are printed, not budgeted: headless Chromium renders in software.
-const root = fileURLToPath(new URL("../", import.meta.url));
-const gamePage = pathToFileURL(root + "dist/index.html").href;
 const viewport = { width: 960, height: 540 };
 
+const server = await serveDist();
+const gamePage = server.origin + "/index.html";
 const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
 try {
-    const context = await browser.newContext({ offline: true, viewport });
-    await context.route(url => !url.href.startsWith("file:"), route => route.abort());
+    const context = await browser.newContext({ viewport });
+    await context.route(url => url.origin !== server.origin, route => route.abort());
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error));
@@ -176,4 +176,5 @@ try {
         + `${result.frames} frames drawn in software, CPU time per draw median ${result.medianFrameMs.toFixed(1)} ms, worst ${result.worstFrameMs.toFixed(1)} ms (not budgeted)`);
 } finally {
     await browser.close();
+    await server.close();
 }

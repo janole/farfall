@@ -2,7 +2,7 @@
   "name": "farfall",
   "private": true,
   "version": "0.1.0",
-  "description": "A 3D sci-fi flight simulator from deep space down to planet surfaces, built into one self-contained HTML file.",
+  "description": "A 3D sci-fi flight simulator in your browser, from deep space down to planet surfaces.",
   "license": "FSL-1.1-ALv2",
   "author": "Jan Ole Suhr",
   "type": "module",
@@ -13,13 +13,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "size:check": "node tools/check-size.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
     "lint": "eslint . --cache --cache-strategy content",
     "lint:fix": "eslint . --cache --cache-strategy content --fix",
     "test": "node --test --disable-warning=ExperimentalWarning \"test/*.test.mjs\"",
-    "ok": "pnpm run build && pnpm run typecheck && pnpm run lint:fix && pnpm run test",
-    "qa": "pnpm run build && pnpm run typecheck && pnpm run lint && pnpm run test",
+    "ok": "pnpm run build && pnpm run size:check && pnpm run typecheck && pnpm run lint:fix && pnpm run test",
+    "qa": "pnpm run build && pnpm run size:check && pnpm run typecheck && pnpm run lint && pnpm run test",
     "qa:ci": "pnpm run qa && pnpm run test:browser",
     "test:browser": "vite build && node tools/check-boot.mjs && node tools/check-descent.mjs && node tools/check-travel.mjs",
     "boot:check": "vite build && node tools/check-boot.mjs",
@@ -38,8 +39,7 @@
     "playwright": "1.65.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.74.0",
-    "vite": "8.4.0",
-    "vite-plugin-singlefile": "2.3.4"
+    "vite": "8.4.0"
   },
   "dependencies": {
     "three": "0.187.0"

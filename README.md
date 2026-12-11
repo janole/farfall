@@ -28,7 +28,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 
 In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. Left / right banks the ship and the bank turns it; pull the nose up as well to tighten the turn, let go and the wings level: to the horizon near a planet, in space to where they were, and Q / E sets a new level there. At a hover it yaws flat, and with classic steering also in space and on the airless moon. The browser remembers the pitch and steering settings. Near the ground the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. In Newtonian flight the ship keeps its speed and spin until thrust cancels them. Hitting the ground too fast is a bump that stops the ship, never a crash.
 
-Open `dist/index.html` directly in a desktop browser. It is one self-contained file: everything is made in code and it runs offline. Build it once with `pnpm install` and `pnpm run build`.
+It runs in a desktop browser and everything in it is made in code. To play locally, run `pnpm install`, then `pnpm run dev`, or `pnpm run build && pnpm run preview` for the built game.
 
 ## Working on the game
 
@@ -36,12 +36,14 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 
 - Node 22 or newer and [pnpm](https://pnpm.io) (pinned in `package.json`; `corepack enable` picks it up). Run `pnpm install` once, then `pnpm exec playwright install chromium` for the browser checks.
 - `pnpm run dev` starts a local dev server.
-- `pnpm run build` writes the playable game to `dist/index.html`, with every script and the stylesheet inlined so it opens from a file. `dist/` is not committed.
-- `pnpm run ok` runs what a change must pass: build, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
-- `pnpm run boot:check` opens the built page offline in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs all three; locally they are run by hand.
+- `pnpm run build` writes the playable game to `dist/` as a static site with relative paths, and `pnpm run preview` serves it. `dist/` is not committed.
+- `pnpm run ok` runs what a change must pass: build, a check that `dist/` stays under 1 MB gzipped, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
+- `pnpm run boot:check` serves the built page locally, with every other request blocked, in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs all three; locally they are run by hand.
 
 `AGENTS.md` holds the rules for changes.
 
 ## License
 
 Farfall is licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE) (FSL-1.1-ALv2). Each release becomes available under Apache 2.0 two years after it is published.
+
+Third-party software: [three.js](https://github.com/mrdoob/three.js), MIT License.

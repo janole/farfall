@@ -1,6 +1,6 @@
-// Vite turns an import with this suffix into a worker bundled inline into the page.
-declare module "*?worker&inline"
+// Vite turns an import with this suffix into a worker bundled as its own file.
+declare module "*?worker"
 {
-    const InlineWorker: new () => Worker;
-    export default InlineWorker;
+    const BundledWorker: new () => Worker;
+    export default BundledWorker;
 }
