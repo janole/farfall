@@ -10,7 +10,7 @@ pnpm run ok  # => build + size:check + typecheck + lint:fix + test
 ```
 
 `pnpm run qa` is the same without `--fix`. `size:check` gzips every file in
-`dist/`, prints the total and the largest files, and fails over 1 MB. `pnpm run test` runs the Node
+`dist/` and prints the total and the largest files; it never fails. `pnpm run test` runs the Node
 tests in `test/` without a browser: every planet's heights follow from its
 seed alone, patches of different planets never share a key, the reference
 body hands over once each way just past the halfway point, neighbouring
@@ -74,10 +74,12 @@ Farfall is one browser game in a single root package, not a workspace:
 
 ## Ground Rules
 
-- **A static site under 1 MB.** `pnpm run build` writes a static site to
-  `dist/` with relative paths that works from any subpath (GitHub Pages
-  serves it at `/farfall/`). It requests nothing but its own files.
-  Everything in `dist/` stays under 1 MB gzipped (`size:check`).
+- **A static site, sized for playability.** `pnpm run build` writes a
+  static site to `dist/` with relative paths that works from any subpath
+  (GitHub Pages serves it at `/farfall/`). It requests nothing but its own
+  files. There is no fixed size cap: `dist/` may grow when that makes a
+  better game, as long as it still starts quickly. Say in the PR when a
+  change grows the gzipped total from `size:check` noticeably.
 - **Three.js as the renderer, no game engine.** It is used through
   `three/webgpu` (`WebGPURenderer`, node materials, TSL for shaders), which
   draws with WebGPU and falls back to WebGL 2. Everything must work on both;

@@ -46,7 +46,7 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 - Node 22 or newer and [pnpm](https://pnpm.io) (pinned in `package.json`; `corepack enable` picks it up). Run `pnpm install` once, then `pnpm exec playwright install chromium` for the browser checks.
 - `pnpm run dev` starts a local dev server.
 - `pnpm run build` writes the playable game to `dist/` as a static site with relative paths, and `pnpm run preview` serves it. `dist/` is not committed.
-- `pnpm run ok` runs what a change must pass: build, a check that `dist/` stays under 1 MB gzipped, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
+- `pnpm run ok` runs what a change must pass: build, a report of the gzipped size of `dist/`, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
 - `pnpm run boot:check` serves the built page locally, with every other request blocked, in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs all three; locally they are run by hand.
 - `.github/workflows/pages.yml` builds the game and publishes it to GitHub Pages on every push to `main`.
 
