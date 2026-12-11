@@ -1,5 +1,5 @@
 import type { Object3D } from "three/webgpu";
-import { BoxGeometry, BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Points, PointsMaterial, Quaternion, Vector3 } from "three/webgpu";
+import { BoxGeometry, BufferAttribute, BufferGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Points, PointsMaterial, Quaternion, Vector3 } from "three/webgpu";
 
 import { color } from "./palette.ts";
 import { scene } from "./renderer.ts";
@@ -8,9 +8,8 @@ import type { WorldVec } from "./world.ts";
 import { addBody, worldVec } from "./world.ts";
 
 // What there is to fly over besides the planets themselves: a field of rock pillars within 20 km of
-// the home planet's north pole to judge speed and height by near the ground, and marker boxes half
-// sunk into the ground 2 km, 50 km and 500 km from the pole, big enough to aim at from orbit, and
-// the stars. The sun and the atmosphere are in src/sky.ts.
+// the home planet's north pole to judge speed and height by near the ground,
+// and the stars. The sun and the atmosphere are in src/sky.ts.
 
 // A cheap deterministic hash to [0, 1), so the stars and rocks sit in the same place on every machine.
 function hash(n: number): number
@@ -84,13 +83,7 @@ function makeRocks(count: number, radius: number): InstancedMesh
 }
 
 const pole = groundSpot(0, 0, new Quaternion());
-const markerMaterial = new MeshBasicMaterial({ color: color("marker") });
 
 add(makeRocks(4000, 20_000), pole);
-for (const [distance, size] of [[2000, 200], [50_000, 5000], [500_000, 50_000]] as const)
-{
-    const probe = new Mesh(new BoxGeometry(size, size, size), markerMaterial);
-    add(probe, groundSpot(distance, 0, probe.quaternion));
-}
 
 scene.add(makeStars(starPositions));

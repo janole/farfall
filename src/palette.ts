@@ -53,7 +53,6 @@ const roles = {
     navLeft: 0xff3030,
     navRight: 0x30ff6a,
     navStrobe: 0xffffff,
-    marker: 0xff4fd8,
     hud: 0x6dffa4,
     hudTarget: 0xffc861,
     hudEdge: 0x02100a,
