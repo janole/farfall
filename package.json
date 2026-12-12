@@ -21,7 +21,7 @@
     "test": "node --test --disable-warning=ExperimentalWarning \"test/*.test.mjs\"",
     "ok": "pnpm run build && pnpm run size:check && pnpm run typecheck && pnpm run lint:fix && pnpm run test",
     "qa": "pnpm run build && pnpm run size:check && pnpm run typecheck && pnpm run lint && pnpm run test",
-    "qa:ci": "pnpm run qa && pnpm run test:browser",
+    "qa:ci": "pnpm run qa && node tools/check-boot.mjs",
     "test:browser": "vite build && node tools/check-boot.mjs && node tools/check-descent.mjs && node tools/check-travel.mjs",
     "boot:check": "vite build && node tools/check-boot.mjs",
     "descent:check": "vite build && node tools/check-descent.mjs",

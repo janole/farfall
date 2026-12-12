@@ -47,7 +47,7 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 - `pnpm run dev` starts a local dev server.
 - `pnpm run build` writes the playable game to `dist/` as a static site with relative paths, and `pnpm run preview` serves it. `dist/` is not committed.
 - `pnpm run ok` runs what a change must pass: build, a report of the gzipped size of `dist/`, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
-- `pnpm run boot:check` serves the built page locally, with every other request blocked, in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs all three; locally they are run by hand.
+- `pnpm run boot:check` serves the built page locally, with every other request blocked, in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs only the boot check, since the flights take far longer than its time limit on a hosted runner; run the others by hand.
 - `.github/workflows/pages.yml` builds the game and publishes it to GitHub Pages on every push to `main`.
 
 `AGENTS.md` holds the rules for changes.
