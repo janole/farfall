@@ -30,6 +30,7 @@ import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
 import { cycleTarget, setTarget, targetBody, targetRange } from "./target.ts";
+import { updateTraffic } from "./traffic.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
@@ -160,7 +161,7 @@ function placeShip(dt: number): void
     modelBody.position = pose.position;
     model.object.quaternion.copy(pose.orientation);
     placeView(pose, model.object, dt);
-    if (model.object.visible) {updateShipLight(referenceBody(), pose.position, atmosphereShown());}
+    updateShipLight(referenceBody(), pose.position, atmosphereShown());
     model.update(throttle, clock.play, toScene(pose.position).length());
 }
 
@@ -308,7 +309,7 @@ function updateHint(): void
 
 function draw(dt: number): void
 {
-    drawHud(pose, throttle, settings);
+    drawHud(pose, throttle, settings, updateTraffic(clock.play));
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateSky();

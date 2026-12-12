@@ -12,6 +12,7 @@ import { cruiseSpeed } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
 import { centreDistance, relative } from "./system.ts";
 import { targetBody } from "./target.ts";
+import type { Contact } from "./traffic.ts";
 import { viewMode } from "./view.ts";
 
 // The flight HUD, drawn afresh each frame on one 2D canvas over the picture, so the page never lays
@@ -408,8 +409,26 @@ function drawReadouts(ship: Ship, height: number, s: number): void
     write(`${above.value} ${above.unit}`, 310 * s, 0, { size: 17 * s });
 }
 
+function drawContact({ position, kind, distance, span }: Contact, s: number, full: boolean): void
+{
+    const { x, y, ahead } = viewBearing(position);
+    if (!ahead || Math.abs(x) >= 1 || Math.abs(y) >= 1) {return;}
+    const px = x * innerWidth / 2;
+    const py = -y * innerHeight / 2 + Math.max(12 * s, focalLength() * span * 0.55 / Math.max(distance, 1));
+    const role = "hudTraffic";
+    stroke(path =>
+    {
+        path.moveTo(px - 5 * s, py);
+        path.lineTo(px, py + 4 * s);
+        path.lineTo(px + 5 * s, py);
+    }, { role, size: 1.6 * s });
+    if (!full) {return;}
+    const range = distanceReading(distance);
+    write(`${kind.toUpperCase()}  ${range.value} ${range.unit}`, px, py + 16 * s, { role, size: 13 * s, align: "center" });
+}
+
 /** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. */
-export function drawHud(ship: Ship, throttle: number, settings: FlightSettings): void
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[]): void
 {
     showCockpit(viewMode() === "cockpit" && mode !== "off");
     beginHud();
@@ -427,6 +446,7 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings):
         drawHorizon(near * (full ? 0.9 : 0.6), s, full);
         if (full) {drawHeading(ship, near, s);}
     }
+    for (const contact of contacts) {drawContact(contact, s, full);}
     drawNose(ship, s);
     drawVelocity(ship, s);
     if (full) {drawInstruments(ship, height, throttle, settings, s);}

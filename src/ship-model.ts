@@ -499,7 +499,8 @@ function trailGeometry(radius: number): BufferGeometry
 
 // A round, soft, additive glare with a hot core; it never writes depth, so it never hides what is
 // behind it.
-function glareMaterial(role: Role): SpriteNodeMaterial
+/** A soft additive light for engines and beacons. */
+export function glareMaterial(role: Role): SpriteNodeMaterial
 {
     const material = new SpriteNodeMaterial({ color: color(role), transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false });
     material.opacityNode = smoothstep(0.5, 0, length(uv().sub(vec2(0.5)))).pow(2);
