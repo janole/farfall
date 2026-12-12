@@ -1,8 +1,9 @@
 import { length, smoothstep, uv, vec2 } from "three/tsl";
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Sprite, SpriteNodeMaterial, Vector3 } from "three/webgpu";
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardNodeMaterial, Sprite, SpriteNodeMaterial, Vector3 } from "three/webgpu";
 
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
+import { shipFinish } from "./ship-light.ts";
 
 // Ships made in code, every design from the same generator: a hull lofted through superellipse
 // sections, a canopy, wings and fins as faceted panels with a diamond section, engines with a
@@ -223,7 +224,18 @@ const strobeGap = 0.18;
 
 // Triangles grouped by surface; each is wound so it faces away from a point inside the part, or
 // towards it for the inside of a nozzle.
-type Triangles = Record<Surface, number[]>;
+interface Part {
+    positions: number[];
+    normals: number[];
+    smooth: Map<Vector3, Vector3>;
+}
+
+type Triangles = Record<Surface, Part>;
+
+function part(): Part
+{
+    return { positions: [], normals: [], smooth: new Map() };
+}
 
 const [ab, ac, normal, middle] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 
@@ -235,16 +247,23 @@ function at<T>(list: readonly T[], i: number): T
     return item;
 }
 
-function triangle(out: number[], p: Vector3, q: Vector3, r: Vector3, inside: Vector3, inward = false): void
+function triangle(out: Part, p: Vector3, q: Vector3, r: Vector3, inside: Vector3, inward = false): void
 {
     normal.crossVectors(ab.subVectors(q, p), ac.subVectors(r, p));
     if (normal.lengthSq() < 1e-12) {return;}
     middle.copy(p).add(q).add(r).divideScalar(3).sub(inside);
     const flip = (normal.dot(middle) < 0) !== inward;
-    for (const corner of flip ? [p, r, q] : [p, q, r]) {out.push(corner.x, corner.y, corner.z);}
+    normal.normalize();
+    if (flip) {normal.negate();}
+    for (const corner of flip ? [p, r, q] : [p, q, r])
+    {
+        const n = out.smooth.get(corner) ?? normal;
+        out.positions.push(corner.x, corner.y, corner.z);
+        out.normals.push(n.x, n.y, n.z);
+    }
 }
 
-function quad(out: number[], a: Vector3, b: Vector3, c: Vector3, d: Vector3, inside: Vector3, inward = false): void
+function quad(out: Part, a: Vector3, b: Vector3, c: Vector3, d: Vector3, inside: Vector3, inward = false): void
 {
     triangle(out, a, b, c, inside, inward);
     triangle(out, a, c, d, inside, inward);
@@ -269,16 +288,29 @@ function section(station: Station, exponent: number, sides: number, x: number, y
 }
 
 // A closed body through its stations, capped at both ends.
-function loft(out: number[], stations: Station[], exponent: number, sides: number, x = 0, y = 0): void
+function loft(out: Part, stations: Station[], exponent: number, sides: number, x = 0, y = 0): void
 {
     const rings = stations.map(station => section(station, exponent, sides, x, y));
     const centres = stations.map(station => new Vector3(x, y + (station.lift ?? 0), station.z));
+    // Tangents around and along the loft avoid bias from the long diagonals of the triangles.
+    for (const [k, ring] of rings.entries())
+    {
+        const before = at(rings, Math.max(k - 1, 0));
+        const after = at(rings, Math.min(k + 1, rings.length - 1));
+        for (const [i, corner] of ring.entries())
+        {
+            const around = at(ring, i + 1).clone().sub(at(ring, i + sides - 1));
+            const along = at(after, i).clone().sub(at(before, i));
+            out.smooth.set(corner, around.cross(along).normalize());
+        }
+    }
     for (let k = 0; k + 1 < rings.length; k++)
     {
         const [near, far] = [at(rings, k), at(rings, k + 1)];
         const inside = at(centres, k).clone().lerp(at(centres, k + 1), 0.5);
         for (let i = 0; i < sides; i++) {quad(out, at(near, i), at(near, i + 1), at(far, i + 1), at(far, i), inside);}
     }
+    out.smooth.clear();
     for (const end of [0, rings.length - 1])
     {
         const [ring, centre] = [at(rings, end), at(centres, end)];
@@ -288,7 +320,7 @@ function loft(out: number[], stations: Station[], exponent: number, sides: numbe
 }
 
 // A wing or fin with a diamond section, thickest 40% back along the chord. The side is 1 or -1.
-function panel(out: number[], p: Panel, side: number): void
+function panel(out: Part, p: Panel, side: number): void
 {
     const radians = p.angle * Math.PI / 180;
     const along = new Vector3(Math.cos(radians) * side, Math.sin(radians), 0);
@@ -337,11 +369,11 @@ function engine(parts: Triangles, e: Engine, x: number): void
     }
 }
 
-function geometry(positions: number[]): BufferGeometry
+function geometry({ positions, normals }: Part): BufferGeometry
 {
     const result = new BufferGeometry();
     result.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
-    result.computeVertexNormals();
+    result.setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3));
     return result;
 }
 
@@ -402,7 +434,7 @@ export interface ShipModel {
 export function makeShipModel(name: ShipDesignName): ShipModel
 {
     const design = designs[name];
-    const parts: Triangles = { hull: [], trim: [], metal: [], canopy: [], dark: [] };
+    const parts: Triangles = { hull: part(), trim: part(), metal: part(), canopy: part(), dark: part() };
     loft(parts.hull, design.hull.stations, design.hull.exponent, hullSides);
     loft(parts.canopy, design.canopy, 2, hullSides);
     for (const p of design.panels)
@@ -413,19 +445,19 @@ export function makeShipModel(name: ShipDesignName): ShipModel
     const exits: Engine[] = design.engines.flatMap(e => (e.pair ? [e, { ...e, at: [-e.at[0], e.at[1], e.at[2]] as const }] : [e]));
     for (const e of exits) {engine(parts, e, e.at[0]);}
 
-    const materials: Record<Surface, MeshStandardMaterial> = {
-        hull: new MeshStandardMaterial({ color: color(design.palette.hull), flatShading: true, roughness: 0.55, metalness: 0 }),
-        trim: new MeshStandardMaterial({ color: color(design.palette.trim), flatShading: true, roughness: 0.5, metalness: 0 }),
-        metal: new MeshStandardMaterial({ color: color("shipMetal"), flatShading: true, roughness: 0.35, metalness: 0.8 }),
-        canopy: new MeshStandardMaterial({ color: color("shipCanopy"), flatShading: true, roughness: 0.12, metalness: 0.9 }),
-        dark: new MeshStandardMaterial({ color: color("shipDark"), flatShading: true, roughness: 0.9, metalness: 0 }),
+    const materials: Record<Surface, MeshStandardNodeMaterial> = {
+        hull: shipFinish(design.palette.hull, 0.34, 0.42),
+        trim: shipFinish(design.palette.trim, 0.28, 0.32),
+        metal: shipFinish("shipMetal", 0.24, 0.84),
+        canopy: shipFinish("shipCanopy", 0.1, 0.65),
+        dark: new MeshStandardNodeMaterial({ color: color("shipDark"), roughness: 0.9 }),
     };
     // Everything hangs in one group scaled by the design, so screen-size floors divide by it.
     const object = new Group();
     object.scale.setScalar(design.scale);
     for (const surface of Object.keys(parts) as Surface[])
     {
-        if (parts[surface].length > 0) {object.add(new Mesh(geometry(parts[surface]), materials[surface]));}
+        if (parts[surface].positions.length > 0) {object.add(new Mesh(geometry(parts[surface]), materials[surface]));}
     }
 
     const glow = new Color(color(design.palette.glow));
