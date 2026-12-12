@@ -19,7 +19,9 @@ import { serveDist } from "./serve-dist.mjs";
 //   the dither off;
 // - ghosting (descent only): the mean frame-to-frame luminance difference over 60 frames while flying
 //   level at 1.5 km/s through the descent view, and how far the last moving frame is from the settled
-//   picture at the same place (what the reprojected history left behind or lost).
+//   picture at the same place (what the reprojected history left behind or lost);
+// - hovering (under, tops and ground): the same over 60 frames with the ship still and only the clock
+//   running, so the clouds sail and churn past it, and the last frame against the settled picture.
 //
 // The clouds build up over a few frames and start again when the view or the pose changes, so every
 // picture is taken after `settle` draws.
@@ -160,6 +162,26 @@ try {
                 const average = mean(opaque);
                 return { spread: Math.sqrt(mean(opaque.map(v => (v - average) ** 2))), share: opaque.length / normal.lum.length };
             },
+            // The ship held still for 60 frames of 1/60 s while the clouds move.
+            hovering() {
+                f.setCloudDebug("off");
+                let previous = null;
+                const differences = [];
+                for (let i = 0; i <= 60; i++) {
+                    f.setClock({ play: 1000 + i / 60 });
+                    const { lum } = grab();
+                    if (previous) {
+                        let sum = 0;
+                        for (let k = 0; k < lum.length; k++) sum += Math.abs(lum[k] - previous[k]);
+                        differences.push(sum / lum.length);
+                    }
+                    previous = lum;
+                }
+                const still = settled().lum;
+                let left = 0;
+                for (let k = 0; k < still.length; k++) left += Math.abs(still[k] - previous[k]);
+                return { mean: mean(differences), worst: Math.max(...differences), left: left / still.length };
+            },
             // Level flight at 1.5 km/s along the view's heading from the descent pose, one 1/60 s step a frame.
             ghosting() {
                 f.setCloudDebug("off");
@@ -222,15 +244,17 @@ try {
                         f.setClouds(true);
                     }
                     if (view === "descent") result.ghosting = c.ghosting();
+                    if (["under", "tops", "ground"].includes(view)) result.hovering = c.hovering();
                     return result;
                 }, [view, sun, frames]);
-                const { handOver, silhouette, deck, on, off, ghosting } = measured;
+                const { handOver, silhouette, deck, on, off, ghosting, hovering } = measured;
                 if (on) line += ` · frame ms on ${fmt(on.median, 1)}/${fmt(on.worst, 1)}, off ${fmt(off.median, 1)}/${fmt(off.worst, 1)} (median/worst)`;
                 line += ` · hand-over jump ${handOver.columns ? `${fmt(handOver.jump)} (near-far ${fmt(handOver.signed)}) over ${handOver.columns} columns` : "n/a (no edge)"}`;
                 const edge = ({ columns, difference }) => (columns ? `${fmt(difference)} over ${columns} columns` : "n/a");
                 line += ` · silhouette alpha diff near ${edge(silhouette.near)}, far ${edge(silhouette.far)}`;
                 if (deck) line += ` · deck luminance spread ${fmt(deck.spread)} over ${(deck.share * 100).toFixed(0)}% of the view`;
                 if (ghosting) line += ` · ghosting at 1.5 km/s: mean frame-to-frame diff ${fmt(ghosting.mean, 4)}, worst ${fmt(ghosting.worst, 4)}, last frame off the settled picture by ${fmt(ghosting.left, 4)}`;
+                if (hovering) line += ` · hovering: mean frame-to-frame diff ${fmt(hovering.mean, 4)}, worst ${fmt(hovering.worst, 4)}, last frame off the settled picture by ${fmt(hovering.left, 4)}`;
             }
             console.log(`clouds: ${line}`);
             lines.push(line);
