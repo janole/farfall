@@ -68,6 +68,8 @@ try {
         };
 
         f.hold(true);
+        // The clouds hide nothing this check measures and cost most of each software-rendered frame; clouds:check covers them.
+        f.setClouds(false);
         f.settings.mode = "assisted";
         f.settings.gravity = true;
         f.settings.air = true;

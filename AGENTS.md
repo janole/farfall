@@ -32,14 +32,14 @@ rather than while iterating, and not in parallel with other sessions' checks:
   request blocked, on the default backend and on the forced WebGL 2 fallback.
 - `descent:check` - when a change touches the flight model, the planet, its
   worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
-  down to 50 m on WebGL 2 and fails on page errors, a state that is not a
+  down to 50 m on WebGL 2 with the clouds off and fails on page errors, a state that is not a
   number, a hole in the ground, patches or triangles over the budget, or a
   ground point ahead of the resting ship moving more than half a pixel. It
   takes a few minutes.
 - `travel:check` - when a change touches the speed limit, the reference
   body, several planets at once, or the same as `descent:check`. It flies
   from 50 m above the home planet to 50 m above the desert planet and back
-  on WebGL 2, fails as `descent:check` does (jitter measured at each end)
+  on WebGL 2 with the clouds off, fails as `descent:check` does (jitter measured at each end)
   and when the reference body doesn't hand over exactly once per leg, and
   prints each leg's time.
 - `clouds:check` - when a change touches the clouds or the sky; not part of
