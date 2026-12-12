@@ -167,7 +167,7 @@ discMaterial.colorNode = Fn(() =>
     const glow = max(float(1).sub(r.div(4)), 0).pow(3).mul(0.5);
     const { through } = airTo(positionWorld.normalize());
     // A disc dimmed by thick air covers less of the sky, so it fades into the glow round it rather than showing dark.
-    return vec4(through.mul(sunColour).mul(core.add(glow)), core.mul(min(max(through.x, max(through.y, through.z)).mul(2), 1)));
+    return vec4(through.mul(sunColour).mul(core.mul(5).add(glow)), core.mul(min(max(through.x, max(through.y, through.z)).mul(2), 1)));
 })();
 // The square is eight of the sun's radii across: the disc fills its middle quarter.
 const discSize = 8 * sun.radius;

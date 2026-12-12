@@ -116,12 +116,6 @@ export async function finishFrame(): Promise<void>
     }
 }
 
-/** Draws the scene onto the canvas. */
-export function render(): void
-{
-    renderer.render(scene, camera);
-}
-
 /**
  * A target the size of the canvas for drawing the scene into, with its depth as a texture and the
  * canvas's anti-aliasing; colours stay linear in it.
