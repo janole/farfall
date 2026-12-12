@@ -1,0 +1,83 @@
+import { Fn, materialColor, mix, normalView, positionViewDirection, renderGroup, smoothstep, uniform, vec3 } from "three/tsl";
+import type { Node } from "three/webgpu";
+import { Color, MathUtils, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
+
+import type { Role } from "./palette.ts";
+import { color } from "./palette.ts";
+import type { Planet } from "./system.ts";
+import { relative, sun } from "./system.ts";
+import type { WorldVec } from "./world.ts";
+
+// One analytical environment map for the fleet. Only ships sample it, so it costs no scene
+// capture and adds no light to the terrain.
+const up = uniform(new Vector3()).setGroup(renderGroup);
+const light = uniform(new Vector3()).setGroup(renderGroup);
+const horizon = uniform(0).setGroup(renderGroup);
+const sky = uniform(new Color()).setGroup(renderGroup);
+const ground = uniform(new Color()).setGroup(renderGroup);
+const limb = uniform(new Color()).setGroup(renderGroup);
+const sunColour = uniform(new Color(color("sunlight")));
+const fill = uniform(new Color(color("dust")));
+const radial = new Vector3();
+const sunlight = new Vector3();
+let lastBody: Planet | undefined;
+let lastAir = false;
+
+/** Refreshes the reflected colours when the local horizon, sunlight or atmosphere changes. */
+export function updateShipLight(body: Planet, position: WorldVec, air: boolean): void
+{
+    const { x, y, z } = relative(body, position);
+    const distance = radial.set(x, y, z).length();
+    radial.normalize();
+    sunlight.subVectors(sun.position, position).normalize();
+    const radius = Math.min(1, body.radius / distance);
+    const edge = -Math.sqrt(1 - radius * radius);
+    if (body === lastBody && air === lastAir && Math.abs(horizon.value - edge) < 0.003
+        && radial.distanceToSquared(up.value) < 0.00001 && sunlight.distanceToSquared(light.value) < 0.00001) {return;}
+
+    lastBody = body;
+    lastAir = air;
+    up.value.copy(radial);
+    light.value.copy(sunlight);
+    horizon.value = edge;
+    const elevation = sunlight.dot(radial);
+    const day = MathUtils.smoothstep(elevation, -0.2, 0.25);
+    const atmosphere = air && body.atmosphere;
+    const haze = atmosphere ? 1 - MathUtils.smoothstep(distance - body.radius, 0, atmosphere.top * 0.6) : 0;
+    const desert = body.terrain.kind === "desert";
+    const surface = desert ? "desertSand" : body.terrain.kind === "moon" ? "moonHighland" : "seaSky";
+    sky.value.set(color("spaceFill")).lerp(new Color(color(desert ? "desertDust" : "shipSky")), haze * day);
+    ground.value.set(color(surface));
+    if (body.terrain.kind === "earth") {ground.value.lerp(new Color(color("grassland")), haze * 0.7);}
+    ground.value.multiplyScalar(radius * day * 0.6);
+    limb.value.set(color("cloudGold")).lerp(new Color(color("cloud")), MathUtils.smoothstep(elevation, 0, 0.4))
+        .multiplyScalar(radius * day * (atmosphere ? 0.85 : 0.2));
+}
+
+// Standard materials ask for the reflection direction at surface roughness and the normal at
+// maximum blur for diffuse light. Broaden the bright limb and sun as the finish gets rougher.
+const environment = Fn(builder =>
+{
+    const context = builder.context as { getUV: () => Node<"vec3">; getTextureLevel: () => Node<"float"> };
+    const direction = context.getUV();
+    const blur = context.getTextureLevel().pow(2);
+    const height = direction.dot(up).sub(horizon);
+    const width = blur.mul(0.55).add(0.035);
+    const background = mix(ground, sky, smoothstep(width.negate(), width, height));
+    const band = smoothstep(0, width.mul(2), height.abs()).oneMinus().mul(blur.mul(0.9).oneMinus());
+    const glint = direction.dot(light).max(0).pow(mix(64, 4, blur)).mul(blur.mul(18).add(1).reciprocal());
+    // A soft strip of starlight keeps polished surfaces legible far from a planet.
+    const latitude = direction.dot(vec3(0.3, 0.9, 0.3).normalize()).abs();
+    const stars = smoothstep(0, blur.mul(0.4).add(0.16), latitude).oneMinus().mul(blur.mul(12).add(1).reciprocal());
+    return background.add(limb.mul(band)).add(sunColour.mul(glint.mul(2))).add(fill.mul(stars.mul(0.6)));
+});
+
+/** A reflective ship finish with a cool grazing highlight tinted by the paint. */
+export function shipFinish(role: Role, roughness: number, metalness: number): MeshStandardNodeMaterial
+{
+    const material = new MeshStandardNodeMaterial({ color: color(role), roughness, metalness });
+    material.envNode = environment();
+    const rim = normalView.dot(positionViewDirection).clamp().oneMinus().pow(4);
+    material.emissiveNode = mix(materialColor.rgb, fill, 0.22).mul(rim.mul(0.22));
+    return material;
+}

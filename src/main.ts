@@ -21,6 +21,7 @@ import { loadPreferences, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { canvas, depthReversed, finishFrame, scene, startRenderer, toScreen } from "./renderer.ts";
+import { updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
@@ -159,6 +160,7 @@ function placeShip(dt: number): void
     modelBody.position = pose.position;
     model.object.quaternion.copy(pose.orientation);
     placeView(pose, model.object, dt);
+    if (model.object.visible) {updateShipLight(referenceBody(), pose.position, atmosphereShown());}
     model.update(throttle, clock.play, toScene(pose.position).length());
 }
 
