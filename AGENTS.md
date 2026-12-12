@@ -75,6 +75,12 @@ Farfall is one browser game in a single root package, not a workspace:
 
 ## Ground Rules
 
+- **The experience wins over realism.** When they pull apart, choose what
+  looks better, runs faster or plays better over what is physically or
+  naturally correct, within the hard limits: the frame and GPU budgets,
+  both renderers, everything made in code. Use physical models where they
+  make things consistent (sky and ground agree, nothing jumps), not for
+  their own sake.
 - **A static site, sized for playability.** `pnpm run build` writes a
   static site to `dist/` with relative paths that works from any subpath
   (GitHub Pages serves it at `/farfall/`). It requests nothing but its own
