@@ -57,7 +57,8 @@ rather than while iterating, and not in parallel with other sessions' checks:
   about a quarter of an hour.
 
 They need Chromium once: `pnpm exec playwright install chromium`. CI runs
-`pnpm run qa:ci`, which is `qa` plus `test:browser`. Headless Chromium has no
+`pnpm run qa:ci`, which is `qa` plus `boot:check` (the qa build is reused); `descent:check` and `travel:check`
+take far longer than CI's 20 minutes on a hosted runner, so they stay manual. Headless Chromium has no
 WebGPU here, so the checks cover the WebGL 2 fallback; look at WebGPU in a
 real browser. For a look, prefer a screenshot of the built game in `pnpm run preview`
 in a real browser.
