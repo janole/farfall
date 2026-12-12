@@ -597,6 +597,7 @@ export function makeShipModel(name: ShipDesignName): ShipModel
     {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three's node materials are typed apart from their classes.
         const sprite = new Sprite(glareMaterial(role));
+        sprite.material.color.multiplyScalar(7);
         sprite.position.set(...at);
         object.add(sprite);
         return sprite;

@@ -2,10 +2,11 @@ import { abs, clamp, float, floor, Fn, fract, If, luminance, max, min, mix, smoo
 import type { Node, RenderTarget, Texture } from "three/webgpu";
 import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
+import { makeBloom } from "./bloom.ts";
 import type { CloudDebug } from "./clouds.ts";
 import { cloudDrift, cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
-import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto, twoOutputs } from "./renderer.ts";
+import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, renderInto, twoOutputs } from "./renderer.ts";
 import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, farCloudsSeen, skyReach } from "./sky.ts";
 import { home, relative } from "./system.ts";
 
@@ -315,7 +316,7 @@ function composite(mode: CloudDebug): Node
             const heat = aux.a.clamp(0, 1);
             return vec4(heat.greaterThan(0.5 / mostSteps).select(vec3(heat, float(1).sub(abs(heat.mul(2).sub(1))), float(1).sub(heat)), vec3(0)), 1);
         }
-        return vec4(picture, 1);
+        return vec4(picture, mode === "off" ? cloud.a.oneMinus() : 1);
     })();
 }
 
@@ -349,8 +350,8 @@ function compositeNode(mode: CloudDebug): Node
     return node;
 }
 
-// Built at the first frame with clouds: the shaders depend on what the started renderer can do.
-function makePasses(): { sceneTarget: RenderTarget; weatherQuad: QuadMesh; marchQuad: QuadMesh; resolveQuad: QuadMesh; screen: ReturnType<typeof makeScreenOutput> }
+// Built at the first frame: the shaders depend on what the started renderer can do.
+function makePasses(): { sceneTarget: RenderTarget; weatherQuad: QuadMesh; marchQuad: QuadMesh; resolveQuad: QuadMesh; bloom: ReturnType<typeof makeBloom> }
 {
     const sceneTarget = makeSceneTarget();
     sceneColour.value = sceneTarget.texture;
@@ -359,7 +360,7 @@ function makePasses(): { sceneTarget: RenderTarget; weatherQuad: QuadMesh; march
     resolveMaterial.fragmentNode = resolve();
     const weatherMaterial = new NodeMaterial();
     weatherMaterial.fragmentNode = weatherPicture;
-    return { sceneTarget, weatherQuad: new QuadMesh(weatherMaterial), marchQuad: new QuadMesh(marchMaterial("off")), resolveQuad: new QuadMesh(resolveMaterial), screen: makeScreenOutput(compositeNode("off")) };
+    return { sceneTarget, weatherQuad: new QuadMesh(weatherMaterial), marchQuad: new QuadMesh(marchMaterial("off")), resolveQuad: new QuadMesh(resolveMaterial), bloom: makeBloom(sceneTarget, compositeNode("off")) };
 }
 
 let passes: ReturnType<typeof makePasses> | null = null;
@@ -380,6 +381,7 @@ function drawWeather(quad: QuadMesh): void
     drawQuad(quad, weatherMap, !whole);
     weatherBlown = blown;
 }
+let debugScreen: ReturnType<typeof makeScreenOutput> | undefined;
 let shown: CloudDebug = "off";
 let frame = 0;
 /** Whether last frame left a history this one can read. */
@@ -435,24 +437,29 @@ function jumped(): boolean
     return moved > 0.25 * (toLayer + 500) || forward.dot(previousForward) < largestTurn;
 }
 
-/** Draws the frame: the scene, and the clouds over it where the sky has them; call once per frame in place of the renderer's own draw. */
+/** Draws the scene, optional clouds and bloom, skipping bloom for cloud diagnostics. */
 export function drawFrame(): void
 {
+    passes ??= makePasses();
+    const { sceneTarget, weatherQuad, marchQuad, resolveQuad, bloom } = passes;
+    resize(sceneTarget);
     if (!cloudsDrawn())
     {
         haveHistory = false;
-        render();
+        renderInto(sceneTarget);
+        bloom(false);
         return;
     }
-    passes ??= makePasses();
-    const { sceneTarget, weatherQuad, marchQuad, resolveQuad, screen } = passes;
-    resize(sceneTarget);
     const mode = cloudDebugShown();
     if (mode !== shown)
     {
         shown = mode;
         marchQuad.material = marchMaterial(mode);
-        screen.show(compositeNode(mode));
+        if (mode !== "off")
+        {
+            if (debugScreen) {debugScreen.show(compositeNode(mode));}
+            else {debugScreen = makeScreenOutput(compositeNode(mode));}
+        }
         haveHistory = false;
     }
     rotation.makeRotationFromQuaternion(camera.quaternion);
@@ -484,7 +491,8 @@ export function drawFrame(): void
     renderInto(sceneTarget);
     drawQuad(marchQuad, marchTarget);
     drawQuad(resolveQuad, write);
-    screen.render();
+    if (mode === "off") {bloom(true);}
+    else {debugScreen?.render();}
 
     clip.multiplyMatrices(camera.projectionMatrix, rotation.invert());
     previousClip.value.copy(clip);
