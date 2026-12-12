@@ -27,9 +27,10 @@ import { home } from "./system.ts";
 //
 // Motion. The clouds keep a clock of their own, 20 times the scene's, so they visibly sail and
 // change while the ship and the sun keep real time. The wind moves the weather and the shape a
-// little differently, so clouds change shape as they go; the shape noise also rises slowly through
-// the columns and the detail faster, so tops billow and edges fray and dissolve even seen from a
-// ship that drifts with the wind.
+// little differently, so clouds change shape as they go; the shape noise also slides slowly through
+// the weather along a fixed direction of its own and the detail faster along another, so heaps
+// billow and edges fray and dissolve even seen from a ship that drifts with the wind. Only
+// translations: nothing scales the noise, so clouds keep their size however long the clock runs.
 //
 // March. The same for every pixel: up to 80 steps, 50 m long near the camera and longer by 2.2% of
 // the distance, each placed by the frame's jitter. Where the weather map says a sample is clear of
@@ -76,16 +77,27 @@ const wind = 14;
  * and the clock stay real time.
  */
 const timeLapse = 20;
-/** How fast the shape and the detail noise rise through a cloud on the clouds' clock, in m/s, so its edges billow and fray even where it drifts with the ship. */
-const shapeRise = 2.5;
-const detailRise = 6;
+/** How fast the shape noise slides through the weather on the clouds' clock, in m/s, and along which world direction, so heaps billow even where they drift with the ship. */
+const shapeChurn = 2.5;
+const shapeChurnWay = normalised([0.3, 0.9, 0.3]);
+/** How fast the detail noise slides through the shape, in m/s, and which way, so the edges fray and dissolve as they go. */
+const detailChurn = 6;
+const detailChurnWay = normalised([-0.5, 0.4, 0.75]);
+
+function normalised(v: [number, number, number]): [number, number, number]
+{
+    const length = Math.hypot(...v);
+    return [v[0] / length, v[1] / length, v[2] / length];
+}
 
 // --- Uniforms ------------------------------------------------------------------------------
 
 /** How far the wind has blown, in planet radii. */
 const blown = uniform(0).setGroup(renderGroup);
-/** How far the shape noise has risen through the clouds, in planet radii. */
-const risen = uniform(0).setGroup(renderGroup);
+/** How far the shape noise has slid through the weather, in planet radii, wrapped by the noise's period. */
+const shapeSlid = uniform(new Vector3()).setGroup(renderGroup);
+/** How far the detail noise has slid through the shape, in planet radii, wrapped by its period. */
+const detailSlid = uniform(new Vector3()).setGroup(renderGroup);
 /** One pixel's angle at the middle of the screen, in radians, for fading out what is finer than a pixel. */
 const pixelAngle = uniform(0.001).setGroup(renderGroup);
 /** The camera's squared distance from the centre minus the squared radius of the volume's floor and of its ceiling. */
@@ -266,6 +278,8 @@ const softEdge = 90;
 const detailCarve = 200;
 /** The wisps near the camera: how many times finer than the detail they are and how deep they carve, in metres. */
 const wispScale = 4.3;
+/** Metres over which the shape, the detail and the wisps all repeat a whole number of times: what the churn's offsets are wrapped by. */
+const slideWrap = 20000;
 const wispCarve = 70;
 
 // A noise texture read with a smooth curve between its voxels, so a near cloud shows no creases along the voxel grid.
@@ -303,9 +317,9 @@ function densityAt(point: Vec3, column: Column, edge: Float, climb: Float, fine:
     const density = float(0).toVar();
     If(inside.greaterThan(0).and(high.greaterThan(low)), () =>
     {
-        // The noise rises through the column as it drifts, so the billows churn over the cloud's top.
+        // The noise slides through the column as it drifts, so the billows churn.
         const direction = point.div(up);
-        const drifted = direction.mul(height.div(radius).add(1).sub(risen)).add(vec3(blown, 0, blown.mul(-0.4)));
+        const drifted = direction.mul(height.div(radius).add(1)).add(vec3(blown, 0, blown.mul(-0.4))).add(shapeSlid);
         const shape = smoothNoise(shapeNoise, drifted, shapeRepeats, 64);
         // Bases stay flatter than tops and sides.
         // Thin columns are carved less, the tallest, the towers, deepest.
@@ -317,8 +331,8 @@ function densityAt(point: Vec3, column: Column, edge: Float, climb: Float, fine:
         {
             If(carved.greaterThan(0).and(carved.lessThan(edge.add(detailCarve + wispCarve))).and(fine.greaterThan(0)), () =>
             {
-                // The detail rises faster than the shape, so the edges fray and dissolve as they go.
-                const frayed = drifted.sub(direction.mul(risen.mul(detailRise / shapeRise - 1)));
+                // The detail slides through the shape another way, so the edges fray and dissolve as they go.
+                const frayed = drifted.add(detailSlid);
                 const detail = smoothNoise(detailNoise, frayed.add(vec3(0, blown.mul(0.3), 0)), detailRepeats, 32);
                 carved.subAssign(float(1).sub(detail).mul(detailCarve).mul(fine));
                 // Near the camera the same noise again, four times finer, frays the edge into wisps.
@@ -687,7 +701,12 @@ export function updateClouds(x: number, y: number, z: number, ground: number): v
 {
     const cloudTime = clock.play * timeLapse;
     blown.value = cloudTime * wind / radius;
-    risen.value = cloudTime * shapeRise / radius;
+    // Wrapped by 20 km, a whole number of periods of the shape (5 km), the detail (2 km) and the wisps (2 km / 4.3), so the offsets keep their precision and never jump.
+    const wrap = (metres: number): number => (metres % slideWrap) / radius;
+    const shapeWay = cloudTime * shapeChurn;
+    const detailWay = cloudTime * detailChurn;
+    shapeSlid.value.set(wrap(shapeChurnWay[0] * shapeWay), wrap(shapeChurnWay[1] * shapeWay), wrap(shapeChurnWay[2] * shapeWay));
+    detailSlid.value.set(wrap(detailChurnWay[0] * detailWay), wrap(detailChurnWay[1] * detailWay), wrap(detailChurnWay[2] * detailWay));
     pixelAngle.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(canvas.height, 1);
     // (r - R)(r + R) rather than r² - R², so the camera's height survives the subtraction.
     const r = Math.hypot(x, y, z) / radius;
@@ -704,5 +723,9 @@ export function cloudsBlown(): number
     return blown.value * radius;
 }
 
-/** How far the clouds' shapes move for each metre the wind blows, along each world axis, as `densityAt` drifts its noise: what the history follows. */
-export const cloudDrift = [-1, 0, 0.4] as const;
+/** How far the clouds' shapes move for each metre the wind blows, along each world axis, as `densityAt` drifts and slides its shape noise: what the history follows. */
+export const cloudDrift = [
+    -1 - shapeChurnWay[0] * shapeChurn / wind,
+    -shapeChurnWay[1] * shapeChurn / wind,
+    0.4 - shapeChurnWay[2] * shapeChurn / wind,
+] as const;
