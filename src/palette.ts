@@ -35,6 +35,8 @@ const roles = {
     desertDark: 0x4a2c24,
     desertStratum: 0xc7956a,
     desertFrost: 0xeadfd4,
+    solarCell: 0x2858aa,
+    hudTraffic: 0x80eaff,
     shipSky: 0x528bd8,
     shipCore: 0xe7f7ff,
     shipInk: 0xf6faff,

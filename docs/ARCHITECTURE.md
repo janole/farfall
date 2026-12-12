@@ -15,6 +15,9 @@
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
 - `src/view.ts` - the chase and cockpit camera.
+- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time.
+- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts.
+- `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
 - `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
 - `src/ship-model.ts` - four ships built from lofted hulls, framed canopies, bevelled wings, layered engine housings and lights, batched by finish.
 - `src/ship-paint.ts` - generates the panel and livery atlas in code and fades paint and roughness detail by pixel footprint.
@@ -44,7 +47,7 @@
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 
