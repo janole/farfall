@@ -3,7 +3,7 @@ import type { Node, RenderTarget, Texture } from "three/webgpu";
 import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
 import type { CloudDebug } from "./clouds.ts";
-import { cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
+import { cloudDrift, cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
 import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, render, renderInto, twoOutputs } from "./renderer.ts";
 import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, farCloudsSeen, skyReach } from "./sky.ts";
@@ -20,10 +20,11 @@ import { home, relative } from "./system.ts";
 // - History: a target half the canvas each way, so a sixteenth of the canvas's pixels are marched
 //   per frame. A pixel marched this frame is blended with what it held; every other pixel takes
 //   last frame's history where the clouds it shows were then: their mean distance along the ray is
-//   moved by the camera's move in the world since, worked out in 64 bits, and projected with last
-//   frame's camera. While the picture moves the history is clamped to what the marched pixels round
-//   it show now, so it cannot trail; where it left the screen, or the scene in front changed, the
-//   marched pixels round it stand in until its own turn comes.
+//   moved by the camera's move in the world since, worked out in 64 bits, less the clouds' own move
+//   with the wind, and projected with last frame's camera. While the picture moves the history is
+//   clamped to what the marched pixels round it show now, so it cannot trail; where it left the
+//   screen, or the scene in front changed, the marched pixels round it stand in until its own turn
+//   comes.
 // - Composite: at the canvas's size, the history's four nearest pixels weighted by how alike the
 //   scene's depth is, so cloud edges against mountains stay sharp, over the scene. Under them,
 //   straight onto the scene, goes the painting of the far clouds, worked out for every pixel of
@@ -69,7 +70,7 @@ const viewToScene = uniform(new Matrix3());
 const depthToDistance = uniform(new Vector3(1, 1, 0));
 /** Last frame's projection times its view rotation. */
 const previousClip = uniform(new Matrix4());
-/** How far the camera has moved in the world since last frame, in metres. */
+/** How far the camera has moved since last frame relative to the clouds, which the wind moves too, in metres. */
 const eyeMove = uniform(new Vector3());
 /** 0 for the frame after a reset, when there is no history to read. */
 const historyOn = uniform(0);
@@ -384,6 +385,7 @@ let frame = 0;
 /** Whether last frame left a history this one can read. */
 let haveHistory = false;
 const previousEye = { x: 0, y: 0, z: 0 };
+let previousBlown = 0;
 const forward = new Vector3();
 const previousForward = new Vector3();
 const rotation = new Matrix4();
@@ -421,9 +423,11 @@ function resize(sceneTarget: RenderTarget): void
     haveHistory = false;
 }
 
-// A move the history cannot follow: more than a quarter of the way to the cloud layer in one frame.
+// A move the history cannot follow: more than a quarter of the way to the cloud layer in one frame,
+// or a jump of the clouds' clock.
 function jumped(): boolean
 {
+    if (Math.abs(cloudsBlown() - previousBlown) > 500) {return true;}
     const moved = Math.hypot(eye.x - previousEye.x, eye.y - previousEye.y, eye.z - previousEye.z);
     const from = relative(home, eye);
     const height = Math.hypot(from.x, from.y, from.z) - home.radius;
@@ -472,7 +476,8 @@ export function drawFrame(): void
     const [c, d] = [camera.projectionMatrix.elements[10], camera.projectionMatrix.elements[14]];
     if (depthReversed()) {depthToDistance.value.set(d, 1, c);}
     else {depthToDistance.value.set(-d, -2, 1 - c);}
-    eyeMove.value.set(eye.x - previousEye.x, eye.y - previousEye.y, eye.z - previousEye.z);
+    const blown = cloudsBlown() - previousBlown;
+    eyeMove.value.set(eye.x - previousEye.x - cloudDrift[0] * blown, eye.y - previousEye.y - cloudDrift[1] * blown, eye.z - previousEye.z - cloudDrift[2] * blown);
     historyOn.value = haveHistory ? 1 : 0;
 
     drawWeather(weatherQuad);
@@ -484,6 +489,7 @@ export function drawFrame(): void
     clip.multiplyMatrices(camera.projectionMatrix, rotation.invert());
     previousClip.value.copy(clip);
     Object.assign(previousEye, eye);
+    previousBlown = cloudsBlown();
     previousForward.copy(forward);
     haveHistory = true;
     frame++;
