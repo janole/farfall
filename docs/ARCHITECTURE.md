@@ -16,7 +16,8 @@
 - `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
 - `src/view.ts` - the chase and cockpit camera.
 - `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
-- `src/ship-model.ts` - the ships, every design from one generator: a lofted hull, canopy, faceted wings and fins, engines with a glow and a trail that grows with the throttle, and running lights with a strobe; the player's ship and three enemy types.
+- `src/ship-model.ts` - four ships built from lofted hulls, framed canopies, bevelled wings, layered engine housings and lights, batched by finish.
+- `src/ship-paint.ts` - generates the panel and livery atlas in code and fades paint and roughness detail by pixel footprint.
 - `src/world.ts` - world positions (64-bit, metres, centred on the sun) and the scene objects that live at them.
 - `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
