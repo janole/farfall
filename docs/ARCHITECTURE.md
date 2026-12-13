@@ -13,6 +13,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
 - `src/palette.ts` - every colour under a role name.
+- `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons.
 
 ### Flight
 
@@ -46,7 +47,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
 - `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
 - `src/guidance.ts` - flies assisted flight to a station behind or beside a route like a pilot would: a curving approach that settles with a small overshoot, a clear path round the contact, banking and nosing into corrections, a slight lag into turns, staying off the ground, and giving up when it is too fast or can't close.
-- `src/wander.ts` - the slow, seeded drift of a followed station round its place, the same on every visit.
+- `src/wander.ts` - the slow, seeded drift of a followed station round its place, the same on every visit; with guidance's piloted touches, the `livelyFollow` feature.
 
 ### Planets and terrain
 

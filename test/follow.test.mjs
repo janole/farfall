@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { Vector3 } from "three/webgpu";
 
+import { features } from "../src/features.ts";
 import { fixedStep, heightAboveGround, makeShip, referenceBody, settleReference, stepShip } from "../src/flight.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stepFollow } from "../src/follow.ts";
 import { adjustOffset, guide, makeSteer, spacing, startGuide } from "../src/guidance.ts";
@@ -138,6 +139,23 @@ test("from rest, the ship catches the starting satellite, brakes and holds its w
     assert.ok(peak < 0.03 * trail, `peak error ${peak} m`);
     assert.ok(drift < 1.6 * wanderSize(route.kind, false), `drifted ${drift} m`);
     assert.ok(closest > 0.97 * trail, `came within ${closest} m`);
+});
+
+test("with livelyFollow off, the station holds still and the ship keeps it exactly", () =>
+{
+    features.livelyFollow = false;
+    try
+    {
+        const route = routes[0];
+        const { trail, drop } = spacing(route.kind);
+        const { settledAt, peak, drift, closest } = fly(route, shipNear(route, 0, { ahead: -4 * trail, up: -drop, moving: true }), 0, 60);
+        assert.ok(settledAt < 40 && peak < 1 && drift < 1, `settled ${settledAt} s, peak ${peak} m, drift ${drift} m`);
+        assert.ok(closest > 0.97 * trail, `came within ${closest} m`);
+    }
+    finally
+    {
+        features.livelyFollow = true;
+    }
 });
 
 test("approaching from ahead or the side never passes closer than the clearance", () =>

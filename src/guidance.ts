@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import { smoothstep } from "./bank.ts";
+import { features } from "./features.ts";
 import type { Ship, Steer } from "./flight.ts";
 import { fixedStep, heightAboveGround, referenceBody } from "./flight.ts";
 import type { Route, RouteMotion, TrafficKind } from "./routes.ts";
@@ -19,7 +20,8 @@ import type { WorldVec } from "./world.ts";
 // acceleration is felt a moment late, so the ship lags into a turn and catches up out of it. A
 // straight line to the station that would pass through the contact is replaced by stepping aside
 // first. The ship's own flight model keeps its thrust and turn limits, the speed limit and the
-// ground protection. Nothing here moves the contact or the ship.
+// ground protection. Nothing here moves the contact or the ship. With the livelyFollow feature
+// off, the station holds still and the ship keeps it exactly.
 
 /** Where the ship keeps station: trailing behind, or alongside. */
 export type Station = "trail" | "alongside";
@@ -70,6 +72,8 @@ export interface Guide {
     felt: Vector3 | null;
     /** Which way the approach curves in: 1 or -1, from the route. */
     curve: number;
+    /** Whether it flies like a pilot (livelyFollow, as when it started) or holds the station exactly. */
+    lively: boolean;
 }
 
 /** Seconds to close the last stretch: well over four rate lags of assisted flight (0.6 s), so only the spring below overshoots. */
@@ -196,6 +200,7 @@ export function startGuide(route: Route, place: Station, ship: Ship, time: numbe
     return {
         route, station: place, offset, relative: new Vector3().subVectors(ship.velocity, motion.velocity), approach,
         slow: 0, stuck: 0, error: distance, settled: false, nominal: distance, felt: null, curve: route.id % 2 === 0 ? 1 : -1,
+        lively: features.livelyFollow,
     };
 }
 
@@ -214,7 +219,7 @@ function curveIn(guide: Guide, ship: Ship, trail: number, m: RouteMotion, aimAt:
     closing.set(aimAt.x - ship.position.x, aimAt.y - ship.position.y, aimAt.z - ship.position.z);
     const distance = closing.length();
     const bend = curveShare * distance * smoothstep(trail, 4 * trail, distance);
-    if (bend <= 0) {return aimAt;}
+    if (bend <= 0 || !guide.lively) {return aimAt;}
     closing.divideScalar(distance);
     sideways.copy(m.right).addScaledVector(closing, -m.right.dot(closing));
     if (sideways.lengthSq() < 1e-4) {sideways.copy(m.up).addScaledVector(closing, -m.up.dot(closing));}
@@ -269,9 +274,9 @@ function placeStation(g: Guide, time: number): void
     sampleMotion(g.route, time - frameStep, before);
     sampleMotion(g.route, time + frameStep, after);
     const alongside = g.station === "alongside";
-    wanderOffset(g.route, alongside, time, wander);
-    wanderOffset(g.route, alongside, time - frameStep, wanderBefore);
-    wanderOffset(g.route, alongside, time + frameStep, wanderAfter);
+    wanderOffset(g.route, alongside, time, wander).multiplyScalar(g.lively ? 1 : 0);
+    wanderOffset(g.route, alongside, time - frameStep, wanderBefore).multiplyScalar(g.lively ? 1 : 0);
+    wanderOffset(g.route, alongside, time + frameStep, wanderAfter).multiplyScalar(g.lively ? 1 : 0);
     toWorld(motion, wanderAcceleration.copy(wanderAfter).add(wanderBefore).addScaledVector(wander, -2).divideScalar(frameStep * frameStep), wanderAcceleration);
     toWorld(motion, placed.copy(g.offset).add(wander), offsetNow);
     toWorld(before, wanderBefore.add(g.offset), offsetBefore);
@@ -302,7 +307,7 @@ function slewRelative(g: Guide, ship: Ship, clear: number, dt: number): void
     const change = toAim.subVectors(closing, g.relative);
     // On the last stretch the velocity follows a moment late rather than at a steady rate, which
     // with the closing speed makes a damped spring: it settles with a small overshoot.
-    if (distance < springReach * spacing(g.route.kind).trail) {change.multiplyScalar(Math.min(1, dt / springLag));}
+    if (g.lively && distance < springReach * spacing(g.route.kind).trail) {change.multiplyScalar(Math.min(1, dt / springLag));}
     const most = approach * dt;
     if (change.length() > most) {change.setLength(most);}
     g.relative.add(change);
@@ -319,11 +324,12 @@ function aimAttitude(g: Guide, steer: Steer, ship: Ship, near: number): void
     if (steer.forward.lengthSq() < 1e-6) {steer.forward.copy(motion.forward);}
     steer.forward.normalize();
     sideways.subVectors(steer.velocity, motion.velocity);
-    const heading = (along: Vector3): number => near * Math.max(-steepestHeading, Math.min(steepestHeading, sideways.dot(along) / headingSpeed));
+    const share = g.lively ? near : 0;
+    const heading = (along: Vector3): number => share * Math.max(-steepestHeading, Math.min(steepestHeading, sideways.dot(along) / headingSpeed));
     steer.forward.addScaledVector(motion.right, heading(motion.right)).addScaledVector(motion.up, heading(motion.up)).normalize();
     const steepest = standardGravity * Math.tan(steepestBank);
     const correction = correctionBank * (wanderAcceleration.dot(motion.right) + g.relative.dot(motion.right) / closeTime);
-    const turning = (g.felt ?? stationAcceleration).dot(motion.right) + near * Math.max(-steepestCorrection, Math.min(steepestCorrection, correction));
+    const turning = (g.felt ?? stationAcceleration).dot(motion.right) + share * Math.max(-steepestCorrection, Math.min(steepestCorrection, correction));
     const bank = Math.max(-steepest, Math.min(steepest, turning));
     steer.up.copy(motion.up).multiplyScalar(standardGravity).addScaledVector(motion.right, bank).normalize();
 
@@ -347,7 +353,7 @@ export function guide(g: Guide, ship: Ship, time: number, steer: Steer, dt = fix
     if (g.slow > slowTime) {return "TOO FAST";}
 
     const felt = g.felt ??= stationAcceleration.clone();
-    felt.lerp(stationAcceleration, Math.min(1, dt / turnLag));
+    felt.lerp(stationAcceleration, g.lively ? Math.min(1, dt / turnLag) : 1);
     felt.sub(stationAcceleration).clampLength(0, feltGap).add(stationAcceleration);
     const last = g.error;
     g.error = from(ship, station, local).length();
