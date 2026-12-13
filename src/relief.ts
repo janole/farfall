@@ -4,7 +4,7 @@ import { DataTexture, Vector3 } from "three/webgpu";
 
 import { climateRoughness } from "./surface.ts";
 import type { Band, Terrain } from "./terrain.ts";
-import { broadOctaves, canyonBand, carriedFrom, carriedShapes, colourOctaves, continents, craterOctaves, detail, duneSizes, grad, patchQuads, rayedOctaves, ridgedMean, ridgeLand, ridges, wind } from "./terrain.ts";
+import { broadOctaves, canyonBand, carriedShapes, carriedSpacings, colourOctaves, continents, craterOctaves, detail, duneSizes, grad, patchQuads, rayedOctaves, ridgedMean, ridgeLand, ridges, wind } from "./terrain.ts";
 
 // The height function of src/terrain.ts in TSL, per pixel, so coasts, snowlines and slopes are sharp
 // to about a pixel from any distance. A patch's vertices carry the bands' sums and the slope from
@@ -29,6 +29,10 @@ export interface Spot {
     fineness: Float;
     /** The same for the patch's true level, which the shapes go by. */
     shapeFineness: Float;
+    /** The ridge band's warp here, from the vertices. */
+    warp: Vec3;
+    /** How much of the finer ridges erosion left here, from the vertices. */
+    eroded: Float;
 }
 
 /** What a vertex carries for a pixel, blended: the bands' sums, the climate field with its share of the hills, the height and the slopes for light and colour. */
@@ -41,6 +45,8 @@ export interface Carried {
     tilt: Vec3;
     /** The craters' cue or the canyons' depth, as far as the vertices carry them. */
     shape: Float;
+    /** The water's level above the radius in metres: the sea's, or a lake's. */
+    level: Float;
 }
 
 /** The ground at a pixel. */
@@ -52,6 +58,8 @@ export interface Relief {
     rough: Float;
     /** Metres above the radius, sea floor included. */
     height: Float;
+    /** The water's level above the radius here, the sea's or a lake's. */
+    level: Float;
     /** The slope that lights the ground, in metres per metre. */
     slope: Vec3;
     /** The slope that colours it, without the hills too fine to. */
@@ -165,6 +173,8 @@ interface BandOptions {
     carried?: boolean;
     /** How much the octaves after the broad ones count. */
     fine?: Float;
+    /** Where to look the band up, if not at the spot's direction. */
+    at?: Vec3;
 }
 
 // What a band's sum and its gradient on the unit sphere lack at a pixel: the octaves the vertices
@@ -172,13 +182,13 @@ interface BandOptions {
 // vertices don't carry whole to the last the pixel can show.
 function bandRest(terrain: Terrain, noise: Noise, band: Band, spot: Spot, options: BandOptions = {}): { sum: Float; slope: Vec3 }
 {
-    const { ridged = false, octaves = band.octaves, carried = true, fine = float(1) } = options;
+    const { ridged = false, octaves = band.octaves, carried = true, fine = float(1), at = spot.up } = options;
     const sum = float(0).toVar();
     const slope = vec3(0).toVar();
     const total = (1 - band.gain ** band.octaves) / (1 - band.gain);
     const shifts = uniformArray(Array.from({ length: octaves }, (_, o) => octaveShift(terrain, band.seed + o, 0.5)), "vec3");
     /** How many vertex spacings the first octave has to a wavelength, over what it takes to carry it. */
-    const span = spot.fineness.div(band.frequency * (ridged ? carriedFrom.ridged : carriedFrom.smooth)).toVar();
+    const span = spot.fineness.div(band.frequency * carriedSpacings(terrain, ridged)).toVar();
     const pixels = float(terrain.radius / band.frequency).div(spot.footprint).toVar();
     const first = carried ? clamp(floor(log2(span)), 0, octaves) : float(0);
     const last = clamp(ceil(log2(pixels.div(shownFrom))), 0, octaves).toVar();
@@ -190,7 +200,7 @@ function bandRest(terrain: Terrain, noise: Noise, band: Band, spot: Spot, option
         const weight = smoothstep(shownFrom, shownWhole, pixels.div(step)).mul(pow(float(band.gain), o)).mul(o.lessThan(broadOctaves).select(1, fine)).div(total).toVar();
         if (carried) {weight.mulAssign(clamp(span.div(step).sub(1), 0, 1).oneMinus());}
         const frequency = step.mul(band.frequency).toVar();
-        const n = noise(spot.up.mul(frequency).add(shifts.element(i) as unknown as Vec3)).toVar();
+        const n = noise(at.mul(frequency).add(shifts.element(i) as unknown as Vec3)).toVar();
         if (ridged)
         {
             const fold = float(1).sub(abs(n.w)).toVar();
@@ -327,9 +337,9 @@ export function makeRelief(terrain: Terrain): (spot: Spot, carried: Carried) => 
     {
         const landRest = bandRest(terrain, noise, continents, spot);
         const land = carried.land.add(landRest.sum).toVar();
-        const ridgeRest = bandRest(terrain, noise, ridges, spot, { ridged: true, fine: smoothstep(...ridgeLand, land).toVar() });
+        const ridgeRest = bandRest(terrain, noise, ridges, spot, { ridged: true, fine: smoothstep(...ridgeLand, land).mul(spot.eroded).toVar(), at: spot.up.add(spot.warp) });
         // Hills on a deep sea floor can't be seen through the water.
-        const shallow = terrain.seaLevel === null ? float(1) : smoothstep(-900, -500, carried.height.sub(terrain.seaLevel)).toVar();
+        const shallow = terrain.seaLevel === null ? float(1) : smoothstep(-900, -500, carried.height.sub(carried.level)).toVar();
         const roughRest = bandRest(terrain, noise, detail, spot, { octaves: colourOctaves, fine: shallow });
         const ridge = carried.ridge.add(ridgeRest.sum).toVar();
         const rough = roughRest.sum;
@@ -365,7 +375,7 @@ export function makeRelief(terrain: Terrain): (spot: Spot, carried: Carried) => 
         }
         added.subAssign(spot.up.mul(dot(added, spot.up)));
         return {
-            land, ridge, rough, height,
+            land, ridge, rough, height, level: carried.level,
             climate: carried.climate.add(rough.mul(climateRoughness)).toVar(),
             slope: carried.slope.add(added).toVar(),
             tilt: carried.tilt.add(added).toVar(),
