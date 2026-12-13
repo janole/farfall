@@ -2,32 +2,53 @@
 
 ## Modules
 
+Grouped by feature, so each feature's modules sit together.
+
+### Core
+
 - `src/main.ts` - the frame loop, the fixed-step simulation, the debug numbers and the `window.farfall` handle for the checks, which can hold the loop so only a check steps and draws.
+- `src/clock.ts` - the scene clock.
+- `src/world.ts` - world positions (64-bit, metres, centred on the sun) and the scene objects that live at them.
+- `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
+- `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
+- `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
+- `src/palette.ts` - every colour under a role name.
+
+### Flight
+
 - `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also banks to turn (in the plane style everywhere, in space against a level the ship carries along; in the classic style only in air), levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground. A guidance computer can instead give it a velocity, an acceleration and an attitude to fly within the same limits.
 - `src/bank.ts` - bank to turn: how much a planet's air carries the ship, the bank the stick asks for, the turn a bank gives, and every tuning value of it in one place. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
-- `src/target.ts` - the navigation target, its distance and time to arrive.
-- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
-- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
-- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed.
-- `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
-- `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps and units. No three.js, so it runs in Node.
-- `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
 - `src/view.ts` - the chase and cockpit camera.
-- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, with their velocity, acceleration and a smoothed frame along the way.
-- `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
-- `src/guidance.ts` - flies assisted flight to a station behind or beside a route: approach and braking, a clear path round the contact, holding through turns, staying off the ground, and giving up when it is too fast or can't close.
-- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts, and those a little beyond for the lock.
-- `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
-- `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
+
+### HUD
+
+- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
+- `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
+- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
+- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed.
+- `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps and units. No three.js, so it runs in Node.
+- `src/target.ts` - the navigation target, its distance and time to arrive.
+- `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
+
+### Ships
+
 - `src/ship-model.ts` - four ships built from lofted hulls, framed canopies, bevelled wings, layered engine housings and lights, batched by finish.
 - `src/ship-paint.ts` - generates the panel and livery atlas in code and fades paint and roughness detail by pixel footprint.
-- `src/world.ts` - world positions (64-bit, metres, centred on the sun) and the scene objects that live at them.
-- `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
-- `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
-- `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
+- `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
+
+### Traffic and following
+
+- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, with their velocity, acceleration and a smoothed frame along the way.
+- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts, and those a little beyond for the lock.
+- `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
+- `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
+- `src/guidance.ts` - flies assisted flight to a station behind or beside a route: approach and braking, a clear path round the contact, holding through turns, staying off the ground, and giving up when it is too fast or can't close.
+
+### Planets and terrain
+
 - `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed, relief, kind and sea level, cube-sphere mapping, seeded height noise with domain-warped, eroded ridges, lakes in basins above the sea, craters, canyons and dunes per kind, and the patch builder, with the slopes worked out from the noise itself. No three.js, so it runs in the worker and in Node.
 - `src/surface.ts` - the climate noise a vertex carries for the ground's colour, and the level its shading stops getting finer at. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
@@ -36,17 +57,27 @@
 - `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, snow and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet.
 - `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, and glossy water with a sun glint, sky reflection and foam; and a copy of each that dissolves a patch in or out during a cross-fade.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
+
+### Scenery
+
 - `src/scenery.ts` - the rock field on the home planet, and the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
+
+### Air and sky
+
 - `src/air.ts` - the light in one body's air as lookup tables, drawn by screen quads: the sunlight that reaches a height and the light scattered more than once, redrawn when the body changes, and what the camera sees through the air by direction and distance, redrawn every frame; and the reads of them.
 - `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air: the sky shell and the haze every lit object gets through the scene's fog node, with the clouds' shadow in it, and the clouds of one view ray, marched or painted, as seen through the air in front of them; all read `src/air.ts`.
-- `src/cloud-poses.ts` - the fixed views of the home planet's clouds the checks and look comparisons use, from 30,000 km out down to 60 m: a spot, height, heading and pitch each, and the sun angle for its sunset.
-- `src/cloud-pass.ts` - the frame with clouds: the scene drawn into a target, the clouds marched at a quarter of the canvas each way up to the scene's depth, one pixel of each 2x2 block of a half-size history per frame, the rest reprojected from last frame, and the composite over the scene, which also paints the far clouds under them for every pixel of the canvas, with no history; and the cloud debug views, each a shader of its own built when first shown.
-- `src/bloom.ts` - soft halos from bright scene light transmitted through the clouds, blurred at five scales and added before display conversion.
-- `src/cloud-noise.ts` - the clouds' noise, baked in code at load: the weather's four channels, a Perlin-Worley shape and a Worley detail volume.
+
+### Clouds
+
 - `src/clouds.ts` - the home planet's clouds in TSL: weather from the noise, drifting with the wind, drawn into a map of the planet (cover and each column's base and top, by kind: sheets, heaps, towers); within 30 km a volume 2.3 to 8 km up carved by the shape and detail noise, marched along a view ray and lit by the sun through the cloud, the sky and the ground, lifted clear of high ground near the camera; beyond, fading in by 50 km and out to any distance, a painting on one sphere 3.6 km up (`farClouds`): the map read as coarsely as a pixel is wide plus finer octaves of the weather's noise that fade out before they are finer than a pixel, with made-up light (white where thick, clear where thin, shaded where the map's tops rise towards the sun, warm near the terminator); sunset tints and the clouds' shadow on the ground.
-- `src/palette.ts` - every colour under a role name.
-- `src/clock.ts` - the scene clock.
+- `src/cloud-noise.ts` - the clouds' noise, baked in code at load: the weather's four channels, a Perlin-Worley shape and a Worley detail volume.
+- `src/cloud-pass.ts` - the frame with clouds: the scene drawn into a target, the clouds marched at a quarter of the canvas each way up to the scene's depth, one pixel of each 2x2 block of a half-size history per frame, the rest reprojected from last frame, and the composite over the scene, which also paints the far clouds under them for every pixel of the canvas, with no history; and the cloud debug views, each a shader of its own built when first shown.
+- `src/cloud-poses.ts` - the fixed views of the home planet's clouds the checks and look comparisons use, from 30,000 km out down to 60 m: a spot, height, heading and pitch each, and the sun angle for its sunset.
+
+### Bloom
+
+- `src/bloom.ts` - soft halos from bright scene light transmitted through the clouds, blurred at five scales and added before display conversion.
 
 ## Frame
 
