@@ -56,6 +56,15 @@ export interface FlightInput {
     throttle: number;
 }
 
+/** What a guidance computer asks of assisted flight for one step, in world terms: the velocity to fly, an acceleration to add on top, the attitude to turn to and how fast that attitude itself turns, in rad/s. */
+export interface Steer {
+    velocity: Vector3;
+    acceleration: Vector3;
+    forward: Vector3;
+    up: Vector3;
+    rate: Vector3;
+}
+
 /** The switches the pilot can flip. */
 export interface FlightSettings {
     mode: FlightMode;
@@ -77,6 +86,8 @@ const maxRate = new Vector3(0.9, 0.6, 1.4);
 const maxAngularAcceleration = new Vector3(3, 2, 5);
 /** How quickly the flight computer reaches a commanded turn rate and a target velocity, in seconds. */
 const rateLag = 0.3;
+/** How quickly guided flight turns towards a commanded attitude, in seconds: slow enough against rateLag not to overshoot. */
+const attitudeLag = 1.2;
 const velocityLag = 0.6;
 /** Below the first height the wings level fully when the roll is let go, fading out by the second, in metres. */
 const levelFull = 2000;
@@ -326,6 +337,40 @@ function steerAssisted(ship: Ship, input: FlightInput, settings: FlightSettings,
     ship.velocity.applyAxisAngle(turnAxis, carried * swing);
 }
 
+const wantedSpin = new Quaternion();
+const error = new Quaternion();
+const inverse = new Quaternion();
+const rateFeed = new Vector3();
+
+// Turns towards the commanded attitude with assisted mode's own rate and thrust limits, adding the
+// attitude's own turn so a steady circle needs no lag; no bank turn. Near a planet the bank counts
+// against the horizon, as in plane-style flight, so handing back levels the wings as letting go would.
+function steerGuided(ship: Ship, steer: Steer, dt: number): void
+{
+    banking = 0;
+    ship.turnRate = 0;
+    forward.copy(steer.forward).normalize();
+    right.crossVectors(forward, steer.up);
+    if (right.lengthSq() < 1e-8) {right.set(1, 0, 0).applyQuaternion(ship.orientation);}
+    right.normalize();
+    shipUp.crossVectors(right, forward);
+    wantedSpin.setFromRotationMatrix(matrix.makeBasis(right, shipUp, forward.negate()));
+    inverse.copy(ship.orientation).invert();
+    error.multiplyQuaternions(inverse, wantedSpin);
+    if (error.w < 0) {error.set(-error.x, -error.y, -error.z, -error.w);}
+    // The error's vector part times this is its axis times its angle, over the lag.
+    const half = Math.acos(Math.min(1, error.w));
+    const scale = (half > 1e-9 ? 2 * half / Math.sin(half) : 2) / attitudeLag;
+    rateFeed.copy(steer.rate).applyQuaternion(inverse);
+    const { spin } = ship;
+    const target = (axisPart: number, feed: number, top: number): number => Math.max(-top, Math.min(top, axisPart * scale + feed));
+    spin.x = approach(spin.x, target(error.x, rateFeed.x, maxRate.x), rateLag, maxAngularAcceleration.x, dt);
+    spin.y = approach(spin.y, target(error.y, rateFeed.y, maxRate.y), rateLag, maxAngularAcceleration.y, dt);
+    spin.z = approach(spin.z, target(error.z, rateFeed.z, maxRate.z), rateLag, maxAngularAcceleration.z, dt);
+    turnBySpin(ship, dt);
+    ship.lean = horizonShare(heightAboveGround(ship.position) / reference.radius) * bankAngle(ship);
+}
+
 /** Whether the pilot leaves the throttle, lift and slide alone. */
 function idleInput(input: FlightInput): boolean
 {
@@ -361,21 +406,25 @@ function climbNeeded(ship: Ship, height: number): number
 // The thrust that brings the velocity to the target within the lag, after gravity and drag. Near the
 // ground the target sinks no faster than the cushion allows, idle just above it, it sinks gently so
 // the ship settles, and moving, it climbs over the ground ahead.
-function assistedThrust(ship: Ship, input: FlightInput, height: number, density: number): void
+// A guided step flies the commanded velocity, within the speed limit, plus its acceleration instead.
+function assistedThrust(ship: Ship, input: FlightInput, height: number, density: number, steer?: Steer): void
 {
     const limit = speedLimit(height);
-    wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, -input.throttle * limit).applyQuaternion(ship.orientation);
+    if (steer) {wanted.copy(steer.velocity).clampLength(0, limit);}
+    else {wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, -input.throttle * limit).applyQuaternion(ship.orientation);}
     upAt(ship.position, up);
     const sink = -wanted.dot(up) - (sinkSpeed + cushion * Math.max(height, 0));
     if (sink > 0) {wanted.addScaledVector(up, sink);}
-    if (idleInput(input) && height < settleHeight && ship.velocity.length() < settleSpeed)
+    if (!steer && idleInput(input) && height < settleHeight && ship.velocity.length() < settleSpeed)
     {
         wanted.addScaledVector(up, -sinkSpeed);
     }
     const climb = climbNeeded(ship, height) - wanted.dot(up);
     if (climb > 0) {wanted.addScaledVector(up, climb);}
     dragGuess.copy(ship.velocity).multiplyScalar(-dragCoefficient * density * ship.velocity.length());
-    thrust.subVectors(wanted, ship.velocity).divideScalar(velocityLag).sub(gravity).sub(dragGuess).clampLength(0, thrustAcceleration(height));
+    thrust.subVectors(wanted, ship.velocity).divideScalar(velocityLag).sub(gravity).sub(dragGuess);
+    if (steer) {thrust.add(steer.acceleration);}
+    thrust.clampLength(0, thrustAcceleration(height));
 }
 
 // Thrust straight from the controls; at the speed limit it can still turn or slow the ship but not speed it up.
@@ -387,25 +436,27 @@ function newtonianThrust(ship: Ship, input: FlightInput, height: number): void
     if (speed >= speedLimit(height) && along > 0) {thrust.addScaledVector(ship.velocity, -along / speed);}
 }
 
-/** Advances the ship by one fixed step. */
-export function stepShip(ship: Ship, input: FlightInput, settings: FlightSettings, dt = fixedStep): void
+/** Advances the ship by one fixed step; in assisted mode a steer, when given, flies instead of the input. */
+export function stepShip(ship: Ship, input: FlightInput, settings: FlightSettings, dt = fixedStep, steer?: Steer): void
 {
     settleReference(ship.position);
     const assisted = settings.mode === "assisted";
-    landed &&= staysLanded(ship, input, assisted);
+    const guided = assisted ? steer : undefined;
+    landed &&= !guided && staysLanded(ship, input, assisted);
     if (landed)
     {
         sit(ship, input, dt);
         return;
     }
-    if (assisted) {steerAssisted(ship, input, settings, dt);}
+    if (guided) {steerGuided(ship, guided, dt);}
+    else if (assisted) {steerAssisted(ship, input, settings, dt);}
     else {steerNewtonian(ship, input, dt);}
 
     const height = heightAboveGround(ship.position);
     const density = settings.air ? reference.air * airDensity(height) : 0;
     if (settings.gravity) {gravityAt(ship.position, gravity);}
     else {gravity.set(0, 0, 0);}
-    if (assisted) {assistedThrust(ship, input, height, density);}
+    if (assisted) {assistedThrust(ship, input, height, density, guided);}
     else {newtonianThrust(ship, input, height);}
 
     ship.velocity.addScaledVector(thrust, dt).addScaledVector(gravity, dt);
@@ -414,7 +465,7 @@ export function stepShip(ship: Ship, input: FlightInput, settings: FlightSetting
     ship.position.x += ship.velocity.x * dt;
     ship.position.y += ship.velocity.y * dt;
     ship.position.z += ship.velocity.z * dt;
-    touch(ship, assisted && idleInput(input));
+    touch(ship, assisted && !guided && idleInput(input));
 }
 
 /** Lifts a ship that sank below the clearance back onto the ground, returning the unit vector up. */

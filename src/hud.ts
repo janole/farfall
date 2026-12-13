@@ -3,6 +3,8 @@ import { Vector3 } from "three/webgpu";
 import { showCockpit } from "./cockpit.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
 import { heightAboveGround, isLanded, referenceBody } from "./flight.ts";
+import type { LockView } from "./hud-lock.ts";
+import { drawLock } from "./hud-lock.ts";
 import { beginHud, fill, stroke, turned, write } from "./hud-pen.ts";
 import { drawTarget } from "./hud-target.ts";
 import type { Reading } from "./readings.ts";
@@ -427,8 +429,8 @@ function drawContact({ position, kind, distance, span }: Contact, s: number, ful
     write(`${kind.toUpperCase()}  ${range.value} ${range.unit}`, px, py + 16 * s, { role, size: 13 * s, align: "center" });
 }
 
-/** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. */
-export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[]): void
+/** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron. */
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null): void
 {
     showCockpit(viewMode() === "cockpit" && mode !== "off");
     beginHud();
@@ -446,11 +448,15 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
         drawHorizon(near * (full ? 0.9 : 0.6), s, full);
         if (full) {drawHeading(ship, near, s);}
     }
-    for (const contact of contacts) {drawContact(contact, s, full);}
+    for (const contact of contacts)
+    {
+        if (contact.listed && contact.route !== lock?.route) {drawContact(contact, s, full);}
+    }
     drawNose(ship, s);
     drawVelocity(ship, s);
     if (full) {drawInstruments(ship, height, throttle, settings, s);}
     else {drawReadouts(ship, height, s);}
     // Down at the target there is nothing left to point at: its centre is below the ground.
     if (targetBody() !== body || near < 1) {drawTarget(ship, s, !full, edgeInset[viewMode()]);}
+    if (lock) {drawLock(lock, s, full, edgeInset[viewMode()]);}
 }

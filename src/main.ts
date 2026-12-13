@@ -1,6 +1,6 @@
 import "./scenery.ts";
 
-import { Quaternion, Vector3 } from "three/webgpu";
+import { MathUtils, Quaternion, Vector3 } from "three/webgpu";
 
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, clock, setClock } from "./clock.ts";
@@ -9,18 +9,22 @@ import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
-import { gamepadName, mouseCaptured, readInput, setThrottle, startControls, takeActions } from "./controls.ts";
+import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
 import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
+import type { Candidate, FollowState } from "./follow.ts";
+import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationError, stepFollow, takeOver } from "./follow.ts";
 import type { HudMode } from "./hud.ts";
 import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
+import type { LockView } from "./hud-lock.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import { loadPreferences, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
-import { canvas, depthReversed, finishFrame, scene, startRenderer, toScreen } from "./renderer.ts";
+import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScreen, viewBearing } from "./renderer.ts";
+import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import { updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
@@ -30,6 +34,7 @@ import { speedLimit } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
 import { cycleTarget, setTarget, targetBody, targetRange } from "./target.ts";
+import type { Contact } from "./traffic.ts";
 import { updateTraffic } from "./traffic.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
 import type { WorldVec } from "./world.ts";
@@ -39,7 +44,8 @@ import { addBody } from "./world.ts";
 // the last two steps, and draw the HUD. The ship starts 2,000 km above the home planet's north
 // pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
 // above each planet's north pole, N picks the next target, T moves the sun and K swaps the ship
-// for the next design.
+// for the next design. L, J and U lock onto traffic, follow it and fly alongside (src/follow.ts);
+// each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -103,6 +109,10 @@ interface CheckHandle {
     setCloudDebug: (mode: CloudDebug) => void;
     /** Resolves once the GPU has finished the frames drawn so far, for timing them. */
     finish: () => Promise<void>;
+    /** Presses lock, follow or formation as the keys do. */
+    press: (action: "lock" | "follow" | "formation") => void;
+    /** The lock: its route's place in the timetable and kind, what it does, its range in metres, the distance to the guidance's station and the speed relative to the contact. */
+    lock: () => { id: number; kind: string; state: FollowState; range: number; error: number | null; relative: number } | null;
 }
 
 declare global
@@ -175,8 +185,14 @@ function stop(): void
     copyShip(ship, previous);
 }
 
+function clearLock(): void
+{
+    if (releaseLock()) {announce("LOCK CLEARED");}
+}
+
 function jump(height: number): void
 {
+    clearLock();
     const body = settleReference(ship.position);
     const ground = groundPoint(body, ship.position);
     const up = relative(body, ground);
@@ -188,6 +204,7 @@ function jump(height: number): void
 
 function jumpTo(body: Planet, height = orbitRadii * body.radius): void
 {
+    clearLock();
     ship.position = abovePole(body, height);
     ship.orientation.copy(noseDown);
     settleReference(ship.position);
@@ -210,10 +227,60 @@ function toggleSteering(): void
     announce(settings.steering === "plane" ? "STEERING PLANE · BANKS EVERYWHERE" : "STEERING CLASSIC · BANKS IN AIR ONLY");
 }
 
+/** The contacts in view, how far each is off the sight and its distance, for the lock. */
+function candidates(): Candidate[]
+{
+    camera.getWorldDirection(sight);
+    return contacts.flatMap(({ route, position, distance }) =>
+    {
+        const { x, y, ahead } = viewBearing(position);
+        return ahead && Math.abs(x) < 1 && Math.abs(y) < 1 ? [{ route, angle: position.angleTo(sight), distance }] : [];
+    });
+}
+
+// Hands the ship back as it flies: the lever goes to the speed it has, so assisted flight neither
+// surges nor brakes, and the mouse stick starts centred.
+function handBack(): void
+{
+    setThrottle(leverFor(ship));
+    centreMouse();
+}
+
+/** The lever position that asks for the speed a ship has along its nose. */
+function leverFor(state: Ship): number
+{
+    const ahead = state.velocity.dot(nose.set(0, 0, -1).applyQuaternion(state.orientation));
+    return MathUtils.clamp(ahead / speedLimit(heightAboveGround(state.position)), -1, 1);
+}
+
+// The lock's keys, and the keys that end automatic flight; returns whether it took the action.
+function actOnLock(action: Action): boolean
+{
+    const time = clock.play - accumulator;
+    if (action === "lock") {announce(pressLock(candidates()));}
+    else if (action === "follow") {announce(pressFollow(candidates(), ship, time, settings));}
+    else if (action === "formation") {announce(pressFormation(ship, time));}
+    else if (action === "mode")
+    {
+        settings.mode = settings.mode === "assisted" ? "newtonian" : "assisted";
+        if (!takeOver()) {return true;}
+        handBack();
+        announce("MANUAL · NEWTONIAN");
+    }
+    else if (action === "zeroThrottle" && takeOver())
+    {
+        handBack();
+        setThrottle(0);
+        announce("MANUAL");
+    }
+    else {return false;}
+    return true;
+}
+
 function act(action: Action): void
 {
-    if (action === "mode") {settings.mode = settings.mode === "assisted" ? "newtonian" : "assisted";}
-    else if (action === "gravity") {settings.gravity = !settings.gravity;}
+    if (actOnLock(action)) {return;}
+    if (action === "gravity") {settings.gravity = !settings.gravity;}
     else if (action === "air") {settings.air = !settings.air;}
     else if (action === "view")
     {
@@ -232,12 +299,44 @@ function act(action: Action): void
 
 /** The throttle of the last simulated step, for the HUD. */
 let throttle = 0;
+let contacts: readonly Contact[] = [];
+const sight = new Vector3();
+const nose = new Vector3();
+const lockMotion = makeMotion();
+const lockPosition = new Vector3();
+const lockVelocity = new Vector3();
+const noIntent = { steer: false, translate: false };
 
-function simulate(input: FlightInput): void
+// One fixed step at the scene time the ship's state is at; guidance flies it while engaged.
+function simulate(input: FlightInput, time: number, intent = noIntent): void
 {
-    throttle = input.throttle;
+    const wasGuided = guiding();
+    const { steer, notice } = stepFollow(ship, time, input, intent, settings);
+    if (notice) {announce(notice);}
+    if (wasGuided && !guiding())
+    {
+        handBack();
+        input.throttle = throttleLever();
+    }
     copyShip(ship, previous);
-    stepShip(ship, input, settings);
+    stepShip(ship, input, settings, fixedStep, steer);
+    throttle = steer ? leverFor(ship) : input.throttle;
+}
+
+/** The locked contact for the HUD, seen from the drawn pose at the drawn time. */
+function lockView(time: number): LockView | null
+{
+    const route = lockedRoute();
+    const state = followState();
+    if (!route || state === "none") {return null;}
+    sampleMotion(route, time, lockMotion);
+    toScene(lockMotion.position, lockPosition);
+    const distance = lockPosition.length();
+    lockVelocity.subVectors(lockMotion.velocity, pose.velocity);
+    const way = lockMotion.position;
+    const toward = { x: way.x - pose.position.x, y: way.y - pose.position.y, z: way.z - pose.position.z };
+    const closing = -(toward.x * lockVelocity.x + toward.y * lockVelocity.y + toward.z * lockVelocity.z) / Math.max(Math.hypot(toward.x, toward.y, toward.z), 1);
+    return { route, position: lockPosition, distance, span: trafficSpans[route.kind], closing, relative: lockVelocity.length(), state };
 }
 
 startControls(canvas);
@@ -307,9 +406,10 @@ function updateHint(): void
     if (status) {status.hidden = hudMode() === "off" || mouseCaptured() || gamepadName() !== null;}
 }
 
-function draw(dt: number): void
+function draw(dt: number, time: number): void
 {
-    drawHud(pose, throttle, settings, updateTraffic(clock.play));
+    contacts = updateTraffic(time);
+    drawHud(pose, throttle, settings, contacts, lockView(time));
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateSky();
@@ -333,19 +433,20 @@ function frame(now: number): void
     const dt = Math.min((now - (last ?? now)) / 1000, 0.1);
     last = now;
     advanceClock(dt);
+    accumulator += dt;
     for (const action of takeActions()) {act(action);}
     const input = readInput(dt, bankingShare(), preferences.planePitch);
-    accumulator += dt;
+    const intent = pilotIntent();
     while (accumulator >= fixedStep)
     {
-        simulate(input);
+        simulate(input, clock.play - accumulator, intent);
         accumulator -= fixedStep;
     }
     interpolate(previous, ship, accumulator / fixedStep, pose);
     placeShip(dt);
     writeDebug();
     updateHint();
-    draw(dt);
+    draw(dt, clock.play - fixedStep);
     requestAnimationFrame(frame);
 }
 
@@ -353,7 +454,7 @@ function drawShip(): void
 {
     copyShip(ship, pose);
     placeShip(Infinity);
-    draw(fixedStep);
+    draw(fixedStep, clock.play - accumulator);
 }
 
 async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}): Promise<{ sunAngle: number; sunElevation: number; frames: number }>
@@ -412,7 +513,7 @@ window.farfall = {
     },
     step: (count, input) =>
     {
-        for (let i = 0; i < count; i++) {simulate({ ...idle, ...input });}
+        for (let i = 0; i < count; i++) {simulate({ ...idle, ...input }, clock.play - accumulator);}
     },
     settings,
     screenOf: position => toScreen(toScene(position)),
@@ -441,5 +542,15 @@ window.farfall = {
     cloudPose,
     setCloudDebug,
     finish: finishFrame,
+    press: action => { act(action); },
+    lock: () =>
+    {
+        const route = lockedRoute();
+        if (!route) {return null;}
+        sampleMotion(route, clock.play - accumulator, lockMotion);
+        const { x, y, z } = ship.position;
+        const range = Math.hypot(lockMotion.position.x - x, lockMotion.position.y - y, lockMotion.position.z - z);
+        return { id: route.id, kind: route.kind, state: followState(), range, error: stationError(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
+    },
 };
 requestAnimationFrame(frame);

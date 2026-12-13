@@ -3,20 +3,23 @@
 ## Modules
 
 - `src/main.ts` - the frame loop, the fixed-step simulation, the debug numbers and the `window.farfall` handle for the checks, which can hold the loop so only a check steps and draws.
-- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also banks to turn (in the plane style everywhere, in space against a level the ship carries along; in the classic style only in air), levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground.
+- `src/flight.ts` - the ship's rigid-body flight model: assisted and Newtonian modes, gravity, drag and the ground, all measured from the reference body it picks each step. Assisted mode also banks to turn (in the plane style everywhere, in space against a level the ship carries along; in the classic style only in air), levels the wings near the ground, cushions the sink, climbs over the ground ahead and lands the ship when it is slow and idle just above the ground. A guidance computer can instead give it a velocity, an acceleration and an attitude to fly within the same limits.
 - `src/bank.ts` - bank to turn: how much a planet's air carries the ship, the bank the stick asks for, the turn a bank gives, and every tuning value of it in one place. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
 - `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
 - `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
+- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed.
 - `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps and units. No three.js, so it runs in Node.
 - `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
 - `src/view.ts` - the chase and cockpit camera.
-- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time.
-- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts.
+- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, with their velocity, acceleration and a smoothed frame along the way.
+- `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
+- `src/guidance.ts` - flies assisted flight to a station behind or beside a route: approach and braking, a clear path round the contact, holding through turns, staying off the ground, and giving up when it is too fast or can't close.
+- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts, and those a little beyond for the lock.
 - `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
 - `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
 - `src/ship-model.ts` - four ships built from lofted hulls, framed canopies, bevelled wings, layered engine housings and lights, batched by finish.
@@ -47,7 +50,7 @@
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the flight model in fixed 1/60 s steps, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 

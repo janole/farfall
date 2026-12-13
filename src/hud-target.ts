@@ -3,6 +3,7 @@ import { Vector3 } from "three/webgpu";
 import type { Ship } from "./flight.ts";
 import { fill, stroke, turned, write } from "./hud-pen.ts";
 import { toScene } from "./origin.ts";
+import type { Role } from "./palette.ts";
 import { clockTime, closingSpeed, distanceReading, signed, speedReading } from "./readings.ts";
 import { focalLength, viewBearing } from "./renderer.ts";
 import { centreDistance } from "./system.ts";
@@ -15,7 +16,8 @@ import { targetBody, targetRange } from "./target.ts";
 /** The smallest and largest half width of the brackets, in HUD units. */
 const smallestBox = 15;
 const largestBox = 150;
-const lineHeight = 17;
+/** The spacing of a mark's lines, in HUD units. */
+export const lineHeight = 17;
 const scenePosition = new Vector3();
 
 function targetLines(pose: Ship, brief: boolean): string[]
@@ -29,11 +31,12 @@ function targetLines(pose: Ship, brief: boolean): string[]
     return [...lines, `CLS ${signed(closing)} ${closing.unit}`, `ETA ${clockTime(eta)}`];
 }
 
-function writeLines(lines: string[], x: number, y: number, align: CanvasTextAlign, s: number): void
+/** Writes a mark's lines, the first larger, centred on a height. */
+export function writeLines(lines: string[], x: number, y: number, align: CanvasTextAlign, s: number, role: Role = "hudTarget"): void
 {
     lines.forEach((line, i) =>
     {
-        write(line, x, y + (i - (lines.length - 1) / 2) * lineHeight * s, { role: "hudTarget", size: (i === 0 ? 15 : 13) * s, align });
+        write(line, x, y + (i - (lines.length - 1) / 2) * lineHeight * s, { role, size: (i === 0 ? 15 : 13) * s, align });
     });
 }
 
@@ -53,7 +56,7 @@ function drawBox(x: number, y: number, half: number, lines: string[], s: number)
     writeLines(lines, x + side * (half + 12 * s), y, side > 0 ? "left" : "right", s);
 }
 
-function drawArrow(x: number, y: number, angle: number, lines: string[], s: number): void
+function drawArrow(x: number, y: number, angle: number, lines: string[], s: number, role: Role): void
 {
     turned(x, y, angle, () =>
     {
@@ -64,12 +67,12 @@ function drawArrow(x: number, y: number, angle: number, lines: string[], s: numb
             path.lineTo(-3 * s, 0);
             path.lineTo(-9 * s, -11 * s);
             path.closePath();
-        }, { role: "hudTarget" });
+        }, { role });
     });
     // On the side away from the edge, so it stays on screen.
     const [across, down] = [Math.cos(angle), Math.sin(angle)];
     const align = across > 0.4 ? "right" : across < -0.4 ? "left" : "center";
-    writeLines(lines, x - across * 22 * s, y - down * (18 * s + lines.length / 2 * lineHeight * s), align, s);
+    writeLines(lines, x - across * 22 * s, y - down * (18 * s + lines.length / 2 * lineHeight * s), align, s, role);
 }
 
 /** Draws the target where it is seen from the camera; `bottom` is how far the edge arrow stays above the window's lower edge, in HUD units. */
@@ -89,8 +92,17 @@ export function drawTarget(pose: Ship, s: number, brief: boolean, bottom: number
         drawBox(px, py, Math.min(Math.max(disc * 1.1, smallestBox * s), largestBox * s), lines, s);
         return;
     }
+    drawEdge(px, py, lines, s, bottom, "hudTarget");
+}
+
+/** Draws an arrow at the window's edge towards a point seen at px, py from the centre (behind the camera included), with lines next to it. */
+export function drawEdge(px: number, py: number, lines: string[], s: number, bottom: number, role: Role): void
+{
+    const reachX = innerWidth / 2 - 48 * s;
+    const top = innerHeight / 2 - 100 * s;
+    const low = innerHeight / 2 - bottom * s;
     // Straight behind has no direction on the screen; point down, the way a pitch-up turn goes.
     const [dx, dy] = Math.hypot(px, py) > 1e-6 ? [px, py] : [0, 1];
     const scale = Math.min(reachX / Math.abs(dx), (dy < 0 ? top : low) / Math.abs(dy));
-    drawArrow(dx * scale, dy * scale, Math.atan2(dy, dx), lines, s);
+    drawArrow(dx * scale, dy * scale, Math.atan2(dy, dx), lines, s, role);
 }
