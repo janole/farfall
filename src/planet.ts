@@ -136,7 +136,8 @@ function store(data: PatchData): void
     geometry.setAttribute("traits", new BufferAttribute(data.colours, 3));
     geometry.setAttribute("climate", new BufferAttribute(data.climate, 1));
     geometry.setAttribute("detail", new BufferAttribute(data.details, 3));
-    geometry.setAttribute("water", new BufferAttribute(data.water, 1));
+    geometry.setAttribute("water", new BufferAttribute(data.water, 2));
+    geometry.setAttribute("warp", new BufferAttribute(data.warps, 4));
     geometry.setIndex(new BufferAttribute(indices, 1));
     const planet = bodyOf(data.key);
     const ground = grounds[planet.index] as GroundMaterials;

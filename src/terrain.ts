@@ -221,7 +221,9 @@ export interface Band {
 /** Broad continents and seas. */
 export const continents: Band = { frequency: 1.1, octaves: 5, gain: 0.5, seed: 0 };
 /** Mountains, each octave folded into a crest. */
-export const ridges: Band = { frequency: 6, octaves: 7, gain: 0.5, seed: 8 };
+export const ridges: Band = { frequency: 6, octaves: 8, gain: 0.62, seed: 8 };
+/** Bends the mountain ranges: each axis of the ridge band's lookup is shifted by a noise of this frequency, times `amount` on the unit sphere. */
+export const ridgeWarp = { frequency: 3, amount: 0.045, seed: 72 } as const;
 /** Hills down to a wavelength of about 3.7 m on the home planet, twice the deepest level's spacing. */
 export const detail: Band = { frequency: 40, octaves: 13, gain: 0.6, seed: 16 };
 /** The detail band's octaves that colour the ground, down to a wavelength of 59 m on the home planet; finer ones only shape it. */
@@ -238,9 +240,17 @@ function octaveWeight(radius: number, frequency: number, spacing: number): numbe
 /**
  * How many spacings to a wavelength a patch's vertices need before they carry any of an octave for
  * shading; they carry all of it at twice as many, and the ground shader adds the rest per pixel. A
- * ridged octave has creases, which vertices blur unless it is much broader than they are apart.
+ * ridged octave has creases, which vertices blur unless it is much broader than they are apart, and
+ * the home planet's tall ranges show the blur as teeth along their crests unless it is broader still.
  */
-export const carriedFrom = { smooth: 4, ridged: 16 } as const;
+const carriedFrom = { smooth: 4, ridged: 16, peaks: 32 } as const;
+
+/** carriedFrom's spacings for a body's ridged or smooth bands. */
+export function carriedSpacings({ kind }: Terrain, ridged: boolean): number
+{
+    if (!ridged) {return carriedFrom.smooth;}
+    return kind === "earth" ? carriedFrom.peaks : carriedFrom.ridged;
+}
 /** The octaves of the ridges shaded everywhere; finer ones only where the land is high enough for mountains, as they shape nothing elsewhere. */
 export const broadOctaves = 3;
 /** Where on the continent band the finer ridges come in: wholly before the mountains do. */
@@ -274,50 +284,92 @@ interface ShadeRequest {
 // A band's sum, scaled so that its full amplitude would be 1; `ridged` folds each octave into a
 // sharp crest. An octave a spacing can't show counts with its mean, so coarse levels keep the
 // mountains' bulk and only lose their detail. `shade` also collects the band for shading, from the
-// same noise.
-function bandSum(terrain: Terrain, band: Band, x: number, y: number, z: number, spacing: number, ridged: boolean, shade?: ShadeRequest): number
+// same noise. `eroded` wears the octaves after the broad ones down where the broad ones are low
+// (see ridgeErosion); it needs the broad octaves on every level, so the wear is the same on all.
+function bandSum(terrain: Terrain, band: Band, x: number, y: number, z: number, spacing: number, ridged: boolean, shade?: ShadeRequest, eroded = false): number
 {
-    let [sum, amplitude, total, frequency, shaded] = [0, 1, 0, band.frequency, 0];
+    let [sum, amplitude, total, frequency, shaded, undamped, damp] = [0, 1, 0, band.frequency, 0, 0, 1];
     const mean = ridged ? ridgedMean : 0;
     shade?.out.slope.fill(0);
     shade?.out.fine.fill(0);
+    wearSlope.fill(0);
+    wornBroad = 0;
     for (let o = 0; o < band.octaves; o++)
     {
+        if (eroded && o === broadOctaves) {damp = wear(total);}
         total += amplitude;
+        const broad = o < broadOctaves;
+        const height = broad ? amplitude : amplitude * damp;
         const weight = octaveWeight(terrain.radius, frequency, spacing);
-        sum += (1 - weight) * amplitude * mean;
+        const wears = eroded && broad;
+        sum += (1 - weight) * height * mean;
         let carried = 0;
         let value = mean;
-        if (weight > 0)
+        if (weight > 0 || wears)
         {
-            const colours = shade !== undefined && o < shade.octaves;
-            if (colours) {carried = octaveWeight(terrain.radius, frequency, (ridged ? carriedFrom.ridged : carriedFrom.smooth) * shade.spacing) * (o < broadOctaves ? 1 : shade.fine);}
+            const colours = shade !== undefined && o < shade.octaves && weight > 0;
+            if (colours) {carried = octaveWeight(terrain.radius, frequency, carriedSpacings(terrain, ridged) * shade.spacing) * (broad ? 1 : shade.fine);}
             const steepens = colours ? carried : shade ? weight : 0;
             const shift = terrain.offsets[band.seed + o] ?? 0;
-            const n = (steepens > 0 ? noiseSlope : noise)(terrain.perm, x * frequency + shift, y * frequency - shift, z * frequency + shift * 0.5);
-            value = ridged ? (1 - Math.abs(n)) ** 2 : n;
-            sum += weight * amplitude * value;
-            if (shade && steepens > 0)
+            const n = (steepens > 0 || wears && shade ? noiseSlope : noise)(terrain.perm, x * frequency + shift, y * frequency - shift, z * frequency + shift * 0.5);
+            const fold = ridged ? -2 * (1 - Math.abs(n)) * Math.sign(n) : 1;
+            if (wears)
             {
-                const steep = amplitude * frequency * steepens * (ridged ? -2 * (1 - Math.abs(n)) * Math.sign(n) : 1);
-                const target = colours ? shade.out.slope : shade.out.fine;
-                for (let c = 0; c < 3; c++) {target[c] = (target[c] ?? 0) + steep * (noiseGradient[c] ?? 0);}
+                // The wear goes by the broad octaves in full, whatever the spacing shows of them.
+                value = ridged ? (1 - Math.abs(n)) ** 2 : n;
+                wornBroad += amplitude * value;
+                if (shade) {for (let c = 0; c < 3; c++) {wearSlope[c] = (wearSlope[c] ?? 0) + amplitude * frequency * fold * (noiseGradient[c] ?? 0);}}
             }
+            if (weight > 0)
+            {
+                value = ridged ? (1 - Math.abs(n)) ** 2 : n;
+                sum += weight * height * value;
+                if (shade && steepens > 0)
+                {
+                    const steep = height * frequency * steepens * fold;
+                    const target = colours ? shade.out.slope : shade.out.fine;
+                    for (let c = 0; c < 3; c++) {target[c] = (target[c] ?? 0) + steep * (noiseGradient[c] ?? 0);}
+                }
+            }
+            else {value = mean;}
         }
-        shaded += amplitude * (carried * value + (1 - carried) * mean);
+        shaded += height * (carried * value + (1 - carried) * mean);
+        if (!broad) {undamped += amplitude * (carried * value + (1 - carried) * mean);}
         amplitude *= band.gain;
         frequency *= 2;
     }
+    if (eroded) {lastWear = damp;}
     if (shade)
     {
         shade.out.sum = shaded / total;
         for (let c = 0; c < 3; c++)
         {
-            shade.out.slope[c] = (shade.out.slope[c] ?? 0) / total;
+            // The wear changes across the ground too, which steepens the finer octaves' share.
+            shade.out.slope[c] = ((shade.out.slope[c] ?? 0) + undamped * (wearSlope[c] ?? 0)) / total;
             shade.out.fine[c] = (shade.out.fine[c] ?? 0) / total;
         }
     }
     return sum / total;
+}
+
+/** Where the broad ridges are low the finer ones are worn down to `least` of their height, so crests are rugged and valleys smooth; they keep it all from `from` on. */
+export const ridgeErosion = { least: 0.2, from: [0.45, 0.85] } as const;
+
+// The broad octaves' sum as bandSum adds it up, before they are scaled to a whole band.
+let wornBroad = 0;
+// Scratch for the wear's gradient: first the broad octaves', then the wear's own.
+const wearSlope = new Float64Array(3);
+/** How much of the finer ridges the wear left at the last point bandSum wore. */
+let lastWear = 1;
+
+// The wear from the broad octaves' sum, turning wearSlope from the sum's gradient into the wear's.
+function wear(broadTotal: number): number
+{
+    const [low, high] = ridgeErosion.from;
+    const t = Math.min(1, Math.max(0, (wornBroad / broadTotal - low) / (high - low)));
+    const rise = (1 - ridgeErosion.least) * 6 * t * (1 - t) / (high - low) / broadTotal;
+    for (let c = 0; c < 3; c++) {wearSlope[c] = rise * (wearSlope[c] ?? 0);}
+    return ridgeErosion.least + (1 - ridgeErosion.least) * t * t * (3 - 2 * t);
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number
@@ -465,12 +517,201 @@ function bandHeight(terrain: Terrain, land: number, ridge: number, rough: number
     return terrain.relief * (2200 * land + 7500 * highland * crest * crest + 260 * (0.4 + highland) * rough);
 }
 
-/** The ground's height above the radius at a unit direction, sea floor included, showing only what a vertex spacing can; collects the bands for shading when asked. */
+/**
+ * The ridge band's warp at a unit direction, written into `out`; with `jacobian`, also its
+ * derivatives, row k holding the gradient of out[k]. The warp is broad enough for every level's
+ * vertices, so the ground shader takes it from them.
+ */
+export function warpAt(terrain: Terrain, x: number, y: number, z: number, out: number[], jacobian?: Float64Array): number[]
+{
+    const { frequency, amount, seed } = ridgeWarp;
+    for (let k = 0; k < 3; k++)
+    {
+        const shift = terrain.offsets[seed + k] ?? 0;
+        const [px, py, pz] = [x * frequency + shift, y * frequency - shift, z * frequency + shift * 0.5];
+        out[k] = amount * (jacobian ? noiseSlope : noise)(terrain.perm, px, py, pz);
+        if (jacobian) {for (let c = 0; c < 3; c++) {jacobian[k * 3 + c] = amount * frequency * (noiseGradient[c] ?? 0);}}
+    }
+    return out;
+}
+
+const warped = [0, 0, 0];
+const warpSlope = new Float64Array(9);
+
+// Turns a slope taken at the warped point into one on the unit sphere, by the chain rule.
+function unwarp(slope: Float64Array): void
+{
+    const [a = 0, b = 0, c = 0] = slope;
+    for (let n = 0; n < 3; n++) {slope[n] = (slope[n] ?? 0) + a * (warpSlope[n] ?? 0) + b * (warpSlope[3 + n] ?? 0) + c * (warpSlope[6 + n] ?? 0);}
+}
+
+/**
+ * Lakes in basins above the sea, on a body that has one: at most one in a cell of a grid laid
+ * over each cube face, `perFace` cells along its side, in `share` of the cells.
+ */
+export const lakeCells = { perFace: 64, share: 0.6, seed: 75 } as const;
+
+/** One lake: its face, its centre and radius in that face's flat coordinates, and its water level and depth in metres. */
+interface Lake {
+    face: number;
+    centre: readonly [number, number];
+    radius: number;
+    level: number;
+    depth: number;
+}
+
+// Each lake's level takes a dozen heights to find, so the cells seen lately are kept.
+const lakes = new Map<string, Lake | null>();
+
+function lakeIn(terrain: Terrain, face: number, i: number, j: number): Lake | null
+{
+    const key = [terrain.seed, face, i, j].join("/");
+    let lake = lakes.get(key);
+    if (lake !== undefined) {return lake;}
+    if (lakes.size > 4096) {lakes.clear();}
+    lake = findLake(terrain, face, i, j);
+    lakes.set(key, lake);
+    return lake;
+}
+
+// The unit direction through flat coordinates u, v of a face, as a cube is projected onto its sphere.
+function flatDirection(face: number, u: number, v: number): [number, number, number]
+{
+    const [n, a, b] = faces[face] ?? faces[0];
+    const [x, y, z] = [n[0] + u * a[0] + v * b[0], n[1] + u * a[1] + v * b[1], n[2] + u * a[2] + v * b[2]];
+    const length = Math.hypot(x, y, z);
+    return [x / length, y / length, z / length];
+}
+
+// A lake fills its basin up to where it would spill over: the lowest of a ring of heights round it,
+// measured coarsely enough to be the same from every level. Too low, it would join the sea; on a
+// slope it would cut a pit into the hillside, so neither gets one.
+function findLake(terrain: Terrain, face: number, i: number, j: number): Lake | null
+{
+    const { perFace, share, seed } = lakeCells;
+    const hash = (salt: number): number => cellHash(terrain.perm, i, j, face, salt);
+    if (hash(seed) > share) {return null;}
+    const cell = 2 / perFace;
+    const radius = (0.06 + 0.08 * hash(seed + 1)) * cell;
+    const centre = [-1 + (i + 0.3 + 0.4 * hash(seed + 2)) * cell, -1 + (j + 0.3 + 0.4 * hash(seed + 3)) * cell] as const;
+    const [cu, cv] = centre;
+    // How far the face's flat coordinates are stretched on the sphere there, to measure in metres.
+    const stretch = 1 + cu * cu + cv * cv;
+    const metres = radius / stretch * terrain.radius;
+    const middle = groundHeight(terrain, ...flatDirection(face, cu, cv), metres);
+    let level = Infinity;
+    for (let k = 0; k < 12; k++)
+    {
+        const angle = k * Math.PI / 6;
+        level = Math.min(level, groundHeight(terrain, ...flatDirection(face, cu + 1.3 * radius * Math.cos(angle), cv + 1.3 * radius * Math.sin(angle)), metres));
+    }
+    if (level < (terrain.seaLevel ?? 0) + 10 || middle > level + 0.15 * metres) {return null;}
+    return { face, centre, radius, level, depth: 0.03 * metres };
+}
+
+/** Where the lake round the last point terrainHeight was asked for stands: its lake or null, how far from its centre in radii, how much of it the spacing shows, and the water's level there. */
+const nearLake = { lake: null as Lake | null, distance: 0, seen: 0, level: 0 };
+/** The gradient of nearLake.distance on the unit sphere, when shading. */
+const lakeGradient = [0, 0, 0];
+
+// Finds the lake round a point, if any, into nearLake; the distance's gradient too when asked.
+function findNearLake(terrain: Terrain, x: number, y: number, z: number, spacing: number, gradient: boolean): void
+{
+    nearLake.lake = null;
+    nearLake.level = terrain.seaLevel ?? 0;
+    if (terrain.seaLevel === null) {return;}
+    // The face the point lies on, and its flat coordinates there.
+    let [face, facing] = [0, -Infinity];
+    faces.forEach(([n], f) =>
+    {
+        const along = n[0] * x + n[1] * y + n[2] * z;
+        if (along > facing) {[face, facing] = [f, along];}
+    });
+    const [n, a, b] = faces[face] ?? faces[0];
+    const u = (a[0] * x + a[1] * y + a[2] * z) / facing;
+    const v = (b[0] * x + b[1] * y + b[2] * z) / facing;
+    const { perFace } = lakeCells;
+    const lake = lakeIn(terrain, face, Math.floor((u + 1) / 2 * perFace), Math.floor((v + 1) / 2 * perFace));
+    if (!lake) {return;}
+    const [du, dv] = [u - lake.centre[0], v - lake.centre[1]];
+    const reach = Math.max(1e-12, Math.hypot(du, dv));
+    const distance = reach / lake.radius;
+    // A lake shows once the vertices are a quarter of its radius apart, wholly at an eighth.
+    const seen = Math.min(1, Math.max(0, lake.radius / (1 + u * u + v * v) * terrain.radius / spacing / 4 - 1));
+    if (distance >= 1.8 || seen <= 0) {return;}
+    Object.assign(nearLake, { lake, distance, seen, level: distance < lakeShore ? lake.level : nearLake.level });
+    if (!gradient) {return;}
+    // The flat coordinates' gradients on the sphere, (a - u n) / (p · n) and the same for v.
+    for (let c = 0; c < 3; c++) {lakeGradient[c] = (du * ((a[c] ?? 0) - u * (n[c] ?? 0)) + dv * ((b[c] ?? 0) - v * (n[c] ?? 0))) / (facing * reach * lake.radius);}
+}
+
+/** Out to this many radii the water stands at a lake's level; the ground round it is lifted clear of it from 1.2 to 1.8. */
+const lakeShore = 1.6;
+
+// The ground with nearLake's basin: blended into a bowl under the water in the middle, and lifted
+// just clear of the water round it, so the water stays in where the rim has a gap.
+function lakeShape(height: number): number
+{
+    const { lake, distance: d, seen } = nearLake;
+    if (!lake) {return height;}
+    const bowl = lake.level - lake.depth * (1 - d * d);
+    const inner = height + seen * (1 - smoothstep(0.7, 1.3, d)) * (bowl - height);
+    return inner + seen * smoothstep(1.2, 1.4, d) * (1 - smoothstep(1.7, 1.8, d)) * Math.max(0, lake.level + 1 - inner);
+}
+
+function smoothRise(edge0: number, edge1: number, x: number): number
+{
+    const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+    return 6 * t * (1 - t) / (edge1 - edge0);
+}
+
+// lakeShape's slope in metres per metre, from the ground's before it, and the share left of the fine slope.
+function lakeSlope(terrain: Terrain, height: number, slope: number[], fine: number[]): void
+{
+    const { lake, distance: d, seen } = nearLake;
+    if (!lake) {return;}
+    const bowl = lake.level - lake.depth * (1 - d * d);
+    const blend = seen * (1 - smoothstep(0.7, 1.3, d));
+    const inner = height + blend * (bowl - height);
+    let keep = 1 - blend;
+    let byDistance = blend * 2 * lake.depth * d - (bowl - height) * seen * smoothRise(0.7, 1.3, d);
+    const gap = lake.level + 1 - inner;
+    if (gap > 0)
+    {
+        const [rise, fall] = [smoothstep(1.2, 1.4, d), 1 - smoothstep(1.7, 1.8, d)];
+        const lift = seen * rise * fall;
+        byDistance = (1 - lift) * byDistance + gap * seen * (smoothRise(1.2, 1.4, d) * fall - rise * smoothRise(1.7, 1.8, d));
+        keep *= 1 - lift;
+    }
+    for (let c = 0; c < 3; c++)
+    {
+        slope[c] = keep * (slope[c] ?? 0) + byDistance * (lakeGradient[c] ?? 0) / terrain.radius;
+        fine[c] = keep * (fine[c] ?? 0);
+    }
+}
+
+/** The ground's height above the radius at a unit direction, sea floor and lakes included, showing only what a vertex spacing can; collects the bands for shading when asked. */
 export function terrainHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade): number
+{
+    // First, as finding a new lake works out other heights.
+    findNearLake(terrain, x, y, z, spacing, shade !== undefined);
+    return lakeShape(groundHeight(terrain, x, y, z, spacing, shade));
+}
+
+// The ground before lakes.
+function groundHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade): number
 {
     const collect = (out: BandShade | undefined, octaves = Infinity, fine = 1): ShadeRequest | undefined => shade && out ? { spacing: shade.spacing, octaves, fine, out } : undefined;
     const land = bandSum(terrain, continents, x, y, z, spacing, false, collect(shade?.land));
-    const ridge = bandSum(terrain, ridges, x, y, z, spacing, true, collect(shade?.ridge, Infinity, smoothstep(...ridgeLand, land)));
+    warpAt(terrain, x, y, z, warped, shade ? warpSlope : undefined);
+    const [wx = 0, wy = 0, wz = 0] = warped;
+    const q = [x + wx, y + wy, z + wz] as const;
+    const ridge = bandSum(terrain, ridges, ...q, spacing, true, collect(shade?.ridge, Infinity, smoothstep(...ridgeLand, land)), true);
+    if (shade)
+    {
+        unwarp(shade.ridge.slope);
+        unwarp(shade.ridge.fine);
+    }
     const rough = bandSum(terrain, detail, x, y, z, spacing, false, collect(shade?.rough, colourOctaves));
     let height = bandHeight(terrain, land, ridge, rough);
     shade?.shapeSlope.fill(0);
@@ -479,11 +720,11 @@ export function terrainHeight(terrain: Terrain, x: number, y: number, z: number,
     return height;
 }
 
-/** A planet's ground height above its radius at a unit direction, showing only what a vertex spacing can; on the sea it is the water's surface. */
+/** A planet's ground height above its radius at a unit direction, showing only what a vertex spacing can; on the sea or a lake it is the water's surface. */
 export function heightAt(terrain: Terrain, x: number, y: number, z: number, spacing: number): number
 {
     const height = terrainHeight(terrain, x, y, z, spacing);
-    return terrain.seaLevel === null ? height : Math.max(height, terrain.seaLevel);
+    return terrain.seaLevel === null ? height : Math.max(height, nearLake.level);
 }
 
 /** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency. */
@@ -520,8 +761,10 @@ export interface PatchData {
     climate: Float32Array;
     /** Each vertex's place in the ground shader's detail noise, which repeats every detailPeriod metres. */
     details: Float32Array;
-    /** How far the ground lies below the sea in metres, negative on land; below the radius on a body without a sea. */
+    /** How far the ground lies below the water's level in metres, negative on land, then the water's level above the radius: the sea's, or a lake's round a lake (0 without a sea). */
     water: Float32Array;
+    /** The ridge band's warp at each vertex (see warpAt), then how much of its finer octaves erosion left (see ridgeErosion). */
+    warps: Float32Array;
     /** Distance from the origin to the furthest vertex. */
     radius: number;
     minHeight: number;
@@ -557,11 +800,14 @@ function shadeSlope(terrain: Terrain, shade: Shade, up: readonly number[], slope
         slope[c] = byLand * (land.slope[c] ?? 0) + byRidge * (ridge.slope[c] ?? 0) + byRough * (rough.slope[c] ?? 0) + (shade.shapeSlope[c] ?? 0);
         fine[c] = byRough * (rough.fine[c] ?? 0);
     }
-    for (const out of [slope, fine])
-    {
-        const rise = (out[0] ?? 0) * (up[0] ?? 0) + (out[1] ?? 0) * (up[1] ?? 0) + (out[2] ?? 0) * (up[2] ?? 0);
-        for (let c = 0; c < 3; c++) {out[c] = (out[c] ?? 0) - rise * (up[c] ?? 0);}
-    }
+    for (const out of [slope, fine]) {flatten(out, up);}
+}
+
+// Takes the part along the up direction out of a slope.
+function flatten(out: number[], up: readonly number[]): void
+{
+    const rise = (out[0] ?? 0) * (up[0] ?? 0) + (out[1] ?? 0) * (up[1] ?? 0) + (out[2] ?? 0) * (up[2] ?? 0);
+    for (let c = 0; c < 3; c++) {out[c] = (out[c] ?? 0) - rise * (up[c] ?? 0);}
 }
 
 // Writes the unit normal of ground with a slope into vertex `target`.
@@ -593,7 +839,8 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
     const colours = new Float32Array(patchVertices * 3);
     const climate = new Float32Array(patchVertices);
     const details = new Float32Array(patchVertices * 3);
-    const water = new Float32Array(patchVertices);
+    const water = new Float32Array(patchVertices * 2);
+    const warps = new Float32Array(patchVertices * 4);
     const skirtDepth = spacing + 2;
     const [slope, fine, fields] = [[0, 0, 0], [0, 0, 0], [0, 0]];
     let [minHeight, maxHeight, radius] = [Infinity, -Infinity, 0];
@@ -617,14 +864,21 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             const [dx = 0, dy = 0, dz = 0] = faceDirection(face, gridCoordinate(level, x * patchQuads + i), v, up);
             const target = j * side + i;
             const raw = terrainHeight(terrain, dx, dy, dz, spacing, shade);
-            const h = terrain.seaLevel === null ? raw : Math.max(raw, terrain.seaLevel);
+            const h = terrain.seaLevel === null ? raw : Math.max(raw, nearLake.level);
             heights[target] = h;
+            warps.set([...warped, lastWear], target * 4);
             minHeight = Math.min(minHeight, h);
             maxHeight = Math.max(maxHeight, h);
             put(target, planetRadius + h);
 
             const [land, ridge, rough] = [shade.land.sum, shade.ridge.sum, shade.rough.sum];
             shadeSlope(terrain, shade, up, slope, fine);
+            const shaded = bandHeight(terrain, land, ridge, rough);
+            if (nearLake.lake)
+            {
+                lakeSlope(terrain, shaded, slope, fine);
+                for (const out of [slope, fine]) {flatten(out, up);}
+            }
             if (tilts)
             {
                 putNormal(tilts, target, up, slope);
@@ -635,7 +889,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             climateAt(terrain, dx, dy, dz, rough, fields);
             colours.set([land, ridge, fields[0] ?? 0], target * 3);
             climate[target] = fields[1];
-            water[target] = (terrain.seaLevel ?? 0) - bandHeight(terrain, land, ridge, rough);
+            water.set([nearLake.level - lakeShape(shaded), terrain.seaLevel === null ? 0 : nearLake.level], target * 2);
         }
     }
 
@@ -648,12 +902,13 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             faceDirection(face, gridCoordinate(level, x * patchQuads + top % side), gridCoordinate(level, y * patchQuads + Math.floor(top / side)), up);
             put(target, planetRadius + (heights[top] ?? 0) - skirtDepth);
             for (const array of [normals, tilts, colours]) {array?.copyWithin(target * 3, top * 3, top * 3 + 3);}
+            warps.copyWithin(target * 4, top * 4, top * 4 + 4);
             climate[target] = climate[top] ?? 0;
-            water[target] = water[top] ?? 0;
+            water.copyWithin(target * 2, top * 2, top * 2 + 2);
         });
     });
 
-    return { key: request.key, origin, positions, normals, tilts, colours, climate, details, water, radius, minHeight, maxHeight, milliseconds: performance.now() - start };
+    return { key: request.key, origin, positions, normals, tilts, colours, climate, details, water, warps, radius, minHeight, maxHeight, milliseconds: performance.now() - start };
 }
 
 // The grid indices along each edge, in order, and whether its skirt winds the other way round to

@@ -10,6 +10,6 @@ addEventListener("message", (event: MessageEvent<PatchRequest>) =>
     const body = planets[event.data.body];
     if (!body) {throw new Error(`No planet ${String(event.data.body)}.`);}
     const patch = buildPatch(body.terrain, event.data);
-    const { positions, normals, tilts, colours, climate, details, water } = patch;
-    postMessage(patch, { transfer: [positions, normals, colours, climate, details, water, ...tilts ? [tilts] : []].map(array => array.buffer) });
+    const { positions, normals, tilts, colours, climate, details, water, warps } = patch;
+    postMessage(patch, { transfer: [positions, normals, colours, climate, details, water, warps, ...tilts ? [tilts] : []].map(array => array.buffer) });
 });

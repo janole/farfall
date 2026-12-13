@@ -70,15 +70,19 @@ function sunward({ axis }: Terrain, up: Vec3): Vec3
 
 // The Earth-like planet. Temperature falls towards the poles and with height; moisture is a noise
 // field, drier in the subtropics, wetter along the creases between hills. Below sea level the colour
-// is the water's, tinted by depth over the sea floor; where the sea is cold enough it freezes.
+// is the water's, tinted by depth over the sea floor; lakes the same at their own level. Where the
+// water is cold enough it freezes.
 function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): GroundColour
 {
-    const above = relief.height.sub(terrain.seaLevel ?? 0).toVar();
+    const above = relief.height.sub(relief.level).toVar();
+    // Lakes stand above the sea: the cold goes by the height above it.
+    const lake = relief.level.sub(terrain.seaLevel ?? 0).toVar();
+    const altitude = above.add(lake).toVar();
     const pixel = fwidth(above).max(0.01).toVar();
     const lat = latitude(terrain, up);
     const crease = relief.ridge.sub(0.63).toVar();
     const warmth = float(1).sub(lat.pow(10).mul(1.3)).add(fields.mul(0.08)).toVar();
-    const temperature = warmth.sub(above.max(0).div(4500)).add(relief.rough.mul(0.12)).toVar();
+    const temperature = warmth.sub(altitude.max(0).div(4500)).add(relief.rough.mul(0.12)).toVar();
     const belt = lat.sub(0.42).div(0.16);
     const moisture = relief.climate.mul(0.7).add(0.62).sub(exp(belt.mul(belt).negate()).mul(0.22))
         .add(smoothstep(0, 400, above).oneMinus().mul(0.12)).add(crease.mul(0.3)).toVar();
@@ -86,8 +90,8 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): Groun
     moisture.subAssign(dot(relief.tilt, sunward(terrain, up)).mul(0.5));
     const steep = steepness(relief.tilt);
 
-    // Ice where it is cold enough, over the sea as well as the land, breaking up along its edge.
-    const cold = float(0.1).sub(warmth).sub(crease.mul(0.16)).sub(relief.climate.mul(0.05)).toVar();
+    // Ice where it is cold enough, over the sea and lakes as well as the land, breaking up along its edge.
+    const cold = float(0.1).sub(warmth).add(lake.div(4500)).sub(crease.mul(0.16)).sub(relief.climate.mul(0.05)).toVar();
     const ice = smoothstep(-0.008, 0.008, cold).toVar();
 
     const depth = above.negate().max(0).toVar();
@@ -105,7 +109,7 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): Groun
     // Sand in some bays and not in others; a beach narrower than a pixel only tints it.
     const sandy = smoothstep(0.02, -0.06, crease).toVar();
     land.lay("beach", smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(clamp(float(2).div(pixel), 0, 1)).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, length(relief.tilt)).oneMinus()));
-    land.lay("rock", steep.max(smoothstep(2600, 4200, above).mul(0.8)));
+    land.lay("rock", steep.max(smoothstep(2600, 4200, altitude).mul(0.8)));
     land.lay("snow", smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()));
 
     const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();

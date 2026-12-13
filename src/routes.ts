@@ -80,8 +80,8 @@ export function trafficRoutes(): Route[]
     const routes = [
         orbit(1_965_000, turn * seed(0), -0.006 * seed(1), false),
         orbit(100_000, turn * seed(2), -0.06 * seed(3), true),
-        circuit(1400, 1850, turn * seed(4)),
-        circuit(3200, 2100, turn * seed(5)),
+        circuit(1400, 1250, turn * seed(4)),
+        circuit(3200, 1650, turn * seed(5)),
         circuit(7500, 2900, turn * seed(6)),
     ];
     for (let i = 0; i < 10; i++)

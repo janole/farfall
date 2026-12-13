@@ -121,11 +121,15 @@ function surface(terrain: Terrain): () => Vec3
         const [across, down] = [length(dFdx(detail)), length(dFdy(detail))];
         const mean = sqrt(across.mul(down)).max(across.max(down).mul(0.4)).max(1e-4).toVar();
 
-        const here = relief({ up, footprint: mean, fineness, shapeFineness }, {
+        const warp = attribute<"vec4">("warp", "vec4");
+        const below = attribute<"vec2">("water", "vec2");
+        const level = below.y;
+        const here = relief({ up, footprint: mean, fineness, shapeFineness, warp: warp.xyz, eroded: warp.w }, {
             land: traits.x,
             ridge: traits.y,
             climate: traits.z,
-            height: float(terrain.seaLevel ?? 0).sub(attribute<"float">("water", "float")),
+            height: level.sub(below.x),
+            level,
             slope: slopeOf(attribute<"vec3">("normal", "vec3"), up),
             tilt: slopeOf(attribute<"vec3">("tilt", "vec3"), up),
             shape: fields,
