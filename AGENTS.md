@@ -131,9 +131,36 @@ Farfall is one browser game in a single root package, not a workspace:
 
 ## Architecture Guardrails
 
-- Keep modules small and explicit. No speculative abstractions — unless the
-  user explicitly asks for one (e.g. "extract this into a primitive", "make
-  this reusable"). User intent overrides this default.
+- **Abstract early where it carries weight.** The game is still laying down
+  its architecture, so name the concepts it is made of and give them
+  interfaces now: a seam that a second implementation, a test or a switch
+  will use is worth more than the lines saved by inlining it. Extract a
+  shared primitive as soon as two places want it, not at the third. Avoid
+  the other failure too: layers, registries or options with nothing behind
+  them, and generality that makes the one real case harder to read. Keep
+  modules small and explicit either way.
+- **Features are modules.** Each feature (a terrain layer such as lakes,
+  clouds, bloom, traffic, guidance, …) lives in modules whose names and
+  header comments say what they own, grouped under the feature in
+  `docs/ARCHITECTURE.md`, so it can be found, removed, replaced or switched
+  off:
+  - It enters the game at one seam: a plain interface its host calls (the
+    frame loop, the ground's height layers, the screen passes), wired in one
+    place. Nothing else imports its internals. A seam is an interface and a
+    wiring line, not a plugin system.
+  - It can be switched off with one flag. The switches live in one module
+    (`src/features.ts`, created with the first one) and a URL parameter
+    overrides them for comparisons; the game and the gate still work with
+    the feature off.
+  - A replacement implements the same seam. While two versions compete,
+    both may ship behind the flag so they can be compared side by side; then
+    the loser is deleted.
+  - A feature split between the worker and the shader (`src/terrain.ts` and
+    `src/relief.ts`) is one feature: both halves sit behind the same layer
+    and switch together. Hot per-sample loops read their switches once per
+    build or patch, not per sample.
+  - Existing code moves onto seams one subsystem at a time, in its own PR;
+    new features start on one.
 - Drawing code and materials ask the palette for a role, never a literal
   colour.
 
@@ -145,7 +172,8 @@ Farfall is one browser game in a single root package, not a workspace:
   and trailing commas on multiline.
 - Keep the explicit `.ts` import paths; Vite and `allowImportingTsExtensions`
   rely on them.
-- Prefer explicit, small functions over speculative abstractions.
+- Prefer explicit, small functions and named interfaces; see Architecture
+  Guardrails for when to abstract.
 - Add a one-liner JSDoc comment (`/** ... */`) to every exported function, type,
   and class — skip only when the name alone is unambiguous (e.g. `isRecord`).
 - Keep comments concise and focused on non-obvious intent. Use the
@@ -166,8 +194,8 @@ Each doc has one audience and one job. Put a fact in exactly one place:
 
 - `README.md` - the front door: pitch, controls table, how to run it. Keep it
   to about one screen. Never describe modules in it.
-- `docs/ARCHITECTURE.md` - one line per `src/` module, the frame loop and the
-  invariants. Create it when the first real modules land.
+- `docs/ARCHITECTURE.md` - one line per `src/` module, grouped by feature, the
+  frame loop and the invariants. Create it when the first real modules land.
 - The code - rationale and per-module detail live in the module's header
   comment and the one-line JSDoc on its exports, not in a doc.
 
