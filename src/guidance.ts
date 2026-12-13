@@ -6,16 +6,20 @@ import { fixedStep, heightAboveGround, referenceBody } from "./flight.ts";
 import type { Route, RouteMotion, TrafficKind } from "./routes.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import { speedLimit } from "./speed.ts";
+import { wanderOffset } from "./wander.ts";
 import type { WorldVec } from "./world.ts";
 
 // Station keeping on a traffic route, for assisted flight. The station is an offset in the route's
 // own frame (x right, y up, z back): trailing behind and a little below, or alongside in echelon. Each step
 // asks for the station's velocity plus a closing velocity, slewed at an approach acceleration so
-// the ship eases in and brakes with no jerk, and adds the station's acceleration on top, so a
-// circle or an orbit needs no error to hold. A straight line to the station that would pass
-// through the contact is replaced by stepping aside first. The ship's own flight model keeps its
-// thrust and turn limits, the speed limit and the ground protection. Nothing here moves the
-// contact or the ship.
+// the ship eases in, and adds the station's acceleration on top, so a circle or an orbit needs
+// no error to hold. To look flown rather than railed, the station wanders slowly round its place
+// (see wander.ts), the ship banks and yaws into each correction, the approach curves in from one
+// side, the last stretch settles like a damped spring with a small overshoot, and the station's
+// acceleration is felt a moment late, so the ship lags into a turn and catches up out of it. A
+// straight line to the station that would pass through the contact is replaced by stepping aside
+// first. The ship's own flight model keeps its thrust and turn limits, the speed limit and the
+// ground protection. Nothing here moves the contact or the ship.
 
 /** Where the ship keeps station: trailing behind, or alongside. */
 export type Station = "trail" | "alongside";
@@ -60,9 +64,15 @@ export interface Guide {
     /** The distance to the station and whether the ship holds it, as of the last step. */
     error: number;
     settled: boolean;
+    /** The distance to the station's place before its wander, as of the last step. */
+    nominal: number;
+    /** The station's acceleration as the pilot feels it, a moment late; null until the first step. */
+    felt: Vector3 | null;
+    /** Which way the approach curves in: 1 or -1, from the route. */
+    curve: number;
 }
 
-/** Seconds to close the last stretch: well over four rate lags of assisted flight (0.6 s), so it settles without overshoot. */
+/** Seconds to close the last stretch: well over four rate lags of assisted flight (0.6 s), so only the spring below overshoots. */
 const closeTime = 3;
 /** About how long an approach from rest should take, in seconds. */
 const approachTime = 20;
@@ -82,6 +92,21 @@ const frameStep = 0.05;
 const standardGravity = 9.81;
 /** How far ahead a pass too close to the contact is foreseen, in seconds. */
 const dodgeAhead = 5;
+/** How late the station's acceleration is felt, in seconds: the lag into a turn. */
+const turnLag = 1.1;
+/** Inside this share of the trailing distance the last stretch is a damped spring. */
+const springReach = 0.6;
+/** How late the velocity follows on the last stretch, in seconds: with closeTime, a damped spring. */
+const springLag = 0.75;
+/** The most the felt acceleration may trail the station's, in m/s², so a hard turnaround stays a slight lag. */
+const feltGap = 3;
+/** How far aside the approach aims, as a share of the distance, fading out within a few trailing distances. */
+const curveShare = 0.12;
+/** Bank and heading into a correction: how much more than the turn alone the bank shows, the most sideways acceleration it adds in m/s² (about 17°), the relative speed that yaws the nose one radian, and the most it yaws. */
+const correctionBank = 1.5;
+const steepestCorrection = 3;
+const headingSpeed = 90;
+const steepestHeading = 0.2;
 
 const motion = makeMotion();
 const before = makeMotion();
@@ -101,6 +126,12 @@ const frameMatrix = new Matrix4();
 const frameBefore = new Quaternion();
 const back = new Vector3();
 const frameAfter = new Quaternion();
+const wander = new Vector3();
+const wanderBefore = new Vector3();
+const wanderAfter = new Vector3();
+const wanderAcceleration = new Vector3();
+const placed = new Vector3();
+const sideways = new Vector3();
 
 /** An offset in a route's frame turned into world axes. */
 function toWorld(m: RouteMotion, offset: Vector3, target: Vector3): Vector3
@@ -164,7 +195,7 @@ export function startGuide(route: Route, place: Station, ship: Ship, time: numbe
     const approach = Math.max(leastApproach, 4 * distance / approachTime ** 2, 2 * speedGap / approachTime);
     return {
         route, station: place, offset, relative: new Vector3().subVectors(ship.velocity, motion.velocity), approach,
-        slow: 0, stuck: 0, error: distance, settled: false,
+        slow: 0, stuck: 0, error: distance, settled: false, nominal: distance, felt: null, curve: route.id % 2 === 0 ? 1 : -1,
     };
 }
 
@@ -176,6 +207,20 @@ export function setStation(guide: Guide, place: Station, ship: Ship, time: numbe
     stationOffset(guide.route.kind, place, toLocal(motion, from(ship, motion.position, local), local).x, guide.offset);
 }
 
+// Far out, aims a little aside of the station (rightwards or leftwards by the route, else up),
+// so the ship curves in rather than coming straight down the line.
+function curveIn(guide: Guide, ship: Ship, trail: number, m: RouteMotion, aimAt: Vector3): Vector3
+{
+    closing.set(aimAt.x - ship.position.x, aimAt.y - ship.position.y, aimAt.z - ship.position.z);
+    const distance = closing.length();
+    const bend = curveShare * distance * smoothstep(trail, 4 * trail, distance);
+    if (bend <= 0) {return aimAt;}
+    closing.divideScalar(distance);
+    sideways.copy(m.right).addScaledVector(closing, -m.right.dot(closing));
+    if (sideways.lengthSq() < 1e-4) {sideways.copy(m.up).addScaledVector(closing, -m.up.dot(closing));}
+    return aimAt.addScaledVector(sideways.normalize(), guide.curve * bend);
+}
+
 // Where to head for: the station, or when the straight way there passes too close to the contact,
 // a point off to the side the ship is on, level with it while it is too close to the contact's
 // line, then level with the station.
@@ -183,12 +228,12 @@ function chooseAim(guide: Guide, ship: Ship, m: RouteMotion, target: Vector3): V
 {
     const s = spacing(guide.route.kind);
     toLocal(m, from(ship, m.position, local), local);
-    const { offset } = guide;
+    const offset = placed;
     // The closest the segment from the ship to the station comes to the contact.
     toAim.subVectors(offset, local);
     const along = toAim.lengthSq() > 0 ? Math.max(0, Math.min(1, -local.dot(toAim) / toAim.lengthSq())) : 0;
     const nearest = closing.copy(local).addScaledVector(toAim, along).length();
-    if (nearest >= s.clear) {return toWorld(m, offset, target).add(m.position);}
+    if (nearest >= s.clear) {return curveIn(guide, ship, s.trail, m, toWorld(m, offset, target).add(m.position));}
     const aside = Math.hypot(local.x, local.y);
     const step = s.clear * 1.8;
     const [sx, sy] = aside > 1 ? [local.x / aside, local.y / aside] : [0, 1];
@@ -223,9 +268,14 @@ function placeStation(g: Guide, time: number): void
     sampleMotion(g.route, time, motion);
     sampleMotion(g.route, time - frameStep, before);
     sampleMotion(g.route, time + frameStep, after);
-    toWorld(motion, g.offset, offsetNow);
-    toWorld(before, g.offset, offsetBefore);
-    toWorld(after, g.offset, offsetAfter);
+    const alongside = g.station === "alongside";
+    wanderOffset(g.route, alongside, time, wander);
+    wanderOffset(g.route, alongside, time - frameStep, wanderBefore);
+    wanderOffset(g.route, alongside, time + frameStep, wanderAfter);
+    toWorld(motion, wanderAcceleration.copy(wanderAfter).add(wanderBefore).addScaledVector(wander, -2).divideScalar(frameStep * frameStep), wanderAcceleration);
+    toWorld(motion, placed.copy(g.offset).add(wander), offsetNow);
+    toWorld(before, wanderBefore.add(g.offset), offsetBefore);
+    toWorld(after, wanderAfter.add(g.offset), offsetAfter);
     station.copy(motion.position).add(offsetNow);
     stationVelocity.subVectors(offsetAfter, offsetBefore).divideScalar(2 * frameStep).add(motion.velocity);
     stationAcceleration.copy(offsetAfter).add(offsetBefore).addScaledVector(offsetNow, -2).divideScalar(frameStep * frameStep).add(motion.acceleration);
@@ -245,27 +295,36 @@ function slewRelative(g: Guide, ship: Ship, clear: number, dt: number): void
     const distance = toAim.length();
     // A hard-turning contact needs a quicker correction than the approach allowed for.
     const approach = Math.max(g.approach, 0.1 * stationAcceleration.length());
+    const apart = from(ship, motion.position, local).length();
     const speed = Math.min(distance / closeTime, Math.sqrt(2 * 0.8 * approach * distance));
     closing.copy(toAim).multiplyScalar(distance > 1e-6 ? speed / distance : 0);
-    const apart = from(ship, motion.position, local).length();
     if (apart < clear) {closing.addScaledVector(local, 2 * (clear - apart) / Math.max(apart, 1));}
     const change = toAim.subVectors(closing, g.relative);
+    // On the last stretch the velocity follows a moment late rather than at a steady rate, which
+    // with the closing speed makes a damped spring: it settles with a small overshoot.
+    if (distance < springReach * spacing(g.route.kind).trail) {change.multiplyScalar(Math.min(1, dt / springLag));}
     const most = approach * dt;
     if (change.length() > most) {change.setLength(most);}
     g.relative.add(change);
 }
 
-// Faces the way the ship goes while far off and the contact's way once near, banks into the
-// contact's turn, and feeds the frame's own turn forward once near.
-function aimAttitude(steer: Steer, ship: Ship, near: number): void
+// Faces the way the ship goes while far off and the contact's way once near, nosed a little into
+// the sideways and vertical drift relative to it; banks into the turn as felt, more so into a
+// correction; and feeds the frame's own turn forward once near.
+function aimAttitude(g: Guide, steer: Steer, ship: Ship, near: number): void
 {
     if (steer.velocity.length() > 1) {steer.forward.copy(steer.velocity).normalize();}
     else {steer.forward.set(0, 0, -1).applyQuaternion(ship.orientation);}
     steer.forward.multiplyScalar(1 - near).addScaledVector(motion.forward, near);
     if (steer.forward.lengthSq() < 1e-6) {steer.forward.copy(motion.forward);}
     steer.forward.normalize();
+    sideways.subVectors(steer.velocity, motion.velocity);
+    const heading = (along: Vector3): number => near * Math.max(-steepestHeading, Math.min(steepestHeading, sideways.dot(along) / headingSpeed));
+    steer.forward.addScaledVector(motion.right, heading(motion.right)).addScaledVector(motion.up, heading(motion.up)).normalize();
     const steepest = standardGravity * Math.tan(steepestBank);
-    const bank = Math.max(-steepest, Math.min(steepest, stationAcceleration.dot(motion.right)));
+    const correction = correctionBank * (wanderAcceleration.dot(motion.right) + g.relative.dot(motion.right) / closeTime);
+    const turning = (g.felt ?? stationAcceleration).dot(motion.right) + near * Math.max(-steepestCorrection, Math.min(steepestCorrection, correction));
+    const bank = Math.max(-steepest, Math.min(steepest, turning));
     steer.up.copy(motion.up).multiplyScalar(standardGravity).addScaledVector(motion.right, bank).normalize();
 
     frameOf(before, frameBefore);
@@ -287,8 +346,12 @@ export function guide(g: Guide, ship: Ship, time: number, steer: Steer, dt = fix
     const limit = speedLimit(heightAboveGround(ship.position));
     if (g.slow > slowTime) {return "TOO FAST";}
 
+    const felt = g.felt ??= stationAcceleration.clone();
+    felt.lerp(stationAcceleration, Math.min(1, dt / turnLag));
+    felt.sub(stationAcceleration).clampLength(0, feltGap).add(stationAcceleration);
     const last = g.error;
     g.error = from(ship, station, local).length();
+    g.nominal = from(ship, toWorld(motion, wander, closing).negate().add(station), local).length();
     g.settled = g.error < Math.max(0.1 * s.trail, 10) && ship.velocity.distanceTo(stationVelocity) < Math.max(0.05 * stationVelocity.length(), 5);
     g.stuck = g.error > 3 * s.trail && (last - g.error) / dt < Math.max(1, g.error / closeLimit) ? g.stuck + dt : 0;
     if (g.stuck > stuckTime) {return "CAN'T CLOSE";}
@@ -298,9 +361,9 @@ export function guide(g: Guide, ship: Ship, time: number, steer: Steer, dt = fix
     dodge(ship, motion, s.clear, steer.velocity);
     // A step adds the acceleration to the ship's velocity before moving it, so aiming half a step
     // back makes it move as far as the station does over the step.
-    steer.velocity.addScaledVector(stationAcceleration, -dt / 2).clampLength(0, limit);
-    steer.acceleration.copy(stationAcceleration);
-    aimAttitude(steer, ship, 1 - smoothstep(2 * s.trail, 8 * s.trail, g.error));
+    steer.velocity.addScaledVector(felt, -dt / 2).clampLength(0, limit);
+    steer.acceleration.copy(felt);
+    aimAttitude(g, steer, ship, 1 - smoothstep(2 * s.trail, 8 * s.trail, g.error));
     return steer;
 }
 

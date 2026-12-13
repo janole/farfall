@@ -18,7 +18,8 @@
 - `src/view.ts` - the chase and cockpit camera.
 - `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, with their velocity, acceleration and a smoothed frame along the way.
 - `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
-- `src/guidance.ts` - flies assisted flight to a station behind or beside a route: approach and braking, a clear path round the contact, holding through turns, staying off the ground, and giving up when it is too fast or can't close.
+- `src/guidance.ts` - flies assisted flight to a station behind or beside a route like a pilot would: a curving approach that settles with a small overshoot, a clear path round the contact, banking and nosing into corrections, a slight lag into turns, staying off the ground, and giving up when it is too fast or can't close.
+- `src/wander.ts` - the slow, seeded drift of a followed station round its place, the same on every visit.
 - `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts, and those a little beyond for the lock.
 - `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
 - `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.

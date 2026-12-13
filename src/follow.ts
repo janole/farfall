@@ -64,6 +64,12 @@ export function stationError(): number | null
     return active?.error ?? null;
 }
 
+/** The guidance's distance to its station's place before the wander in metres, or null when not guiding, for the checks. */
+export function stationDrift(): number | null
+{
+    return active?.nominal ?? null;
+}
+
 function order(candidates: readonly Candidate[]): Route[]
 {
     return [...candidates]

@@ -8,6 +8,7 @@ import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLo
 import { adjustOffset, guide, makeSteer, spacing, startGuide } from "../src/guidance.ts";
 import { makeMotion, sampleMotion, trafficRoutes } from "../src/routes.ts";
 import { home, moon, planets } from "../src/system.ts";
+import { wanderOffset, wanderSize } from "../src/wander.ts";
 
 // Locking onto traffic and flying to it: the lock's choice, cycle and loss, the routes' motion, and
 // guided assisted flight approaching, braking, holding through turns and turnarounds, alongside,
@@ -44,6 +45,7 @@ function fly(route, ship, start, seconds, { place = "trail", each } = {})
     let peak = 0;
     let closest = Infinity;
     let lowest = Infinity;
+    let drift = 0;
     for (let i = 0; i < Math.round(seconds / fixedStep); i++)
     {
         each?.(g, time);
@@ -55,9 +57,13 @@ function fly(route, ship, start, seconds, { place = "trail", each } = {})
         closest = Math.min(closest, apart(ship, motion.position));
         lowest = Math.min(lowest, heightAboveGround(ship.position));
         if (settledAt === null && g.settled) {settledAt = time - start;}
-        if (settledAt !== null && time - start > settledAt + 10) {peak = Math.max(peak, g.error);}
+        if (settledAt !== null && time - start > settledAt + 10)
+        {
+            peak = Math.max(peak, g.error);
+            drift = Math.max(drift, g.nominal);
+        }
     }
-    return { g, settledAt, peak, closest, lowest };
+    return { g, settledAt, peak, closest, lowest, drift };
 }
 
 test("routes give the same motion on every visit, with a velocity that matches the path and a frame that never flips", () =>
@@ -118,7 +124,7 @@ test("a lock is kept through anything but leaving tracking range, and a jump or 
     assert.equal(lockedRoute(), null);
 });
 
-test("from rest, the ship catches the starting satellite, brakes without overshooting and holds station", () =>
+test("from rest, the ship catches the starting satellite, brakes and holds its wandering station", () =>
 {
     const route = routes[0];
     const ship = makeShip({ x: home.position.x, y: home.position.y + home.radius + 2_000_000, z: home.position.z });
@@ -126,10 +132,11 @@ test("from rest, the ship catches the starting satellite, brakes without oversho
     sampleMotion(route, 0, motion);
     const start = apart(ship, motion.position);
     assert.ok(start > 20_000 && start < 50_000);
-    const { settledAt, peak, closest } = fly(route, ship, 0, 90);
+    const { settledAt, peak, closest, drift } = fly(route, ship, 0, 90);
     const { trail } = spacing(route.kind);
     assert.ok(settledAt < 40, `settled after ${settledAt} s`);
-    assert.ok(peak < 1, `peak error ${peak} m`);
+    assert.ok(peak < 0.03 * trail, `peak error ${peak} m`);
+    assert.ok(drift < 1.6 * wanderSize(route.kind, false), `drifted ${drift} m`);
     assert.ok(closest > 0.97 * trail, `came within ${closest} m`);
 });
 
@@ -152,8 +159,9 @@ test("a full aircraft circuit is held in the bank, clear of the ground", () =>
     const route = byKind("Aircraft")[1];
     const circuit = 2 * Math.PI / route.rate;
     const ship = shipNear(route, 0, { ahead: -300, up: 200, moving: true });
-    const { settledAt, peak, closest, lowest, g } = fly(route, ship, 0, circuit + 40);
-    assert.ok(settledAt < 40 && peak < 2, `settled ${settledAt} s, peak ${peak} m`);
+    const { settledAt, peak, closest, lowest, g, drift } = fly(route, ship, 0, circuit + 40);
+    assert.ok(settledAt < 40 && peak < 3, `settled ${settledAt} s, peak ${peak} m`);
+    assert.ok(drift < 1.6 * wanderSize(route.kind, false), `drifted ${drift} m`);
     assert.ok(closest > spacing(route.kind).clear && lowest > 250);
     assert.ok(g.settled);
 });
@@ -178,6 +186,7 @@ test("a moon freighter is held through its turnaround and across the hand-over o
     const ship = shipNear(route, tip - 20, { ahead: -700, up: 50, moving: true });
     const near = fly(route, ship, tip - 20, 80);
     assert.ok(near.peak < 15 && near.closest > spacing("Freighter").clear, `peak ${near.peak} m, closest ${near.closest} m`);
+    assert.ok(near.drift < 1.6 * wanderSize(route.kind, false), `drifted ${near.drift} m`);
 
     // On to where Home takes over as the reference body again.
     const bodies = [];
@@ -204,7 +213,58 @@ test("alongside, slide and rise move the station but never closer than the clear
 
     // Flying it: the ship ends up there and stays clear on the way.
     const flown = fly(route, shipNear(route, 0, { ahead: -spacing(route.kind).trail, moving: true }), 0, 60, { place: "alongside" });
-    assert.ok(flown.g.error < 1 && flown.closest > clear);
+    assert.ok(flown.g.error < 0.03 * spacing(route.kind).trail && flown.closest > clear);
+});
+
+test("the wander repeats, stays within its size, swings over several seconds, gently, and wanders less alongside", () =>
+{
+    for (const route of [routes[0], byKind("Aircraft")[1], byKind("Freighter")[0], byKind("Relay")[0]])
+    {
+        const size = wanderSize(route.kind, false);
+        const { trail, clear } = spacing(route.kind);
+        assert.ok(size > 6 && size < 0.1 * trail + 6);
+        // Alongside, where the pilot may bring the station to 1.5 times the clearance, it wanders well inside the margin.
+        assert.ok(wanderSize(route.kind, true) < Math.min(size, 0.25 * clear));
+        assert.deepEqual(wanderOffset(route, false, 123.4).toArray(), wanderOffset(route, false, 123.4).toArray());
+        let crossings = 0;
+        let last = 0;
+        let hardest = 0;
+        const h = 0.05;
+        // Ten minutes, enough for the sines to line up, sampled finely enough to find the hardest swing.
+        for (let t = 0; t < 600; t += h)
+        {
+            const w = wanderOffset(route, false, t);
+            assert.ok(Math.abs(w.x) <= size && Math.abs(w.y) <= 0.5 * size && Math.abs(w.z) <= 0.35 * size);
+            const sideways = (wanderOffset(route, false, t + h).x + wanderOffset(route, false, t - h).x - 2 * w.x) / (h * h);
+            hardest = Math.max(hardest, Math.abs(sideways));
+            if (Math.sign(w.x) !== Math.sign(last)) {crossings++;}
+            last = w.x;
+        }
+        const swing = 600 / crossings;
+        assert.ok(swing > 3 && swing < 16, `${route.kind} swings in ${swing} s`);
+        assert.ok(hardest < 4, `${route.kind} swings at up to ${hardest} m/s²`);
+    }
+    assert.notDeepEqual(wanderOffset(routes[0], false, 50).toArray(), wanderOffset(routes[1], false, 50).toArray());
+});
+
+test("the last stretch settles with a small overshoot, never closer than the clearance", () =>
+{
+    for (const route of [routes[0], byKind("Aircraft")[1]])
+    {
+        const { trail, drop, clear } = spacing(route.kind);
+        const ship = shipNear(route, 0, { ahead: -4 * trail, up: -drop, moving: true });
+        let nearest = Infinity;
+        const { closest } = fly(route, ship, 0, 40, {
+            each: (g, time) =>
+            {
+                sampleMotion(route, time, motion);
+                const behind = -motion.forward.dot(new Vector3(ship.position.x - motion.position.x, ship.position.y - motion.position.y, ship.position.z - motion.position.z));
+                nearest = Math.min(nearest, behind - g.offset.z - wanderOffset(route, false, time).z);
+            },
+        });
+        assert.ok(nearest < -0.02 * trail && nearest > -0.15 * trail, `${route.kind} overshot ${-nearest} m`);
+        assert.ok(closest > clear);
+    }
 });
 
 test("an alongside station is held clear of the ground", () =>
