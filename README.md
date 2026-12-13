@@ -31,11 +31,16 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | 1–5 | | Jump to 50 m, 1 km, 10 km, 100 km or 2,000 km above the ground |
 | 6 / 7 / 8 | | Jump high above the north pole of the home planet, its moon or the second planet |
 | N | D-pad right | Next target planet |
+| L | D-pad left | Lock the traffic nearest the sight, then the next one in view, then clear |
+| J | D-pad up | Follow the lock (locking first if there is none) / hand back |
+| U | D-pad down | While following: trail behind or fly alongside; A / D and R / F move the place alongside |
 | H | | HUD: full, minimal, off (clean view, without the cockpit frame) |
 | I | | Debug numbers on / off |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
 
 In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. Left / right banks the ship and the bank turns it; pull the nose up as well to tighten the turn, let go and the wings level: to the horizon near a planet, in space to where they were, and Q / E sets a new level there. At a hover it yaws flat, and with classic steering also in space and on the airless moon. The browser remembers the pitch and steering settings. Near the ground the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. In Newtonian flight the ship keeps its speed and spin until thrust cancels them. Hitting the ground too fast is a bump that stops the ship, never a crash.
+
+Traffic (satellites, relays, freighters and aircraft) can be locked: a diamond marks it, or an arrow at the screen's edge. In assisted flight the ship then flies to it and holds station behind it, or alongside it in formation, through its turns. Steering, throttle or zero throttle takes over again with the lock kept, as does sliding or rising while trailing. Contacts faster than the ship may fly there are turned down, and the lock is lost when the contact gets out of range.
 
 It runs in a desktop browser and everything in it is made in code. To play locally, run `pnpm install`, then `pnpm run dev`, or `pnpm run build && pnpm run preview` for the built game.
 
