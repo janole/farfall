@@ -13,7 +13,7 @@ import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThr
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
 import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
-import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationError, stepFollow, takeOver } from "./follow.ts";
+import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import type { HudMode } from "./hud.ts";
 import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
@@ -112,7 +112,7 @@ interface CheckHandle {
     /** Presses lock, follow or formation as the keys do. */
     press: (action: "lock" | "follow" | "formation") => void;
     /** The lock: its route's place in the timetable and kind, what it does, its range in metres, the distance to the guidance's station and the speed relative to the contact. */
-    lock: () => { id: number; kind: string; state: FollowState; range: number; error: number | null; relative: number } | null;
+    lock: () => { id: number; kind: string; state: FollowState; range: number; error: number | null; drift: number | null; relative: number } | null;
 }
 
 declare global
@@ -552,7 +552,7 @@ window.farfall = {
         sampleMotion(route, clock.play - accumulator, lockMotion);
         const { x, y, z } = ship.position;
         const range = Math.hypot(lockMotion.position.x - x, lockMotion.position.y - y, lockMotion.position.z - z);
-        return { id: route.id, kind: route.kind, state: followState(), range, error: stationError(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
+        return { id: route.id, kind: route.kind, state: followState(), range, error: stationError(), drift: stationDrift(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
     },
 };
 requestAnimationFrame(frame);
