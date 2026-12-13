@@ -25,7 +25,7 @@ import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
-import { updateShipLight } from "./ship-light.ts";
+import { headlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
@@ -146,6 +146,7 @@ const models = new Map(shipDesignNames.map(name => [name, makeShipModel(name)]))
 let design: ShipDesignName = "kestrel";
 let model = models.get(design) ?? makeShipModel(design);
 scene.add(model.object);
+model.object.add(headlight, headlight.target);
 const modelBody = addBody(model.object, ship.position);
 
 function setShipDesign(name: ShipDesignName): void
@@ -156,6 +157,7 @@ function setShipDesign(name: ShipDesignName): void
     design = name;
     model = next;
     scene.add(model.object);
+    model.object.add(headlight, headlight.target);
     modelBody.object = model.object;
 }
 

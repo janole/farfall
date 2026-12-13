@@ -1,8 +1,9 @@
-import { BoxGeometry, Color, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Sprite } from "three/webgpu";
+import { BoxGeometry, Color, Group, InstancedMesh, Matrix4, Sprite } from "three/webgpu";
 
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import type { Route } from "./routes.ts";
+import { trafficFinish } from "./ship-light.ts";
 import type { ShipModel } from "./ship-model.ts";
 import { glareMaterial, makeShipModel } from "./ship-model.ts";
 
@@ -10,7 +11,7 @@ type Block = [role: Role, x: number, y: number, z: number, width: number, height
 
 function blocks(parts: Block[]): InstancedMesh
 {
-    const mesh = new InstancedMesh(new BoxGeometry(), new MeshStandardMaterial({ metalness: 0.35, roughness: 0.38 }), parts.length);
+    const mesh = new InstancedMesh(new BoxGeometry(), trafficFinish(0.38, 0.35), parts.length);
     const matrix = new Matrix4();
     parts.forEach(([role, x, y, z, width, height, depth], i) =>
     {
@@ -25,6 +26,14 @@ export function beacon(role: Role): Sprite
 {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three's node materials are typed apart from their classes.
     return new Sprite(glareMaterial(role));
+}
+
+function light(role: Role, x: number, y: number, z: number, brightness: number): Sprite
+{
+    const sprite = beacon(role);
+    sprite.position.set(x, y, z);
+    sprite.material.color.multiplyScalar(brightness);
+    return sprite;
 }
 
 function satellite(relay: boolean): ShipModel
@@ -61,18 +70,24 @@ function satellite(relay: boolean): ShipModel
             );
         }
     }
-    const lamp = beacon("navLeft");
-    lamp.position.set(0, 30, 7);
-    lamp.material.color.multiplyScalar(12);
-    object.add(blocks(parts), lamp);
+    // The beacon tops the sunward side; a strobe underneath and steady tip lights face the night side.
+    const lamp = light("navLeft", 0, 30, 7, 12);
+    const strobe = light("navStrobe", 0, -13, 7, 10);
+    const tips = [light("navLeft", -106, 0, 0, 4), light("navRight", 106, 0, 0, 4)];
+    object.add(blocks(parts), lamp, strobe, ...tips);
     const scale = relay ? 2.5 : 1;
     object.scale.setScalar(scale);
     return {
         object,
         update: (_, time, distance) =>
         {
+            const size = distance / scale;
             lamp.visible = time % 1.6 < 0.32;
-            lamp.scale.setScalar(Math.max(12, distance * 0.009 / scale));
+            lamp.scale.setScalar(Math.max(12, size * 0.009));
+            const flash = (time + 0.8) % 1.6;
+            strobe.visible = flash < 0.08 || (flash > 0.24 && flash < 0.32);
+            strobe.scale.setScalar(Math.max(10, size * 0.008));
+            for (const tip of tips) {tip.scale.setScalar(Math.max(5, size * 0.005));}
         },
     };
 }

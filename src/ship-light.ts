@@ -1,6 +1,6 @@
-import { Fn, materialColor, mix, normalView, positionViewDirection, renderGroup, smoothstep, uniform, vec3 } from "three/tsl";
+import { diffuseColor, Fn, materialColor, materialEnvIntensity, mix, normalView, positionViewDirection, renderGroup, smoothstep, uniform, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
-import { Color, MathUtils, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
+import { Color, MathUtils, MeshStandardNodeMaterial, SpotLight, Vector3 } from "three/webgpu";
 
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
@@ -23,6 +23,15 @@ const sunlight = new Vector3();
 let lastBody: Planet | undefined;
 let lastAir = false;
 
+/**
+ * A soft forward light on the flown ship, lit only where the sun is down. It falls off with
+ * distance, so it shows on the ground in low flight and barely on traffic a few hundred metres off.
+ */
+export const headlight = new SpotLight(color("sunlight"), 0, 3000, 0.5, 1, 2);
+headlight.position.set(0, 0, -5);
+headlight.target.position.set(0, 0, -100);
+const headlightPower = 8000;
+
 /** Refreshes the reflected colours when the local horizon, sunlight or atmosphere changes. */
 export function updateShipLight(body: Planet, position: WorldVec, air: boolean): void
 {
@@ -42,6 +51,7 @@ export function updateShipLight(body: Planet, position: WorldVec, air: boolean):
     horizon.value = edge;
     const elevation = sunlight.dot(radial);
     const day = MathUtils.smoothstep(elevation, -0.2, 0.25);
+    headlight.intensity = headlightPower * (1 - MathUtils.smoothstep(elevation, -0.15, 0.05));
     const atmosphere = air && body.atmosphere;
     const haze = atmosphere ? 1 - MathUtils.smoothstep(distance - body.radius, 0, atmosphere.top * 0.6) : 0;
     const desert = body.terrain.kind === "desert";
@@ -72,12 +82,26 @@ const environment = Fn(builder =>
     return background.add(limb.mul(band)).add(sunColour.mul(glint.mul(2))).add(fill.mul(stars.mul(0.6)));
 });
 
+const rim = normalView.dot(positionViewDirection).clamp().oneMinus().pow(4);
+
 /** A reflective ship finish with a cool grazing highlight tinted by the paint. */
 export function shipFinish(role: Role, roughness: number, metalness: number): MeshStandardNodeMaterial
 {
     const material = new MeshStandardNodeMaterial({ color: color(role), roughness, metalness });
     material.envNode = environment();
-    const rim = normalView.dot(positionViewDirection).clamp().oneMinus().pow(4);
     material.emissiveNode = mix(materialColor.rgb, fill, 0.22).mul(rim.mul(0.22));
+    return material;
+}
+
+/**
+ * The same finish for structures coloured per instance. `glow` scales the reflected surroundings and
+ * the rim together, so one object can be made darker (a derelict) without touching the rest.
+ */
+export function trafficFinish(roughness: number, metalness: number, glow = 1): MeshStandardNodeMaterial
+{
+    const material = new MeshStandardNodeMaterial({ roughness, metalness });
+    material.envNode = environment();
+    material.envMapIntensity = glow;
+    material.emissiveNode = mix(diffuseColor.rgb, fill, 0.22).mul(rim.mul(materialEnvIntensity.mul(0.22)));
     return material;
 }
