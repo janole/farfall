@@ -1,12 +1,18 @@
 import { Vector3 } from "three/webgpu";
 
 import { showCockpit } from "./cockpit.ts";
+import { features } from "./features.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
 import { boostMeter, heightAboveGround, isLanded, referenceBody, shipTopSpeed } from "./flight.ts";
+import { drawLead } from "./hud-lead.ts";
 import type { LockView } from "./hud-lock.ts";
 import { drawLock } from "./hud-lock.ts";
 import { beginHud, fill, stroke, turned, write } from "./hud-pen.ts";
+import { drawScanner } from "./hud-scanner.ts";
+import { drawOwnStatus } from "./hud-status.ts";
+import type { EdgeLimits } from "./hud-target.ts";
 import { drawTarget } from "./hud-target.ts";
+import { toScene } from "./origin.ts";
 import type { Reading } from "./readings.ts";
 import { attitude, distanceReading, horizonShare, signed, speedReading, tapeStep } from "./readings.ts";
 import { camera, focalLength, viewBearing } from "./renderer.ts";
@@ -14,12 +20,15 @@ import { centreDistance, relative } from "./system.ts";
 import { targetBody } from "./target.ts";
 import type { Contact } from "./traffic.ts";
 import { viewMode } from "./view.ts";
+import { ownVitals } from "./vitals.ts";
 
 // The flight HUD, drawn afresh each frame on one 2D canvas over the picture, so the page never lays
 // anything out for it. The horizon, pitch ladder, nose and velocity marks and the target sit where
 // those directions really are in the picture, for either camera; the tapes read the ship. The
 // horizon is the level through the ship, so from high up the planet's edge lies below it, and it
-// fades out in space with the heading. H cycles full, minimal and off, I shows the debug numbers.
+// fades out in space with the heading. With the combat HUD the scanner and the ship's own shields,
+// hull and heat sit in the lower left corner and the lock gets its lead indicator. H cycles full,
+// minimal and off, I shows the debug numbers.
 
 /** How much the HUD shows. */
 export type HudMode = "full" | "minimal" | "off";
@@ -43,6 +52,8 @@ const rungStep = 5;
 const radarTop = 1500;
 /** How far the target's edge arrow stays above the window's lower edge, clear of the hint or of the glareshield. */
 const edgeInset = { chase: 100, cockpit: 190 };
+/** With the combat HUD, the edge arrows keep out of the scanner's corner, in HUD units from the lower left. */
+const scannerCorner = { right: 680, top: 220 };
 
 /** How long a notice shows, and how much of that it fades out over, in milliseconds. */
 const noticeTime = 2200;
@@ -57,6 +68,7 @@ const right = new Vector3();
 const top = new Vector3();
 const up = new Vector3();
 const direction = new Vector3();
+const shipAt = new Vector3();
 
 /** Shows more or less of the HUD. */
 export function setHud(next: HudMode): void
@@ -111,10 +123,11 @@ function seen(way: Vector3): { x: number; y: number } | null
     return ahead ? { x: x * innerWidth / 2, y: -y * innerHeight / 2 } : null;
 }
 
-function drawNose(ship: Ship, s: number): void
+// The nose mark; returns where it is, or null when it is out of sight.
+function drawNose(ship: Ship, s: number): { x: number; y: number } | null
 {
     const at = seen(direction.set(0, 0, -1).applyQuaternion(ship.orientation));
-    if (!at) {return;}
+    if (!at) {return null;}
     stroke(path =>
     {
         for (const side of [-1, 1])
@@ -125,6 +138,7 @@ function drawNose(ship: Ship, s: number): void
         }
     }, { size: 2.2 * s });
     fill(path => { path.arc(at.x, at.y, 1.8 * s, 0, 2 * Math.PI); });
+    return at;
 }
 
 // The way the ship moves: a circle with wings; flying backwards, a crossed circle where it came from.
@@ -466,11 +480,27 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     {
         if (contact.listed && contact.route !== lock?.route) {drawContact(contact, s, full);}
     }
-    drawNose(ship, s);
+    const sight = drawNose(ship, s);
     drawVelocity(ship, s);
     if (full) {drawInstruments(ship, height, throttle, settings, s);}
     else {drawReadouts(ship, height, s);}
     // Down at the target there is nothing left to point at: its centre is below the ground.
-    if (targetBody() !== body || near < 1) {drawTarget(ship, s, !full, edgeInset[viewMode()]);}
-    if (lock) {drawLock(lock, s, full, edgeInset[viewMode()]);}
+    const edge = edgeLimits();
+    if (targetBody() !== body || near < 1) {drawTarget(ship, s, !full, edge);}
+    if (lock) {drawLock(lock, s, full, edge, sight);}
+    if (features.combatHud) {drawCombat(ship, contacts, lock, s, full);}
+}
+
+// Where the edge arrows may go.
+function edgeLimits(): EdgeLimits
+{
+    return { bottom: edgeInset[viewMode()], corner: features.combatHud ? scannerCorner : null };
+}
+
+// The combat HUD's parts: the lead on the lock, the scanner and the ship's own state.
+function drawCombat(ship: Ship, contacts: readonly Contact[], lock: LockView | null, s: number, full: boolean): void
+{
+    if (lock) {drawLead(lock, ship.orientation, s, full);}
+    drawScanner({ contacts, ship: toScene(ship.position, shipAt), orientation: ship.orientation, locked: lock?.route.id ?? null }, s, full);
+    drawOwnStatus(ownVitals(), s);
 }

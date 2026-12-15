@@ -30,8 +30,16 @@ Grouped by feature, so each feature's modules sit together.
 - `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
 - `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
 - `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
-- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed.
-- `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps and units. No three.js, so it runs in Node.
+- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
+- `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
+
+#### Combat HUD (the `combatHud` feature)
+
+- `src/hud-scanner.ts` - the 3D scanner in the lower left corner: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed.
+- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels.
+- `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
+- `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
+- `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
 - `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
 

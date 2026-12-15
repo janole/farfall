@@ -109,3 +109,16 @@ export function clockTime(seconds: number): string
     if (minutes < 60) {return `${String(minutes)}:${two(whole % 60)}`;}
     return `${String(Math.floor(minutes / 60))}:${two(minutes % 60)}:${two(whole % 60)}`;
 }
+
+/** The scanner's ranges, in metres. */
+const scales = [1000, 2000, 5000, 10_000, 25_000, 50_000, 100_000] as const;
+/** A range is chosen when the contact lies within this share of it, and given up for a smaller one only within this lower share of that. */
+const fit = 0.9;
+const shrink = 0.7;
+
+/** The scanner's range for the distance it should show, kept from the last frame where that still fits. */
+export function scannerRange(current: number, distance: number): number
+{
+    const needed: number = scales.find(range => distance <= range * fit) ?? scales[scales.length - 1] ?? current;
+    return needed > current || distance < needed * shrink ? needed : current;
+}
