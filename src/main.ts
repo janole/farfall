@@ -10,8 +10,9 @@ import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./
 import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
 import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
+import { features } from "./features.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
-import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, stepShip } from "./flight.ts";
+import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import type { HudMode } from "./hud.ts";
@@ -137,7 +138,7 @@ function abovePole(body: Planet, height: number): WorldVec
 }
 
 const preferences = loadPreferences();
-const settings: FlightSettings = { mode: "assisted", steering: preferences.steering, gravity: true, air: true };
+const settings: FlightSettings = { mode: "assisted", drive: "cruise", steering: preferences.steering, gravity: true, air: true };
 const ship = makeShip(abovePole(home, jumpHeights[4]), noseDown);
 const previous = makeShip(ship.position);
 copyShip(ship, previous);
@@ -252,7 +253,24 @@ function handBack(): void
 function leverFor(state: Ship): number
 {
     const ahead = state.velocity.dot(nose.set(0, 0, -1).applyQuaternion(state.orientation));
-    return MathUtils.clamp(ahead / speedLimit(heightAboveGround(state.position)), -1, 1);
+    return MathUtils.clamp(ahead / shipTopSpeed(state.position, settings), -1, 1);
+}
+
+// Z: the combat drive drops the ship to its cap at once, so a fight never starts at cruise speed;
+// it ends following, which flies in the cruise drive.
+function toggleDrive(): void
+{
+    if (!features.combatDrive) {return;}
+    settings.drive = settings.drive === "combat" ? "cruise" : "combat";
+    if (settings.drive === "cruise")
+    {
+        announce("CRUISE DRIVE");
+        return;
+    }
+    if (takeOver()) {handBack();}
+    ship.velocity.clampLength(0, shipTopSpeed(ship.position, settings));
+    setThrottle(Math.min(throttleLever(), leverFor(ship)));
+    announce("COMBAT DRIVE");
 }
 
 // The lock's keys, and the keys that end automatic flight; returns whether it took the action.
@@ -260,14 +278,24 @@ function actOnLock(action: Action): boolean
 {
     const time = clock.play - accumulator;
     if (action === "lock") {announce(pressLock(candidates()));}
-    else if (action === "follow") {announce(pressFollow(candidates(), ship, time, settings));}
+    else if (action === "follow")
+    {
+        // Following keeps up with traffic only in the cruise drive.
+        if (!guiding()) {settings.drive = "cruise";}
+        announce(pressFollow(candidates(), ship, time, settings));
+    }
     else if (action === "formation") {announce(pressFormation(ship, time));}
     else if (action === "mode")
     {
         settings.mode = settings.mode === "assisted" ? "newtonian" : "assisted";
-        if (!takeOver()) {return true;}
+        const fa = settings.mode === "assisted" ? "FA ON" : "FA OFF";
+        if (!takeOver())
+        {
+            announce(fa);
+            return true;
+        }
         handBack();
-        announce("MANUAL · NEWTONIAN");
+        announce(`MANUAL · ${fa}`);
     }
     else if (action === "zeroThrottle" && takeOver())
     {
@@ -290,6 +318,7 @@ function act(action: Action): void
         resetCloudHistory();
     }
     else if (action === "zeroThrottle") {setThrottle(0);}
+    else if (action === "drive") {toggleDrive();}
     else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
     else if (action === "target") {cycleTarget();}
     else if (action === "pitch") {togglePitch();}
@@ -389,11 +418,11 @@ function writeDebug(): void
     const terrain = planetStats();
     const range = targetRange(pose.position);
     debug.textContent = [
-        `Speed     ${speed(pose.velocity.length())} / ${speed(speedLimit(height))}`,
+        `Speed     ${speed(pose.velocity.length())} / ${speed(shipTopSpeed(pose.position, settings))}`,
         `Height    ${distance(height)} above ${referenceBody().name}${isLanded() ? " · landed" : ""}`,
         `Target    ${targetBody().name} · ${shortDistance(range.distance)} · ${duration(range.eta)} at full throttle`,
         `Throttle  ${(throttle * 100).toFixed(0)} %`,
-        `Mode      ${settings.mode === "assisted" ? "Assisted" : "Newtonian"} · ${viewMode()} view`,
+        `Mode      Flight assist ${settings.mode === "assisted" ? "on" : "off"} · ${settings.drive ?? "cruise"} drive · ${viewMode()} view`,
         `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
         `Gamepad   ${gamepadName() ?? "none"}`,
         `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,

@@ -37,7 +37,7 @@ const dustFull = 4e8;
 const shortStreak = 6;
 const longStreak = 140;
 /** The speed from which the ship counts as cruising, in m/s: the star streaks start to show. */
-export const cruiseSpeed = 2e5;
+const cruiseSpeed = 2e5;
 /** The speed at which the star streaks reach their full length, in m/s. */
 const starStreakFull = 3e8;
 /** The star streaks' full length, in radians across the sky. */

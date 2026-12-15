@@ -21,7 +21,9 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | X | X | Throttle to zero |
 | A / D | Left stick sideways | Slide left / right |
 | R / F | Left stick up / down | Rise / sink |
-| M | A | Assisted / Newtonian flight |
+| M | A | Flight assist on / off: off, the ship keeps drifting until thrust changes it |
+| Z | Right stick click | Cruise drive (travel, the default) / combat drive (capped at 300 m/s) |
+| Shift (hold) | Left stick click (hold) | Boost in the combat drive, up to 550 m/s until the meter runs dry |
 | G | Back | Gravity on / off |
 | B | B | Air on / off, for drag and how a bank turns |
 | P | | Pitch: plane (up dives, the default) or direct (up climbs), for keys, stick and mouse |
@@ -38,9 +40,11 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | I | | Debug numbers on / off |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
 
-In assisted flight the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. Left / right banks the ship and the bank turns it; pull the nose up as well to tighten the turn, let go and the wings level: to the horizon near a planet, in space to where they were, and Q / E sets a new level there. At a hover it yaws flat, and with classic steering also in space and on the airless moon. The browser remembers the pitch and steering settings. Near the ground the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. In Newtonian flight the ship keeps its speed and spin until thrust cancels them. Hitting the ground too fast is a bump that stops the ship, never a crash.
+With flight assist on (the default) the throttle sets a target speed, letting go of the stick stops the turn and sideways drift is cancelled. Zero throttle hovers. Left / right banks the ship and the bank turns it; pull the nose up as well to tighten the turn, let go and the wings level: to the horizon near a planet, in space to where they were, and Q / E sets a new level there. At a hover it yaws flat, and with classic steering also in space and on the airless moon. The browser remembers the pitch and steering settings. Near the ground the ship climbs over the ground ahead instead of flying into it. To land, slow down, sink with F and let go: below a few metres it settles on the ground. Throttle or R takes off again. With flight assist off the ship keeps its velocity until thrust changes it, while the stick still turns it, so it can drift on with the nose pointing elsewhere.
 
-Traffic (satellites, relays, freighters and aircraft) can be locked: a diamond marks it, or an arrow at the screen's edge. In assisted flight the ship then flies to it and holds station behind it, or alongside it in formation, through its turns. Steering, throttle or zero throttle takes over again with the lock kept, as does sliding or rising while trailing. Contacts faster than the ship may fly there are turned down, and the lock is lost when the contact gets out of range.
+The cruise drive is for travel: its top speed grows with the height as above. The combat drive drops the ship to 300 m/s at once and keeps it there (lower near the ground) so fights stay close; the main engines push harder than reverse and the sideways and up/down thrusters, and the boost lifts the cap for four seconds of charge, then cools down until the meter is full again. Following traffic switches back to the cruise drive. Hitting the ground too fast is a bump that stops the ship, never a crash.
+
+Traffic (satellites, relays, freighters and aircraft) can be locked: a diamond marks it, or an arrow at the screen's edge. With flight assist on the ship then flies to it and holds station behind it, or alongside it in formation, through its turns. Steering, throttle or zero throttle takes over again with the lock kept, as does sliding or rising while trailing. Contacts faster than the ship may fly there are turned down, and the lock is lost when the contact gets out of range.
 
 It runs in a desktop browser and everything in it is made in code. To play locally, run `pnpm install`, then `pnpm run dev`, or `pnpm run build && pnpm run preview` for the built game.
 

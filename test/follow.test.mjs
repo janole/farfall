@@ -309,7 +309,7 @@ test("deliberate input takes over on the next step with the lock kept; noise, sl
     const route = byKind("Satellite")[0];
     const ship = shipNear(route, 0, { ahead: -500, moving: true });
     const seen = [{ route, angle: 0, distance: 500 }];
-    assert.match(pressFollow(seen, ship, 0, { ...assisted, mode: "newtonian" }), /FOLLOW NEEDS ASSISTED/);
+    assert.match(pressFollow(seen, ship, 0, { ...assisted, mode: "newtonian" }), /FOLLOW NEEDS FA ON/);
     assert.equal(followState(), "lock");
     assert.equal(stepFollow(ship, 0, idle, calm, { ...assisted, mode: "newtonian" }).steer, undefined);
 
@@ -325,7 +325,7 @@ test("deliberate input takes over on the next step with the lock kept; noise, sl
     pressFollow(seen, ship, 0, assisted);
     assert.equal(stepFollow(ship, 0, idle, { steer: true, translate: false }, assisted).notice, "MANUAL");
     pressFollow(seen, ship, 0, assisted);
-    assert.equal(stepFollow(ship, 0, idle, calm, { ...assisted, mode: "newtonian" }).notice, "MANUAL · NEWTONIAN");
+    assert.equal(stepFollow(ship, 0, idle, calm, { ...assisted, mode: "newtonian" }).notice, "MANUAL · FA OFF");
     pressFollow(seen, ship, 0, assisted);
     assert.equal(pressFollow(seen, ship, 0, assisted), "MANUAL · LOCK HELD");
     assert.equal(followState(), "lock");

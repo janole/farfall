@@ -7,9 +7,11 @@
 export interface Features {
     /** Following looks piloted (a wandering station, an overshooting approach, a lag into turns) rather than an exact hold. */
     livelyFollow: boolean;
+    /** Z switches to the combat drive: a speed cap, a boost and per-axis thrusters (src/drive.ts). Off, the cruise drive always flies. */
+    combatDrive: boolean;
 }
 
-const defaults: Features = { livelyFollow: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true };
 
 function fromPage(): Features
 {

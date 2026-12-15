@@ -130,7 +130,7 @@ export function pressFollow(candidates: readonly Candidate[], ship: Ship, time: 
         if (!first) {return "NO CONTACT IN VIEW";}
         locked = first;
     }
-    if (settings.mode !== "assisted") {return `LOCK ${name(locked)} · FOLLOW NEEDS ASSISTED (M)`;}
+    if (settings.mode !== "assisted") {return `LOCK ${name(locked)} · FOLLOW NEEDS FA ON (M)`;}
     const started = startGuide(locked, "trail", ship, time);
     if (typeof started === "string") {return `LOCK ${name(locked)} · CAN'T FOLLOW, ${started}`;}
     active = started;
@@ -170,7 +170,7 @@ export function stepFollow(ship: Ship, time: number, input: FlightInput, intent:
     if (settings.mode !== "assisted")
     {
         active = null;
-        return { notice: "MANUAL · NEWTONIAN" };
+        return { notice: "MANUAL · FA OFF" };
     }
     const alongside = active.station === "alongside";
     if (intent.steer || (intent.translate && !alongside))
