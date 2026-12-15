@@ -1,8 +1,9 @@
 import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import { airShare, bankedTurn, bankTuning, smoothstep, wantedBank } from "./bank.ts";
+import type { Drive, Thrusters } from "./drive.ts";
+import { commandThrust, driveTuning, fitThrust, makeBoost, stepBoost, thrusters, topSpeed } from "./drive.ts";
 import { horizonShare } from "./readings.ts";
-import { speedLimit, thrustAcceleration } from "./speed.ts";
 import type { Planet } from "./system.ts";
 import { centreDistance, chooseReference, groundHeight, home, relative } from "./system.ts";
 import type { WorldVec } from "./world.ts";
@@ -15,16 +16,20 @@ import type { WorldVec } from "./world.ts";
 // velocity turning with the nose; in space and at a hover it yaws flat. Near the ground it also
 // rolls the wings back to the horizon when the roll is let go, cushions the sink and climbs over
 // the ground ahead; below a few metres, slow and with the throttle at zero, it sinks and settles on
-// the ground until throttle or lift take it off again. Newtonian mode keeps velocity and spin until thrust cancels them. Hitting the ground too
-// fast is a bump that stops the ship, never a crash.
+// the ground until throttle or lift take it off again. With flight assist off ("newtonian") the
+// ship keeps its velocity until thrust changes it, while the stick still commands turn rates, flat
+// and without a bank turn, so the nose can swing round while the ship drifts on. Hitting the ground
+// too fast is a bump that stops the ship, never a crash.
 //
-// The speed limit and the thrust grow with the height above the ground (src/speed.ts). Height,
-// gravity and drag all measure from the reference body, chosen afresh each step.
+// The drive (src/drive.ts) sets the speed limit and the thrusters: the cruise drive's grow with the
+// height above the ground, the combat drive caps the speed, boosts above the cap and thrusts harder
+// ahead than any other way. Height, gravity and drag all measure from the reference body, chosen
+// afresh each step.
 
 /** The simulation's fixed time step, in seconds. */
 export const fixedStep = 1 / 60;
 
-/** How the flight computer helps. */
+/** How the flight computer helps: flight assist on ("assisted") or off ("newtonian"). */
 export type FlightMode = "assisted" | "newtonian";
 
 /** What left/right does in assisted mode: "plane" banks to turn everywhere, "classic" only in air and yaws flat elsewhere. */
@@ -54,6 +59,8 @@ export interface FlightInput {
     strafe: number;
     lift: number;
     throttle: number;
+    /** Whether the boost is held; only the combat drive boosts. */
+    boost?: boolean;
 }
 
 /** What a guidance computer asks of assisted flight for one step, in world terms: the velocity to fly, an acceleration to add on top, the attitude to turn to and how fast that attitude itself turns, in rad/s. */
@@ -68,6 +75,8 @@ export interface Steer {
 /** The switches the pilot can flip. */
 export interface FlightSettings {
     mode: FlightMode;
+    /** The drive; cruise when left out. */
+    drive?: Drive;
     steering: Steering;
     gravity: boolean;
     air: boolean;
@@ -115,6 +124,20 @@ const slideShare = 0.25;
 
 let reference: Planet = home;
 let landed = false;
+const boost = makeBoost();
+let boosting = false;
+
+/** The boost meter: its charge from 0 to 1 and whether it is cooling down. */
+export function boostMeter(): { charge: number; cooling: boolean; active: boolean }
+{
+    return { charge: boost.charge, cooling: boost.cooling, active: boosting };
+}
+
+/** The top speed for a ship's height in a drive as of the last step, boost included, in m/s. */
+export function shipTopSpeed(position: WorldVec, settings: FlightSettings): number
+{
+    return topSpeed(heightAboveGround(position), settings.drive ?? "cruise", boosting);
+}
 
 /** Whether the ship sits on the ground. */
 export function isLanded(): boolean
@@ -166,9 +189,11 @@ function approach(current: number, target: number, lag: number, limit: number, d
 
 const gravity = new Vector3();
 const thrust = new Vector3();
+const limits: Thrusters = { forward: 0, reverse: 0, lateral: 0, vertical: 0 };
 const wanted = new Vector3();
 const dragGuess = new Vector3();
 const turn = new Quaternion();
+const gripTurn = new Quaternion();
 const axis = new Vector3();
 const up = new Vector3();
 const right = new Vector3();
@@ -236,14 +261,17 @@ function turnBySpin(ship: Ship, dt: number): void
     }
 }
 
-function steerNewtonian(ship: Ship, input: FlightInput, dt: number): void
+// With flight assist off the stick still commands turn rates, flat, so the mouse's springing stick
+// stops the turn as in assisted flight; only the velocity is left alone.
+function steerUnassisted(ship: Ship, input: FlightInput, dt: number): void
 {
     banking = 0;
     ship.turnRate = 0;
     ship.lean = 0;
-    ship.spin.x += input.pitch * maxAngularAcceleration.x * dt;
-    ship.spin.y -= input.yaw * maxAngularAcceleration.y * dt;
-    ship.spin.z -= input.roll * maxAngularAcceleration.z * dt;
+    const { spin } = ship;
+    spin.x = approach(spin.x, input.pitch * maxRate.x, rateLag, maxAngularAcceleration.x, dt);
+    spin.y = approach(spin.y, -input.yaw * maxRate.y, rateLag, maxAngularAcceleration.y, dt);
+    spin.z = approach(spin.z, -input.roll * maxRate.z, rateLag, maxAngularAcceleration.z, dt);
     turnBySpin(ship, dt);
 }
 
@@ -333,8 +361,13 @@ function steerAssisted(ship: Ship, input: FlightInput, settings: FlightSettings,
     ship.orientation.premultiply(turn.setFromAxisAngle(turnAxis, -ship.turnRate * dt)).normalize();
     // The velocity turns with the nose, so the ship doesn't skid. Only the heading: climbing and
     // sinking stay with the thrust, which keeps the ship off the ground.
-    const swing = forward.cross(axis.set(0, 0, -1).applyQuaternion(ship.orientation)).dot(turnAxis);
-    ship.velocity.applyAxisAngle(turnAxis, carried * swing);
+    // In the combat drive outside air the velocity also follows a share of the nose's whole turn, as
+    // an arcade fighter grips the space it flies through; the thrusters take out the drift left.
+    const grip = settings.drive === "combat" ? driveTuning.grip * (1 - air) : 0;
+    axis.set(0, 0, -1).applyQuaternion(ship.orientation);
+    if (grip > 0) {ship.velocity.applyQuaternion(gripTurn.identity().slerp(turn.setFromUnitVectors(forward, axis), grip));}
+    const swing = forward.cross(axis).dot(turnAxis);
+    ship.velocity.applyAxisAngle(turnAxis, carried * (1 - grip) * swing);
 }
 
 const wantedSpin = new Quaternion();
@@ -407,11 +440,11 @@ function climbNeeded(ship: Ship, height: number): number
 // ground the target sinks no faster than the cushion allows, idle just above it, it sinks gently so
 // the ship settles, and moving, it climbs over the ground ahead.
 // A guided step flies the commanded velocity, within the speed limit, plus its acceleration instead.
-function assistedThrust(ship: Ship, input: FlightInput, height: number, density: number, steer?: Steer): void
+// A boost asks for the top speed ahead whatever the throttle.
+function assistedThrust(ship: Ship, input: FlightInput, height: number, density: number, limit: number, steer?: Steer): void
 {
-    const limit = speedLimit(height);
     if (steer) {wanted.copy(steer.velocity).clampLength(0, limit);}
-    else {wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, -input.throttle * limit).applyQuaternion(ship.orientation);}
+    else {wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, boosting ? -limit : -input.throttle * limit).applyQuaternion(ship.orientation);}
     upAt(ship.position, up);
     const sink = -wanted.dot(up) - (sinkSpeed + cushion * Math.max(height, 0));
     if (sink > 0) {wanted.addScaledVector(up, sink);}
@@ -424,16 +457,33 @@ function assistedThrust(ship: Ship, input: FlightInput, height: number, density:
     dragGuess.copy(ship.velocity).multiplyScalar(-dragCoefficient * density * ship.velocity.length());
     thrust.subVectors(wanted, ship.velocity).divideScalar(velocityLag).sub(gravity).sub(dragGuess);
     if (steer) {thrust.add(steer.acceleration);}
-    thrust.clampLength(0, thrustAcceleration(height));
+    inverse.copy(ship.orientation).invert();
+    fitThrust(thrust.applyQuaternion(inverse), limits).applyQuaternion(ship.orientation);
 }
 
-// Thrust straight from the controls; at the speed limit it can still turn or slow the ship but not speed it up.
-function newtonianThrust(ship: Ship, input: FlightInput, height: number): void
+// Thrust straight from the controls, a boost full ahead; at the speed limit it can still turn or
+// slow the ship but not speed it up.
+function newtonianThrust(ship: Ship, input: FlightInput, limit: number): void
 {
-    thrust.set(input.strafe, input.lift, -input.throttle).clampLength(0, 1).multiplyScalar(thrustAcceleration(height)).applyQuaternion(ship.orientation);
+    commandThrust(thrust.set(input.strafe, input.lift, boosting ? -1 : -input.throttle), limits).applyQuaternion(ship.orientation);
     const speed = ship.velocity.length();
     const along = speed > 0 ? thrust.dot(ship.velocity) / speed : 0;
-    if (speed >= speedLimit(height) && along > 0) {thrust.addScaledVector(ship.velocity, -along / speed);}
+    if (speed >= limit && along > 0) {thrust.addScaledVector(ship.velocity, -along / speed);}
+}
+
+/** Works out gravity and the thrust for a step, within the drive's limits; returns the air's density. */
+function push(ship: Ship, input: FlightInput, settings: FlightSettings, guided?: Steer): number
+{
+    const height = heightAboveGround(ship.position);
+    const density = settings.air ? reference.air * airDensity(height) : 0;
+    if (settings.gravity) {gravityAt(ship.position, gravity);}
+    else {gravity.set(0, 0, 0);}
+    const drive = settings.drive ?? "cruise";
+    const limit = topSpeed(height, drive, boosting);
+    thrusters(height, drive, settings.air ? airShare(reference, ship.position) : 0, boosting, limits);
+    if (settings.mode === "assisted") {assistedThrust(ship, input, height, density, limit, guided);}
+    else {newtonianThrust(ship, input, limit);}
+    return density;
 }
 
 /** Advances the ship by one fixed step; in assisted mode a steer, when given, flies instead of the input. */
@@ -443,6 +493,7 @@ export function stepShip(ship: Ship, input: FlightInput, settings: FlightSetting
     const assisted = settings.mode === "assisted";
     const guided = assisted ? steer : undefined;
     landed &&= !guided && staysLanded(ship, input, assisted);
+    boosting = stepBoost(boost, settings.drive === "combat" && input.boost === true && !guided && !landed, dt);
     if (landed)
     {
         sit(ship, input, dt);
@@ -450,15 +501,9 @@ export function stepShip(ship: Ship, input: FlightInput, settings: FlightSetting
     }
     if (guided) {steerGuided(ship, guided, dt);}
     else if (assisted) {steerAssisted(ship, input, settings, dt);}
-    else {steerNewtonian(ship, input, dt);}
+    else {steerUnassisted(ship, input, dt);}
 
-    const height = heightAboveGround(ship.position);
-    const density = settings.air ? reference.air * airDensity(height) : 0;
-    if (settings.gravity) {gravityAt(ship.position, gravity);}
-    else {gravity.set(0, 0, 0);}
-    if (assisted) {assistedThrust(ship, input, height, density, guided);}
-    else {newtonianThrust(ship, input, height);}
-
+    const density = push(ship, input, settings, guided);
     ship.velocity.addScaledVector(thrust, dt).addScaledVector(gravity, dt);
     // Drag taken implicitly, so it stays stable however fast the ship hits the air.
     ship.velocity.divideScalar(1 + dragCoefficient * density * ship.velocity.length() * dt);

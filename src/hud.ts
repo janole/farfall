@@ -2,7 +2,7 @@ import { Vector3 } from "three/webgpu";
 
 import { showCockpit } from "./cockpit.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
-import { heightAboveGround, isLanded, referenceBody } from "./flight.ts";
+import { boostMeter, heightAboveGround, isLanded, referenceBody, shipTopSpeed } from "./flight.ts";
 import type { LockView } from "./hud-lock.ts";
 import { drawLock } from "./hud-lock.ts";
 import { beginHud, fill, stroke, turned, write } from "./hud-pen.ts";
@@ -10,8 +10,6 @@ import { drawTarget } from "./hud-target.ts";
 import type { Reading } from "./readings.ts";
 import { attitude, distanceReading, horizonShare, signed, speedReading, tapeStep } from "./readings.ts";
 import { camera, focalLength, viewBearing } from "./renderer.ts";
-import { cruiseSpeed } from "./space-feel.ts";
-import { speedLimit } from "./speed.ts";
 import { centreDistance, relative } from "./system.ts";
 import { targetBody } from "./target.ts";
 import type { Contact } from "./traffic.ts";
@@ -369,11 +367,25 @@ function drawRadar(x: number, height: number, s: number): void
     write(`RDR ${height.toFixed(0)} m`, x, (tapeReach + 20) * s, { alpha, size: 15 * s });
 }
 
-function stateLines(ship: Ship, settings: FlightSettings): string[]
+/** The width of the boost meter's bar. */
+const boostWidth = 64;
+
+// The combat drive's boost: a bar of the charge left, labelled while boosting or cooling down.
+function drawBoost(x: number, y: number, s: number): void
 {
-    const lines = [settings.mode === "assisted" ? "ASSISTED" : "NEWTONIAN"];
+    const { charge, cooling, active } = boostMeter();
+    const alpha = cooling ? 0.5 : 1;
+    const left = x - boostWidth * s;
+    if (charge > 0) {fill(path => { path.rect(left, y - 4 * s, boostWidth * charge * s, 6 * s); }, { alpha: 0.85 * alpha });}
+    stroke(path => { path.rect(left, y - 4 * s, boostWidth * s, 6 * s); }, { alpha, size: 1.2 * s });
+    const label = cooling ? "COOLING" : active ? "BOOST ▶" : "BOOST";
+    write(label, left - 8 * s, y, { alpha, size: 13 * s, align: "right" });
+}
+
+function stateLines(settings: FlightSettings): string[]
+{
+    const lines = [settings.mode === "assisted" ? "FA ON" : "FA OFF", settings.drive === "combat" ? "COMBAT" : "CRUISE"];
     if (isLanded()) {lines.push("LANDED");}
-    if (ship.velocity.length() >= cruiseSpeed) {lines.push("CRUISE");}
     if (!settings.gravity) {lines.push("GRAVITY OFF");}
     if (!settings.air) {lines.push("DRAG OFF");}
     return lines;
@@ -392,12 +404,14 @@ function drawInstruments(ship: Ship, height: number, throttle: number, settings:
     drawRadar(x + barOffset * s, height, s);
 
     const under = (tapeReach + 20) * s;
-    const limit = speedReading(speedLimit(height));
+    const limit = speedReading(shipTopSpeed(ship.position, settings));
     write(`MAX ${limit.value} ${limit.unit}`, -x, under, { size: 13 * s, align: "right" });
-    stateLines(ship, settings).forEach((line, i) =>
+    const lines = stateLines(settings);
+    lines.forEach((line, i) =>
     {
         write(line, -x, under + (i + 1) * 20 * s, { size: 15 * s, align: "right" });
     });
+    if (settings.drive === "combat") {drawBoost(-x, under + (lines.length + 1) * 20 * s, s);}
     const climb = speedReading(ship.velocity.dot(up));
     write(`V/S ${signed(climb)} ${climb.unit}`, x, under, { size: 13 * s });
     write(body.name.toUpperCase(), x, under + 20 * s, { size: 15 * s });

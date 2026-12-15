@@ -5,17 +5,18 @@ import type { PilotIntent } from "./follow.ts";
 // Keyboard, mouse and gamepad onto one set of flight axes. The mouse, with pointer lock, deflects
 // a virtual stick that springs back to the centre when the mouse stops, so it commands a turn rate
 // like a real stick; the arrow keys stand in for it without a mouse. In the
-// plane style, pushing any of them up or forward puts the nose down; otherwise it lifts it. W and S, or the triggers, move a throttle lever that stays where it is left. Toggles come
+// plane style, pushing any of them up or forward puts the nose down; otherwise it lifts it. W and S, or the triggers, move a throttle lever that stays where it is left; Shift or a click of the left stick boosts while held. Toggles come
 // out as a queue of actions, read once per frame. What the pilot deliberately touched in a frame
 // (stick, keys, fresh mouse movement, throttle, slide) is kept apart from the axes, so automatic
 // flight can hand back: stick noise, a lever left where it was and a mouse stick springing back
 // don't count.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
+export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
 
 const actionKeys: Partial<Record<string, Action>> = {
     KeyM: "mode",
+    KeyZ: "drive",
     KeyG: "gravity",
     KeyB: "air",
     KeyC: "view",
@@ -39,10 +40,13 @@ const actionKeys: Partial<Record<string, Action>> = {
 };
 const steerKeys = ["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const translateKeys = ["KeyA", "KeyD", "KeyR", "KeyF"];
-const flightKeys = new Set([...steerKeys, ...translateKeys]);
+const boostKeys = ["ShiftLeft", "ShiftRight"];
+const flightKeys = new Set([...steerKeys, ...translateKeys, ...boostKeys]);
 
-// Standard-mapping gamepad buttons: A, Y, B, X, LB, RB, LT, RT, Back, D-pad up, down, left, right.
-const padButtonActions: Partial<Record<number, Action>> = { 0: "mode", 3: "view", 2: "zeroThrottle", 8: "gravity", 1: "air", 12: "follow", 13: "formation", 14: "lock", 15: "target" };
+// Standard-mapping gamepad buttons: A, Y, B, X, LB, RB, LT, RT, Back, right stick click, D-pad up, down, left, right.
+const padButtonActions: Partial<Record<number, Action>> = { 0: "mode", 3: "view", 2: "zeroThrottle", 8: "gravity", 1: "air", 11: "drive", 12: "follow", 13: "formation", 14: "lock", 15: "target" };
+/** The left stick's click, held to boost. */
+const padBoost = 10;
 const padLB = 4;
 const padRB = 5;
 const padLT = 6;
@@ -159,7 +163,7 @@ function readIntent(axes: readonly number[], buttons: readonly GamepadButton[]):
     const moved = mouseMoved > intentPixels;
     mouseMoved = 0;
     return {
-        steer: steerKeys.some(code => held.has(code)) || moved || pad,
+        steer: [...steerKeys, ...boostKeys].some(code => held.has(code)) || moved || pad || buttons[padBoost]?.pressed === true,
         translate: translateKeys.some(code => held.has(code)) || beyond(axes[0]) || beyond(axes[1]),
     };
 }
@@ -190,6 +194,7 @@ export function readInput(dt: number, banking: number, planePitch: boolean): Fli
         strafe: clamp(key("KeyD") - key("KeyA") + padAxis(axes[0])),
         lift: clamp(key("KeyR") - key("KeyF") - padAxis(axes[1])),
         throttle: lever,
+        boost: boostKeys.some(code => held.has(code)) || buttons[padBoost]?.pressed === true,
     };
     mouseStick.x *= Math.exp(-dt / (mouseReturn + (bankTuning.mouseReturn - mouseReturn) * banking));
     mouseStick.y *= Math.exp(-dt / mouseReturn);
