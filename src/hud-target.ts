@@ -75,9 +75,16 @@ function drawArrow(x: number, y: number, angle: number, lines: string[], s: numb
     writeLines(lines, x - across * 22 * s, y - down * (18 * s + lines.length / 2 * lineHeight * s), align, s, role);
 }
 
-/** Draws the target where it is seen from the camera; `bottom` is how far the edge arrow stays above the window's lower edge, in HUD units. */
-export function drawTarget(pose: Ship, s: number, brief: boolean, bottom: number): void
+/** Where edge arrows may go: how far above the window's lower edge they stay, and a lower left corner they keep out of, in HUD units. */
+export interface EdgeLimits {
+    bottom: number;
+    corner: { right: number; top: number } | null;
+}
+
+/** Draws the target where it is seen from the camera, its edge arrow within the limits. */
+export function drawTarget(pose: Ship, s: number, brief: boolean, edge: EdgeLimits): void
 {
+    const { bottom } = edge;
     const target = targetBody();
     const { x, y, ahead } = viewBearing(toScene(target.position, scenePosition));
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
@@ -92,11 +99,11 @@ export function drawTarget(pose: Ship, s: number, brief: boolean, bottom: number
         drawBox(px, py, Math.min(Math.max(disc * 1.1, smallestBox * s), largestBox * s), lines, s);
         return;
     }
-    drawEdge(px, py, lines, s, bottom, "hudTarget");
+    drawEdge(px, py, lines, s, edge, "hudTarget");
 }
 
 /** Draws an arrow at the window's edge towards a point seen at px, py from the centre (behind the camera included), with lines next to it. */
-export function drawEdge(px: number, py: number, lines: string[], s: number, bottom: number, role: Role): void
+export function drawEdge(px: number, py: number, lines: string[], s: number, { bottom, corner }: EdgeLimits, role: Role): void
 {
     const reachX = innerWidth / 2 - 48 * s;
     const top = innerHeight / 2 - 100 * s;
@@ -104,5 +111,12 @@ export function drawEdge(px: number, py: number, lines: string[], s: number, bot
     // Straight behind has no direction on the screen; point down, the way a pitch-up turn goes.
     const [dx, dy] = Math.hypot(px, py) > 1e-6 ? [px, py] : [0, 1];
     const scale = Math.min(reachX / Math.abs(dx), (dy < 0 ? top : low) / Math.abs(dy));
-    drawArrow(dx * scale, dy * scale, Math.atan2(dy, dx), lines, s, role);
+    let [x, y] = [dx * scale, dy * scale];
+    // Out of the corner along the edge it was on: right along the bottom, up the left side.
+    if (corner && x < -innerWidth / 2 + corner.right * s && y > innerHeight / 2 - corner.top * s)
+    {
+        if (y >= low - 1) {x = -innerWidth / 2 + corner.right * s;}
+        else {y = innerHeight / 2 - corner.top * s;}
+    }
+    drawArrow(x, y, Math.atan2(dy, dx), lines, s, role);
 }

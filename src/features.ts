@@ -9,9 +9,11 @@ export interface Features {
     livelyFollow: boolean;
     /** Z switches to the combat drive: a speed cap, a boost and per-axis thrusters (src/drive.ts). Off, the cruise drive always flies. */
     combatDrive: boolean;
+    /** The combat HUD: the 3D scanner, own shields, hull and heat, the lock's bars and the lead indicator (src/hud-scanner.ts, src/hud-status.ts, src/hud-lead.ts). */
+    combatHud: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true };
 
 function fromPage(): Features
 {

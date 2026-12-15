@@ -12,7 +12,7 @@ import type { Action } from "./controls.ts";
 import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
 import { features } from "./features.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
-import { bankingShare, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
+import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import type { HudMode } from "./hud.ts";
@@ -38,6 +38,8 @@ import { cycleTarget, setTarget, targetBody, targetRange } from "./target.ts";
 import type { Contact } from "./traffic.ts";
 import { updateTraffic } from "./traffic.ts";
 import { placeView, toggleView, viewMode } from "./view.ts";
+import type { OwnVitals, Vitals } from "./vitals.ts";
+import { contactVitals, setVitals, stepOwnVitals } from "./vitals.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
 
@@ -114,6 +116,8 @@ interface CheckHandle {
     press: (action: "lock" | "follow" | "formation") => void;
     /** The lock: its route's place in the timetable and kind, what it does, its range in metres, the distance to the guidance's station and the speed relative to the contact. */
     lock: () => { id: number; kind: string; state: FollowState; range: number; error: number | null; drift: number | null; relative: number } | null;
+    /** Sets the player's shields, hull and heat or a contact's shields and hull by route id, so the combat HUD can be seen as in a fight. */
+    setVitals: (change: { own?: Partial<OwnVitals>; contact?: { id: number; vitals: Vitals | null } }) => void;
 }
 
 declare global
@@ -336,6 +340,8 @@ const nose = new Vector3();
 const lockMotion = makeMotion();
 const lockPosition = new Vector3();
 const lockVelocity = new Vector3();
+const lockOffset = new Vector3();
+const shipScene = new Vector3();
 const noIntent = { steer: false, translate: false };
 
 // One fixed step at the scene time the ship's state is at; guidance flies it while engaged.
@@ -352,6 +358,7 @@ function simulate(input: FlightInput, time: number, intent = noIntent): void
     copyShip(ship, previous);
     stepShip(ship, input, settings, fixedStep, steer);
     throttle = steer ? leverFor(ship) : input.throttle;
+    stepOwnVitals(throttle, boostMeter().active, fixedStep);
 }
 
 /** The locked contact for the HUD, seen from the drawn pose at the drawn time. */
@@ -367,7 +374,9 @@ function lockView(time: number): LockView | null
     const way = lockMotion.position;
     const toward = { x: way.x - pose.position.x, y: way.y - pose.position.y, z: way.z - pose.position.z };
     const closing = -(toward.x * lockVelocity.x + toward.y * lockVelocity.y + toward.z * lockVelocity.z) / Math.max(Math.hypot(toward.x, toward.y, toward.z), 1);
-    return { route, position: lockPosition, distance, span: trafficSpans[route.kind], closing, relative: lockVelocity.length(), state };
+    lockOffset.subVectors(lockPosition, toScene(pose.position, shipScene));
+    const vitals = features.combatHud ? contactVitals(route.id, route.kind) : null;
+    return { route, position: lockPosition, distance, span: trafficSpans[route.kind], closing, relative: lockVelocity.length(), state, offset: lockOffset, velocity: lockVelocity, vitals };
 }
 
 startControls(canvas);
@@ -583,5 +592,6 @@ window.farfall = {
         const range = Math.hypot(lockMotion.position.x - x, lockMotion.position.y - y, lockMotion.position.z - z);
         return { id: route.id, kind: route.kind, state: followState(), range, error: stationError(), drift: stationDrift(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
     },
+    setVitals,
 };
 requestAnimationFrame(frame);

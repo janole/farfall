@@ -20,8 +20,9 @@ the sea, the quadtree's levels stay within the patch budget near every planet, t
 the trip between planets to about two minutes, and assisted flight banks to
 turn, levels when let go and yaws flat without air in the classic style,
 flight assist on brings drift to zero and off keeps momentum, the combat
-drive holds its cap and its boost cools down, and the pitch setting reaches
-every device.
+drive holds its cap and its boost cools down, the pitch setting reaches
+every device, and the combat HUD's lead meets a moving target where a shot
+would, its scanner range holds steady and its heat follows the engines.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
