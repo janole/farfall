@@ -26,6 +26,8 @@ import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
+import type { SiteStats } from "./settlements/site-overlay.ts";
+import { setSites, siteStats, updateSites } from "./settlements/site-overlay.ts";
 import { headlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
@@ -90,6 +92,10 @@ interface CheckHandle {
     setClouds: (on: boolean) => void;
     /** Turns the dust, star streaks and planet beacons on or off. */
     setSpaceFeel: (on: boolean) => void;
+    /** Turns the settlements' debug dots on or off. */
+    setSites: (on: boolean) => void;
+    /** What the settlements' debug dots show. */
+    sites: () => SiteStats;
     /** The top speed at a height above the ground, in m/s. */
     speedLimit: (height: number) => number;
     /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
@@ -452,6 +458,7 @@ function draw(dt: number, time: number): void
     drawHud(pose, throttle, settings, contacts, lockView(time));
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
+    updateSites();
     updateSky();
     placeBodies();
     drawFrame();
@@ -573,6 +580,8 @@ window.farfall = {
     setAtmosphere,
     setClouds,
     setSpaceFeel,
+    setSites,
+    sites: siteStats,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,

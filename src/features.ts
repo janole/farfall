@@ -11,9 +11,11 @@ export interface Features {
     combatDrive: boolean;
     /** The combat HUD: the 3D scanner, own shields, hull and heat, the lock's bars and the lead indicator (src/hud-scanner.ts, src/hud-status.ts, src/hud-lead.ts). */
     combatHud: boolean;
+    /** Settlements on the planets (src/settlements/); so far their site map and its debug overlay. */
+    settlements: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true };
 
 function fromPage(): Features
 {

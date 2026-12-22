@@ -102,9 +102,8 @@ export function gridCoordinate(level: number, line: number): number
     return -1 + 2 * line / (patchQuads * 2 ** level);
 }
 
-// A seeded permutation table for gradient noise, and a random offset per octave so the octaves
-// don't line up at the origin.
-function random(seed: number): () => number
+/** A stream of random numbers in [0, 1) from a 32-bit seed. */
+export function random(seed: number): () => number
 {
     let state = seed >>> 0;
     return () =>
@@ -120,6 +119,8 @@ function random(seed: number): () => number
 /** A planet's terrain: the same parameters always give the same ground. */
 export function makeTerrain(params: TerrainParams): Terrain
 {
+    // A seeded permutation table for gradient noise, and a random offset per octave so the octaves
+    // don't line up at the origin.
     const next = random(params.seed);
     const perm = new Uint8Array(512);
     const order = Array.from({ length: 256 }, (_, i) => i);
@@ -372,7 +373,8 @@ function wear(broadTotal: number): number
     return ridgeErosion.least + (1 - ridgeErosion.least) * t * t * (3 - 2 * t);
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number
+/** The usual smooth step from 0 at one edge to 1 at the other. */
+export function smoothstep(edge0: number, edge1: number, x: number): number
 {
     const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
     return t * t * (3 - 2 * t);
@@ -725,6 +727,20 @@ export function heightAt(terrain: Terrain, x: number, y: number, z: number, spac
 {
     const height = terrainHeight(terrain, x, y, z, spacing);
     return terrain.seaLevel === null ? height : Math.max(height, nearLake.level);
+}
+
+/** The surface at a point: its height above the radius as heightAt gives it, and how deep the water over the floor is, negative on land. */
+export interface SurfaceSample {
+    height: number;
+    depth: number;
+}
+
+/** heightAt together with the water's depth there. */
+export function surfaceAt(terrain: Terrain, x: number, y: number, z: number, spacing: number): SurfaceSample
+{
+    const floor = terrainHeight(terrain, x, y, z, spacing);
+    if (terrain.seaLevel === null) {return { height: floor, depth: -Infinity };}
+    return { height: Math.max(floor, nearLake.level), depth: nearLake.level - floor };
 }
 
 /** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency. */
