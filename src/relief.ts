@@ -22,6 +22,7 @@ import { broadOctaves, canyonBand, carriedShapes, carriedSpacings, colourOctaves
 // noise and not a lookalike.
 
 type Float = Node<"float">;
+type Int = Node<"int">;
 type Vec3 = Node<"vec3">;
 type Vec4 = Node<"vec4">;
 
@@ -105,20 +106,36 @@ function permutationTexture({ perm }: Terrain): DataTexture
     return table;
 }
 
-/** The terrain's noise at a point of its lattice: the gradient, then the value. */
-type Noise = (p: Vec3) => Vec4;
+/** The terrain's noise. */
+interface Noise {
+    /** At a point of its lattice: the gradient, then the value. */
+    at: (p: Vec3) => Vec4;
+    /** The offset of an octave of a band, counted over all bands. */
+    shift: (octave: Int) => Vec3;
+    /** The offset of an octave of craters. */
+    craterShift: (octave: Int) => Vec3;
+}
 /** One read of the permutation texture, as whole numbers. */
 type Table = (x: Float, y: Float) => Vec4;
 
-function makeNoise({ perm }: Terrain, table: Table): Noise
+function makeNoise(terrain: Terrain, table: Table): Noise
 {
+    const { perm, offsets } = terrain;
     const corner = (i: number): Vector3 =>
     {
         const hash = perm[i & 255] ?? 0;
         return new Vector3(grad(hash, 1, 0, 0), grad(hash, 0, 1, 0), grad(hash, 0, 0, 1));
     };
-    // For each entry its own gradient and the next one's. Kept in a uniform, which reads faster than a texture.
-    const gradients = uniformArray(Array.from({ length: 512 }, (_, i) => corner((i >> 1) + (i & 1))), "vec3");
+    // For each entry its own gradient and the next one's, then the octaves' offsets. Kept in a uniform,
+    // which reads faster than a texture, and in only one, as a shader may read no more than twelve.
+    const shiftsFrom = 512;
+    const craterShiftsFrom = shiftsFrom + offsets.length;
+    const constants = uniformArray([
+        ...Array.from({ length: shiftsFrom }, (_, i) => corner((i >> 1) + (i & 1))),
+        ...offsets.map((_, i) => octaveShift(terrain, i, 0.5)),
+        ...Array.from({ length: craterOctaves }, (_, o) => octaveShift(terrain, 32 + o, 0.7)),
+    ], "vec3");
+    const constant = (i: Int): Vec3 => constants.element(i) as unknown as Vec3;
     const noise = Fn(([p]: [Vec3]) =>
     {
         const cell = floor(p).toVar();
@@ -131,8 +148,8 @@ function makeNoise({ perm }: Terrain, table: Table): Noise
         const column = (index: Float, x: number, y: number): { at: Vec4; rise: Float } =>
         {
             const at = int(index).mul(2).toVar();
-            const g0 = (gradients.element(at) as unknown as Vec3).toVar();
-            const g1 = (gradients.element(at.add(1)) as unknown as Vec3).toVar();
+            const g0 = constant(at).toVar();
+            const g1 = constant(at.add(1)).toVar();
             const d0 = dot(g0, f.sub(vec3(x, y, 0))).toVar();
             const d1 = dot(g1, f.sub(vec3(x, y, 1))).toVar();
             return { at: mix(vec4(g0, d0), vec4(g1, d1), u.z).toVar(), rise: d1.sub(d0).toVar() };
@@ -148,7 +165,7 @@ function makeNoise({ perm }: Terrain, table: Table): Noise
         );
         return vec4(all.xyz.add(du.mul(rise)), all.w);
     });
-    return p => noise(p);
+    return { at: p => noise(p), shift: i => constant(i.add(shiftsFrom)), craterShift: i => constant(i.add(craterShiftsFrom)) };
 }
 
 // An octave's offset as the worker adds it, wrapped to the noise's period so 32-bit floats keep it.
@@ -191,7 +208,6 @@ function bandRest(terrain: Terrain, noise: Noise, band: Band, spot: Spot, option
     const sum = float(0).toVar();
     const slope = vec3(0).toVar();
     const total = (1 - band.gain ** band.octaves) / (1 - band.gain);
-    const shifts = uniformArray(Array.from({ length: octaves }, (_, o) => octaveShift(terrain, band.seed + o, 0.5)), "vec3");
     /** How many vertex spacings the first octave has to a wavelength, over what it takes to carry it. */
     const span = spot.fineness.div(band.frequency * carriedSpacings(terrain, ridged)).toVar();
     const pixels = float(terrain.radius / band.frequency).div(spot.footprint).toVar();
@@ -205,7 +221,7 @@ function bandRest(terrain: Terrain, noise: Noise, band: Band, spot: Spot, option
         const weight = smoothstep(shownFrom, shownWhole, pixels.div(step)).mul(pow(float(band.gain), o)).mul(o.lessThan(broadOctaves).select(1, fine)).div(total).toVar();
         if (carried) {weight.mulAssign(clamp(span.div(step).sub(1), 0, 1).oneMinus());}
         const frequency = step.mul(band.frequency).toVar();
-        const n = noise(at.mul(frequency).add(shifts.element(i) as unknown as Vec3)).toVar();
+        const n = noise.at(at.mul(frequency).add(noise.shift(int(i).add(band.seed)))).toVar();
         if (ridged)
         {
             const fold = float(1).sub(abs(n.w)).toVar();
@@ -228,7 +244,6 @@ function craters(terrain: Terrain, noise: Noise, table: Table, spot: Spot, carri
     const slope = vec3(0).toVar();
     const cue = carried.toVar();
     const entry = (index: Float): Float => table(mod(index, 256), float(tableRow)).x;
-    const shifts = uniformArray(Array.from({ length: craterOctaves }, (_, o) => octaveShift(terrain, 32 + o, 0.7)), "vec3");
     /** How many pixels a crater of the first octave covers, about a quarter of its cell. */
     const pixels = float(terrain.radius / 12).div(spot.footprint).toVar();
     // From the first octave the vertices don't carry to the last the pixel can show.
@@ -239,7 +254,7 @@ function craters(terrain: Terrain, noise: Noise, table: Table, spot: Spot, carri
         const o = float(i).toVar();
         const scale = exp2(o).toVar();
         const seen = smoothstep(shownFrom, shownWhole, pixels.div(scale)).toVar();
-        const p = spot.up.mul(scale.mul(3)).add(shifts.element(i) as unknown as Vec3).toVar();
+        const p = spot.up.mul(scale.mul(3)).add(noise.craterShift(int(i))).toVar();
         const cell = mod(floor(p), 256).toVar();
         const key = entry(table(cell.x, cell.y).x.add(cell.z)).toVar();
         const hash = (salt: number): Float => entry(key.add(o.add(salt))).div(256);
@@ -276,7 +291,7 @@ function craters(terrain: Terrain, noise: Noise, table: Table, spot: Spot, carri
                     // Only the broad ones throw rays; a small one has a plain bright skirt.
                     If(o.lessThan(rayedOctaves), () =>
                     {
-                        const streak = smoothstep(-0.5, 0.6, noise(bearing.mul(3.7).add(cell)).w.add(noise(bearing.mul(9.1).add(cell)).w.mul(0.6)));
+                        const streak = smoothstep(-0.5, 0.6, noise.at(bearing.mul(3.7).add(cell)).w.add(noise.at(bearing.mul(9.1).add(cell)).w.mul(0.6)));
                         blanket.mulAssign(mix(streak, float(1), smoothstep(1.8, 1, d)));
                     });
                     // The older of them have darkened again.
@@ -313,7 +328,7 @@ function desertShapes(terrain: Terrain, noise: Noise, spot: Spot, land: Float, c
     const broadest = shown(duneSizes[0][0], spot.footprint);
     If(lowland.mul(broadest).greaterThan(0), () =>
     {
-        const warp = noise(spot.up.mul(30)).toVar();
+        const warp = noise.at(spot.up.mul(30)).toVar();
         const across = vec3(...wind);
         for (const [wavelength, height] of duneSizes)
         {

@@ -84,6 +84,14 @@ export function levelled(height: number): number
     return height;
 }
 
+/** The share of the natural ground the works leave at the noted point. */
+export function naturalShare(): number
+{
+    let left = 1;
+    for (let n = 0; n < held; n++) {left *= 1 - (holds[n] as Hold).share;}
+    return left;
+}
+
 /** Levels the slopes at the noted point: the ground's own and the part from its finest octaves, given its natural height. Returns the share of the natural ground that is left. */
 export function levelSlopes(height: number, slope: number[], fine: number[]): number
 {

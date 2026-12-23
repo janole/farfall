@@ -1,9 +1,10 @@
-import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, floor, Fn, fract, fwidth, If, length, mix, mod, positionGeometry, positionView, property, screenCoordinate, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
+import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, fwidth, If, length, mix, positionGeometry, positionView, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
 import type { Mesh, Node, Object3D } from "three/webgpu";
 import { Color, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 
 import { groundColour } from "./ground-colour.ts";
 import { color } from "./palette.ts";
+import { dissolve, valueNoise } from "./pixel-noise.ts";
 import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
 import { colourLevel } from "./surface.ts";
 import type { Planet } from "./system.ts";
@@ -39,35 +40,6 @@ const grainFrom = 5;
 /** The octave whose cells hold foam along the shore. */
 const foamOctave = 4;
 
-// A hash of a lattice point to [0, 1) without sines, which lose precision on some GPUs.
-function hash(p: Vec3): Float
-{
-    const r = fract(p.mul(0.1031));
-    const q = r.add(dot(r, r.zyx.add(31.32)));
-    return fract(q.x.add(q.y).mul(q.z));
-}
-
-// Value noise in about [-1, 1] and its gradient, on a lattice that repeats every `period` cells.
-function valueNoise(p: Vec3, period: number): { value: Float; slope: Vec3 }
-{
-    const i = floor(p);
-    const f = fract(p);
-    const u = f.mul(f).mul(f).mul(f.mul(f.mul(6).sub(15)).add(10));
-    const du = f.mul(f).mul(f.sub(1)).mul(f.sub(1)).mul(30);
-    const corner = (x: number, y: number, z: number): Float => hash(mod(i.add(vec3(x, y, z)), period));
-    const [a, b, c, d, e, g, h, k] = [corner(0, 0, 0), corner(1, 0, 0), corner(0, 1, 0), corner(1, 1, 0), corner(0, 0, 1), corner(1, 0, 1), corner(0, 1, 1), corner(1, 1, 1)];
-    const k1 = b.sub(a), k2 = c.sub(a), k3 = e.sub(a);
-    const k4 = a.sub(b).sub(c).add(d), k5 = a.sub(c).sub(e).add(h), k6 = a.sub(b).sub(e).add(g);
-    const k7 = a.negate().add(b).add(c).sub(d).add(e).sub(g).sub(h).add(k);
-    const value = a.add(k1.mul(u.x)).add(k2.mul(u.y)).add(k3.mul(u.z)).add(k4.mul(u.x).mul(u.y)).add(k5.mul(u.y).mul(u.z)).add(k6.mul(u.z).mul(u.x)).add(k7.mul(u.x).mul(u.y).mul(u.z));
-    const slope = du.mul(vec3(
-        k1.add(k4.mul(u.y)).add(k6.mul(u.z)).add(k7.mul(u.y).mul(u.z)),
-        k2.add(k5.mul(u.z)).add(k4.mul(u.x)).add(k7.mul(u.z).mul(u.x)),
-        k3.add(k6.mul(u.x)).add(k5.mul(u.y)).add(k7.mul(u.x).mul(u.y)),
-    ));
-    return { value: value.mul(2).sub(1), slope: slope.mul(2) };
-}
-
 /** A patch's share of its pixels during a cross-fade and its place, read by the materials per object. */
 interface PatchShading {
     fade: number;
@@ -98,8 +70,6 @@ const toSun = uniform(sunwards).onObjectUpdate(({ object }) =>
     const away = relative(planet, sun.position);
     return sunwards.set(away.x, away.y, away.z).normalize();
 });
-/** A fixed per-pixel threshold in [0, 1), spread evenly over the screen, so a cross-fade dissolves rather than wipes. */
-const threshold = fract(fract(screenCoordinate.x.mul(0.067_11).add(screenCoordinate.y.mul(0.005_84))).mul(52.98));
 
 // The colour works the whole surface out and leaves these for the normal, the roughness and the glow, which are read after it.
 const surfaceNormal = property("vec3", "groundNormal");
@@ -255,7 +225,7 @@ export function makeGround(terrain: Terrain, cover: GroundCover | null): GroundM
     {
         // Worked out before the discard, as it compares neighbouring pixels.
         const colour = shade().toVar();
-        Discard(fade.greaterThanEqual(0).select(threshold.greaterThanEqual(fade), threshold.lessThan(fade.negate().sub(1))));
+        Discard(fade.greaterThanEqual(0).select(dissolve.greaterThanEqual(fade), dissolve.lessThan(fade.negate().sub(1))));
         return colour;
     });
     return { solid: make(shade), fading };

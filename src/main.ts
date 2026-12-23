@@ -28,6 +28,8 @@ import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
+import type { ScatterStats } from "./scatter/scatter.ts";
+import { scatterStats, setScatter, startScatter, updateScatter } from "./scatter/scatter.ts";
 import type { CoverStats } from "./settlements/ground-cover.ts";
 import { coverStats, updateGroundCover } from "./settlements/ground-cover.ts";
 import type { PadInfo } from "./settlements/landing-pads.ts";
@@ -112,6 +114,10 @@ interface CheckHandle {
     nightLights: () => LightStats;
     /** What the charts of roads and streets have loaded. */
     roads: () => CoverStats;
+    /** What is scattered on the ground: loaded, and drawn in the last frame. */
+    scatter: () => Promise<ScatterStats>;
+    /** Shows or hides what is scattered on the ground. */
+    setScatter: (on: boolean) => void;
     /** Lists the settlements within a distance of the ship along the ground, in metres, nearest first; only the given kinds, or all. */
     places: (distance: number, kinds?: readonly SiteKind[]) => Promise<PlaceInfo[]>;
     /** Puts the ship at rest a distance in metres from a listed settlement's middle, or from its landing pad, 15° above it (or another angle), nose on it. */
@@ -434,6 +440,7 @@ function lockView(time: number): LockView | null
 startControls(canvas);
 startHud();
 const backend = await startRenderer();
+startScatter(backend);
 const debug = document.querySelector<HTMLElement>("#debug");
 const status = document.querySelector<HTMLElement>("#status");
 if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · README lists the keys";}
@@ -510,6 +517,7 @@ function draw(dt: number, time: number): void
     updateNightLights();
     updateGroundCover();
     updatePadLights();
+    updateScatter();
     updateSites();
     updateSky();
     placeBodies();
@@ -636,6 +644,8 @@ window.farfall = {
     sites: siteStats,
     nightLights: lightStats,
     roads: coverStats,
+    scatter: scatterStats,
+    setScatter,
     places: (within, kinds) => listPlaces(ship.position, within, kinds),
     goToPlace,
     households: listHouseholds,

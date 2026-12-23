@@ -1,15 +1,28 @@
+import type { GroundAnswer, GroundRequest } from "./ground-worker.ts";
+import { buildTile } from "./scatter/tiles.ts";
+import type { Planet } from "./system.ts";
 import { planets } from "./system.ts";
-import type { PatchRequest } from "./terrain.ts";
 import { buildPatch } from "./terrain.ts";
 
-// Builds the planets' patches off the main thread, one request at a time, and hands the vertex arrays
-// back without copying them.
+// Builds the planets' patches and scatter tiles off the main thread, one request at a time, and
+// hands their arrays back without copying them.
 
-addEventListener("message", (event: MessageEvent<PatchRequest>) =>
+function bodyAt(index: number): Planet
 {
-    const body = planets[event.data.body];
-    if (!body) {throw new Error(`No planet ${String(event.data.body)}.`);}
-    const patch = buildPatch(body.terrain, event.data);
+    const body = planets[index];
+    if (!body) {throw new Error(`No planet ${String(index)}.`);}
+    return body;
+}
+
+addEventListener("message", ({ data }: MessageEvent<GroundRequest>) =>
+{
+    if ("tile" in data)
+    {
+        const tile = buildTile(bodyAt(data.tile.body).terrain, data.tile);
+        postMessage({ tile } satisfies GroundAnswer, { transfer: [tile.objects.buffer] });
+        return;
+    }
+    const patch = buildPatch(bodyAt(data.patch.body).terrain, data.patch);
     const { positions, normals, tilts, colours, climate, details, water, warps } = patch;
-    postMessage(patch, { transfer: [positions, normals, colours, climate, details, water, warps, ...tilts ? [tilts] : []].map(array => array.buffer) });
+    postMessage({ patch } satisfies GroundAnswer, { transfer: [positions, normals, colours, climate, details, water, warps, ...tilts ? [tilts] : []].map(array => array.buffer) });
 });
