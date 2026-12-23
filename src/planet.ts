@@ -7,6 +7,7 @@ import PlanetWorker from "./planet-worker.ts?worker";
 import type { QuadNode } from "./quadtree.ts";
 import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
+import { nightLights } from "./settlements/night-lights.ts";
 import type { Planet } from "./system.ts";
 import { planets, relative } from "./system.ts";
 import type { PatchData, PatchRequest } from "./terrain.ts";
@@ -75,7 +76,7 @@ const lookAhead = 0.5;
 
 const worker = new PlanetWorker();
 const indices = patchIndices();
-const grounds = planets.map(body => makeGround(body.terrain));
+const grounds = planets.map(body => makeGround(body.terrain, nightLights(body)));
 const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
 const waiting = new Set<string>();

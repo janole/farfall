@@ -14,6 +14,7 @@ import { addBody, removeBody } from "../world.ts";
 import type { SiteAnswer, SiteQuery } from "./site-worker.ts";
 import SiteWorker from "./site-worker.ts?worker";
 import type { Site, SiteKind } from "./sites.ts";
+import { smallestAfar } from "./sites.ts";
 
 // A debug view of the site map: a dot per site on the reference body, coloured and sized by kind.
 // The cities, towns and outposts of the whole planet show from anywhere, the hamlets and farms only
@@ -170,8 +171,7 @@ export function updateSites(): void
     {
         setSites(true);
         body = referenceBody();
-        const smallest = body.terrain.kind === "moon" ? "outpost" : "town";
-        ask("planet", { body: body.index, position: { x: 0, y: 1, z: 0 }, distance: Math.PI * body.radius, smallest });
+        ask("planet", { body: body.index, position: { x: 0, y: 1, z: 0 }, distance: Math.PI * body.radius, smallest: smallestAfar(body.terrain.kind) });
     }
     const at = relative(body, eye);
     const distance = Math.hypot(at.x, at.y, at.z);

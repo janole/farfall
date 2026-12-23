@@ -21,8 +21,9 @@ the trip between planets to about two minutes, and assisted flight banks to
 turn, levels when let go and yaws flat without air in the classic style,
 flight assist on brings drift to zero and off keeps momentum, the combat
 drive holds its cap and its boost cools down, the pitch setting reaches
-every device, and the combat HUD's lead meets a moving target where a shot
-would, its scanner range holds steady and its heat follows the engines.
+every device, the combat HUD's lead meets a moving target where a shot
+would, its scanner range holds steady and its heat follows the engines, and
+every lit settlement has a texel of its own in the night lights' texture.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only

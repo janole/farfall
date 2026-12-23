@@ -66,14 +66,16 @@ Grouped by feature, so each feature's modules sit together.
 - `src/planet-worker.ts` - the worker that builds patches; bundled as its own file.
 - `src/relief.ts` - the height function of `src/terrain.ts` again in TSL, per pixel: it adds the noise octaves, craters, canyons and dunes that lie between what a patch's vertices carry and what a pixel can show.
 - `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, snow and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet.
-- `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, and glossy water with a sun glint, sky reflection and foam; and a copy of each that dissolves a patch in or out during a cross-fade.
+- `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, the light the ground gives off (`GroundGlow`, the settlements' at night), and glossy water with a sun glint, sky reflection and foam; and a copy of each that dissolves a patch in or out during a cross-fade.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
 
 ### Settlements (the `settlements` feature)
 
 - `src/settlements/habitability.ts` - how good a spot is to live at, 0 to 1, from the ground's slope, climate, water and shelter; water, ice and steep ground score zero. No three.js, so it runs in the worker and in Node.
 - `src/settlements/sites.ts` - the site map: cities, towns, hamlets, farms and the moon's outposts, each a pure function of the planet's seed and a cell of its face, with a society and a state; answers for a circle or a patch. No three.js.
-- `src/settlements/site-worker.ts` - answers site queries off the main thread, apart from the patches' worker.
+- `src/settlements/light-map.ts` - how a planet's lit sites lie in the night lights' texture, one texel per cell of the site map, and the list of them the worker sends. No three.js.
+- `src/settlements/night-lights.ts` - the settlements' lights at night in TSL, as light the ground gives off: each pixel finds its site in the texture and draws its streets and lamps up close and a glow or a point from orbit, tinted by society; and which lights to ask the worker for.
+- `src/settlements/site-worker.ts` - answers site queries and lists the lit sites off the main thread, apart from the patches' worker.
 - `src/settlements/site-overlay.ts` - the debug dots by kind, turned on with `window.farfall.setSites(true)`.
 
 ### Scenery
@@ -99,7 +101,7 @@ Grouped by feature, so each feature's modules sit together.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the settlement lights still missing, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 
@@ -117,6 +119,7 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
+- A pixel looks up night lights only in its own cell, so a site's light must end before its cell's edge: `inset` in `src/settlements/sites.ts` keeps the room for it.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.
 
 ## Ground colour from afar
