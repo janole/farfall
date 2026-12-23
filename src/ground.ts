@@ -131,7 +131,8 @@ function surface(terrain: Terrain, glow: GroundGlow | null): () => Vec3
     {
         const detail = attribute<"vec3">("detail", "vec3").toVar();
         const traits = attribute<"vec3">("traits", "vec3");
-        const fields = attribute<"float">("climate", "float");
+        const climate = attribute<"vec2">("climate", "vec2");
+        const fields = climate.x;
         const up = direction.normalize().toVar();
         /** The ground a pixel covers, in metres, along its longer side. */
         const footprint = fwidth(detail).length().max(1e-4).toVar();
@@ -151,6 +152,7 @@ function surface(terrain: Terrain, glow: GroundGlow | null): () => Vec3
             slope: slopeOf(attribute<"vec3">("normal", "vec3"), up),
             tilt: slopeOf(attribute<"vec3">("tilt", "vec3"), up),
             shape: fields,
+            natural: climate.y,
         });
         const { colour, water, sea } = groundColour(terrain, up, here, fields);
 

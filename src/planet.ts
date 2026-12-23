@@ -74,7 +74,7 @@ const cacheLimit = 1500;
 /** Requests also go out for patches this many of their distances outside the view, ahead of turns. */
 const lookAhead = 0.5;
 
-const worker = new PlanetWorker();
+const worker = new PlanetWorker({ name: location.search });
 const indices = patchIndices();
 const grounds = planets.map(body => makeGround(body.terrain, nightLights(body)));
 const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
@@ -135,7 +135,7 @@ function store(data: PatchData): void
     geometry.setAttribute("normal", normal);
     geometry.setAttribute("tilt", data.tilts ? new BufferAttribute(data.tilts, 3) : normal);
     geometry.setAttribute("traits", new BufferAttribute(data.colours, 3));
-    geometry.setAttribute("climate", new BufferAttribute(data.climate, 1));
+    geometry.setAttribute("climate", new BufferAttribute(data.climate, 2));
     geometry.setAttribute("detail", new BufferAttribute(data.details, 3));
     geometry.setAttribute("water", new BufferAttribute(data.water, 2));
     geometry.setAttribute("warp", new BufferAttribute(data.warps, 4));

@@ -13,7 +13,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/system.ts` - the sun and the planets (home, moon, desert), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
 - `src/palette.ts` - every colour under a role name.
-- `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons.
+- `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons; the patches' worker gets the parameter as its name.
 
 ### Flight
 
@@ -61,6 +61,7 @@ Grouped by feature, so each feature's modules sit together.
 ### Planets and terrain
 
 - `src/terrain.ts` - a planet's shape in 64 bits, relative to its centre: per-planet radius, seed, relief, kind and sea level, cube-sphere mapping, seeded height noise with domain-warped, eroded ridges, lakes in basins above the sea, craters, canyons and dunes per kind, and the patch builder, with the slopes worked out from the noise itself. No three.js, so it runs in the worker and in Node.
+- `src/groundwork.ts` - the seam for whoever levels ground: an earthwork's share and height at a point, and how a planet's works change the height, the slopes and the share of natural relief left. No three.js.
 - `src/surface.ts` - the climate noise a vertex carries for the ground's colour, the home planet's climate rules shared with the shader and the biome they give at a point, and the level its shading stops getting finer at. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
 - `src/planet-worker.ts` - the worker that builds patches; bundled as its own file.
@@ -73,6 +74,8 @@ Grouped by feature, so each feature's modules sit together.
 
 - `src/settlements/habitability.ts` - how good a spot is to live at, 0 to 1, from the ground's slope, climate, water and shelter; water, ice and steep ground score zero. No three.js, so it runs in the worker and in Node.
 - `src/settlements/sites.ts` - the site map: cities, towns, hamlets, farms and the moon's outposts, each a pure function of the planet's seed and a cell of its face, with a society and a state; answers for a circle or a patch. No three.js.
+- `src/settlements/ground-prep.ts` - the land settlements stand on, as earthworks: smoothed over a small spline grid per site, level in the middle, natural on steep hillsides and lake shores and past the edge. No three.js.
+- `src/settlements/roadbed.ts` - the ground under a road, as earthworks: a grade within a limit, cut and filled, with banks. No road is laid yet. No three.js.
 - `src/settlements/light-map.ts` - how a planet's lit sites lie in the night lights' texture, one texel per cell of the site map, and the list of them the worker sends. No three.js.
 - `src/settlements/night-lights.ts` - the settlements' lights at night in TSL, as light the ground gives off: each pixel finds its site in the texture and draws its streets and lamps up close and a glow or a point from orbit, tinted by society; and which lights to ask the worker for.
 - `src/settlements/site-worker.ts` - answers site queries and lists the lit sites off the main thread, apart from the patches' worker.
@@ -110,6 +113,7 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - The simulation only advances in fixed 1/60 s steps; drawing never changes it, so the checks can step it exactly.
 - The flight model's ground is `groundHeight` in `src/system.ts`: the height function the patches are built from, at the deepest level's spacing, so the deepest patches are exactly that ground. On a body with a sea it never dips below sea level, nor below a lake's level inside its shore: the ship stands on the water, and the floor only colours it.
 - Vertex and pixel share one height function: the vertices carry the octaves they show well (`carriedSpacings`, `carriedShapes` in `src/terrain.ts`), the pixel adds the rest from the same noise, so the ground looks the same at every level. A change to the bands, craters, canyons or dunes in `src/terrain.ts` needs the same change in `src/relief.ts`.
+- Earthworks (`terrain.groundwork`) come after the noise and before the lakes, so they can't let a lake out. The vertices carry the levelled height and slope and the share of natural ground left, and the pixel adds only that share of its own relief. The site map always reads the natural ground, as the works follow from it.
 - From `colourLevel` down, the colour's inputs come from that level's octaves, so a point keeps its colour on every deeper level; the grain below is noise that repeats every `detailPeriod` metres, so patches meet without a seam.
 - Height, gravity, drag, the speed limit and the HUD measure from the reference body: the planet whose surface is nearest, kept until another is 2% nearer, so it never flickers between two.
 - Planet patches are built only in the worker; the main thread draws a node in place of its children until all four can be drawn, so the ground never shows a hole.
@@ -119,7 +123,7 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
-- A pixel looks up night lights only in its own cell, so a site's light must end before its cell's edge: `inset` in `src/settlements/sites.ts` keeps the room for it.
+- A pixel looks up night lights only in its own cell, and a point its site's land, so both must end before the cell's edge: `siteRoom` in `src/settlements/sites.ts` is the room they have.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.
 
 ## Ground colour from afar

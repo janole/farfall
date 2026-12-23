@@ -1,4 +1,5 @@
-import type { PatchRequest, SurfaceKind, Terrain } from "../terrain.ts";
+import type { GroundSquare } from "../groundwork.ts";
+import type { SurfaceKind, Terrain } from "../terrain.ts";
 import { faceCount, faceDirection, heightAt, random } from "../terrain.ts";
 import type { WorldVec } from "../world.ts";
 import type { Direction, Reach } from "./habitability.ts";
@@ -81,10 +82,10 @@ const settling: Record<SurfaceKind, Settling> = {
     moon: { tiers: [outposts], societies: 2, abandoned: 0.3, silent: 0.04 },
 };
 
-/** The grids a kind of body's sites lie in, biggest sites first: the cells along a face's side and the kinds they hold. */
-export function siteCells(kind: SurfaceKind): readonly { perFace: number; kinds: readonly SiteKind[] }[]
+/** The grids a kind of body's sites lie in, biggest sites first: the cells along a face's side, the kinds they hold and the largest radius of those in metres. */
+export function siteCells(kind: SurfaceKind): readonly { perFace: number; kinds: readonly SiteKind[]; largest: number }[]
 {
-    return settling[kind].tiers;
+    return settling[kind].tiers.map(({ perFace, kinds, radius }) => ({ perFace, kinds, largest: radius[1] }));
 }
 
 /** The smallest kind of site a query for a whole planet should ask for. */
@@ -95,6 +96,14 @@ export function smallestAfar(kind: SurfaceKind): SiteKind
 
 /** A site's spot stays this share of its cell away from the cell's edge, so sites of neighbouring cells never touch. */
 export const inset = 0.15;
+/** How much narrower than its mean width the narrowest cell of a grid is. */
+const squeeze = 0.73;
+/** How far from its middle a site may reach on a planet of a radius, in metres, and still end inside its own cell. */
+export function siteRoom(radius: number, perFace: number): number
+{
+    return Math.PI / 2 * radius / perFace * inset * squeeze;
+}
+
 /** A bigger site keeps smaller ones out to this many of its own radii, plus this many of theirs. */
 const pushes = { bigger: 2, smaller: 4 } as const;
 /** Cells kept worked out per tier. */
@@ -109,7 +118,9 @@ export interface SiteMap {
      */
     sitesNear: (position: WorldVec, distance: number, smallest?: SiteKind) => Site[];
     /** The sites whose middle is in a patch, its lower edges included. */
-    sitesInPatch: (patch: Pick<PatchRequest, "face" | "level" | "x" | "y">, smallest?: SiteKind) => Site[];
+    sitesInPatch: (patch: GroundSquare, smallest?: SiteKind) => Site[];
+    /** The site of one cell of a grid, in `siteCells`' order, or null. */
+    siteInCell: (tier: number, face: number, i: number, j: number) => Site | null;
 }
 
 // Mixes a cell into two 32-bit hashes, by the finaliser of MurmurHash3 over each number in turn.
@@ -180,8 +191,10 @@ for (let face = 0; face < faceCount; face++)
 }
 
 /** Makes a planet's site map; sites are worked out as they are asked for and kept for a while. */
-export function makeSiteMap(terrain: Terrain): SiteMap
+export function makeSiteMap(planet: Terrain): SiteMap
 {
+    // Sites are chosen by the natural ground: what they level there follows from them.
+    const terrain: Terrain = { ...planet, groundwork: null };
     const { tiers, societies, abandoned, silent } = settling[terrain.kind];
     const seats = societySeats(terrain.seed, societies);
     // Each tier's cells by index: the best spot before other sites have their say, and the site that is left.
@@ -311,6 +324,7 @@ export function makeSiteMap(terrain: Terrain): SiteMap
             }
             return found;
         }),
+        siteInCell: siteIn,
     };
 }
 

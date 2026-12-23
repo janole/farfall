@@ -26,17 +26,23 @@ const wettestEdge = 0.34;
 /** How far out a site feels its surroundings, in metres: its own edge, then where water or high ground still counts as near. */
 export type Reach = readonly [edge: number, near: number, far: number];
 
+/** Two unit directions along the ground at a unit direction, square to each other. */
+export function tangents([x, y, z]: Direction): readonly [Direction, Direction]
+{
+    // From whichever of y and x lies further from it.
+    const [hx, hy] = Math.abs(y) < 0.9 ? [0, 1] : [1, 0];
+    const [ax, ay, az] = [hy * z, -hx * z, hx * y - hy * x];
+    const length = Math.hypot(ax, ay, az);
+    const [ex, ey, ez] = [ax / length, ay / length, az / length];
+    return [[ex, ey, ez], [y * ez - z * ey, z * ex - x * ez, x * ey - y * ex]];
+}
+
 // Points evenly round a unit direction, a distance along the ground away.
 function* ring(terrain: Terrain, [x, y, z]: Direction, distance: number): Generator<Direction>
 {
     const angle = distance / terrain.radius;
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    // Two axes across the direction, from whichever of y and x lies further from it.
-    const [hx, hy] = Math.abs(y) < 0.9 ? [0, 1] : [1, 0];
-    const [ax, ay, az] = [hy * z, -hx * z, hx * y - hy * x];
-    const length = Math.hypot(ax, ay, az);
-    const [ex, ey, ez] = [ax / length, ay / length, az / length];
-    const [fx, fy, fz] = [y * ez - z * ey, z * ex - x * ez, x * ey - y * ex];
+    const [[ex, ey, ez], [fx, fy, fz]] = tangents([x, y, z]);
     for (let k = 0; k < ringPoints; k++)
     {
         const turn = 2 * Math.PI * k / ringPoints;

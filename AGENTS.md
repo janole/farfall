@@ -22,8 +22,10 @@ turn, levels when let go and yaws flat without air in the classic style,
 flight assist on brings drift to zero and off keeps momentum, the combat
 drive holds its cap and its boost cools down, the pitch setting reaches
 every device, the combat HUD's lead meets a moving target where a shot
-would, its scanner range holds steady and its heat follows the engines, and
-every lit settlement has a texel of its own in the night lights' texture.
+would, its scanner range holds steady and its heat follows the engines,
+every lit settlement has a texel of its own in the night lights' texture, and
+the ground levelled for settlements and roads is the same from every patch
+and level, with normals that follow it.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only

@@ -1,3 +1,5 @@
+import type { Earthwork, GroundSquare, Groundwork } from "./groundwork.ts";
+import { holdGround, levelled, levelSlopes } from "./groundwork.ts";
 import { climateAt, colourLevel } from "./surface.ts";
 
 // A planet's shape, worked out in 64-bit JS numbers so the worker that builds patches and the
@@ -53,6 +55,8 @@ export interface Terrain extends TerrainParams {
     finestSpacing: number;
     perm: Uint8Array;
     offsets: number[];
+    /** What has been dug and filled on top of the noise; null for natural ground. */
+    groundwork: Groundwork | null;
 }
 
 /** The nominal vertex spacing of a level on a planet of a radius, in metres. */
@@ -96,6 +100,32 @@ export function faceDirection(face: number, u: number, v: number, out: number[])
     return out;
 }
 
+/** The square of a level that a unit direction lies in: faceDirection turned round. */
+export function squareAt(x: number, y: number, z: number, level: number): GroundSquare
+{
+    const face = faceOf(x, y, z);
+    const [, a, b] = faces[face] ?? faces[0];
+    const [p, q] = [a[0] * x + a[1] * y + a[2] * z, b[0] * x + b[1] * y + b[2] * z];
+    const [p2, q2] = [p * p, q * q];
+    const apart = 2 * (p2 - q2);
+    const root = Math.sqrt(Math.max(0, (apart + 3) ** 2 - 24 * p2));
+    const cells = 2 ** level;
+    const cell = (along: number, part: number): number => Math.min(cells - 1, Math.max(0, Math.floor((along * Math.sqrt(12 / (part + root)) + 1) / 2 * cells)));
+    return { face, level, x: cell(p, 3 + apart), y: cell(q, 3 - apart) };
+}
+
+// The face a direction points at.
+function faceOf(x: number, y: number, z: number): number
+{
+    let [face, facing] = [0, -Infinity];
+    faces.forEach(([n], f) =>
+    {
+        const along = n[0] * x + n[1] * y + n[2] * z;
+        if (along > facing) {[face, facing] = [f, along];}
+    });
+    return face;
+}
+
 /** A face coordinate in [-1, 1] for grid line `line` of a level, counted across the whole face. */
 export function gridCoordinate(level: number, line: number): number
 {
@@ -133,7 +163,7 @@ export function makeTerrain(params: TerrainParams): Terrain
     const offsets = Array.from({ length: 80 }, () => 1000 * next());
     const low = params.kind === "moon" ? -5000 : params.kind === "desert" ? -4500 : -2500;
     const heightRange = { min: Math.max(low * params.relief, params.seaLevel ?? -Infinity), max: 9500 * params.relief };
-    return { ...params, heightRange, finestSpacing: levelSpacing(params.radius, maxLevel), perm, offsets };
+    return { ...params, heightRange, finestSpacing: levelSpacing(params.radius, maxLevel), perm, offsets, groundwork: null };
 }
 
 function fade(t: number): number
@@ -600,12 +630,12 @@ function findLake(terrain: Terrain, face: number, i: number, j: number): Lake | 
     // How far the face's flat coordinates are stretched on the sphere there, to measure in metres.
     const stretch = 1 + cu * cu + cv * cv;
     const metres = radius / stretch * terrain.radius;
-    const middle = groundHeight(terrain, ...flatDirection(face, cu, cv), metres);
+    const middle = landHeight(terrain, ...flatDirection(face, cu, cv), metres);
     let level = Infinity;
     for (let k = 0; k < 12; k++)
     {
         const angle = k * Math.PI / 6;
-        level = Math.min(level, groundHeight(terrain, ...flatDirection(face, cu + 1.3 * radius * Math.cos(angle), cv + 1.3 * radius * Math.sin(angle)), metres));
+        level = Math.min(level, landHeight(terrain, ...flatDirection(face, cu + 1.3 * radius * Math.cos(angle), cv + 1.3 * radius * Math.sin(angle)), metres));
     }
     if (level < (terrain.seaLevel ?? 0) + 10 || middle > level + 0.15 * metres) {return null;}
     return { face, centre, radius, level, depth: 0.03 * metres };
@@ -623,13 +653,9 @@ function findNearLake(terrain: Terrain, x: number, y: number, z: number, spacing
     nearLake.level = terrain.seaLevel ?? 0;
     if (terrain.seaLevel === null) {return;}
     // The face the point lies on, and its flat coordinates there.
-    let [face, facing] = [0, -Infinity];
-    faces.forEach(([n], f) =>
-    {
-        const along = n[0] * x + n[1] * y + n[2] * z;
-        if (along > facing) {[face, facing] = [f, along];}
-    });
+    const face = faceOf(x, y, z);
     const [n, a, b] = faces[face] ?? faces[0];
+    const facing = n[0] * x + n[1] * y + n[2] * z;
     const u = (a[0] * x + a[1] * y + a[2] * z) / facing;
     const v = (b[0] * x + b[1] * y + b[2] * z) / facing;
     const { perFace } = lakeCells;
@@ -647,6 +673,13 @@ function findNearLake(terrain: Terrain, x: number, y: number, z: number, spacing
     for (let c = 0; c < 3; c++) {lakeGradient[c] = (du * ((a[c] ?? 0) - u * (n[c] ?? 0)) + dv * ((b[c] ?? 0) - v * (n[c] ?? 0))) / (facing * reach * lake.radius);}
 }
 
+/** How far a unit direction is from the middle of the lake it is near, in that lake's radii; Infinity away from any. */
+export function lakeDistance(terrain: Terrain, x: number, y: number, z: number): number
+{
+    findNearLake(terrain, x, y, z, terrain.finestSpacing, false);
+    return nearLake.lake ? nearLake.distance : Infinity;
+}
+
 /** Out to this many radii the water stands at a lake's level; the ground round it is lifted clear of it from 1.2 to 1.8. */
 const lakeShore = 1.6;
 
@@ -661,7 +694,8 @@ function lakeShape(height: number): number
     return inner + seen * smoothstep(1.2, 1.4, d) * (1 - smoothstep(1.7, 1.8, d)) * Math.max(0, lake.level + 1 - inner);
 }
 
-function smoothRise(edge0: number, edge1: number, x: number): number
+/** How fast smoothstep rises at x. */
+export function smoothRise(edge0: number, edge1: number, x: number): number
 {
     const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
     return 6 * t * (1 - t) / (edge1 - edge0);
@@ -692,16 +726,28 @@ function lakeSlope(terrain: Terrain, height: number, slope: number[], fine: numb
     }
 }
 
-/** The ground's height above the radius at a unit direction, sea floor and lakes included, showing only what a vertex spacing can; collects the bands for shading when asked. */
-export function terrainHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade): number
+const untouched: readonly Earthwork[] = [];
+/** The noise's own height at the last point terrainHeight was asked for, before earthworks and lakes. */
+let naturalHeight = 0;
+
+/**
+ * The ground's height above the radius at a unit direction, sea floor and lakes included, showing
+ * only what a vertex spacing can; collects the bands for shading when asked. `works` are the
+ * earthworks that may reach the point, looked up unless a patch has them already.
+ */
+export function terrainHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade, works?: readonly Earthwork[]): number
 {
-    // First, as finding a new lake works out other heights.
+    // Both first, as working out new earthworks or a new lake asks for other heights.
+    works ??= terrain.groundwork?.worksIn(squareAt(x, y, z, maxLevel), spacing) ?? untouched;
     findNearLake(terrain, x, y, z, spacing, shade !== undefined);
-    return lakeShape(groundHeight(terrain, x, y, z, spacing, shade));
+    naturalHeight = landHeight(terrain, x, y, z, spacing, shade);
+    holdGround(works, x, y, z, spacing);
+    // Lakes come last, so earthworks can't open a rim and let the water out.
+    return lakeShape(levelled(naturalHeight));
 }
 
-// The ground before lakes.
-function groundHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade): number
+/** The natural ground's height above the radius, before earthworks and lakes. */
+export function landHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade): number
 {
     const collect = (out: BandShade | undefined, octaves = Infinity, fine = 1): ShadeRequest | undefined => shade && out ? { spacing: shade.spacing, octaves, fine, out } : undefined;
     const land = bandSum(terrain, continents, x, y, z, spacing, false, collect(shade?.land));
@@ -773,7 +819,7 @@ export interface PatchData {
     tilts: Float32Array | null;
     /** What the shader colours a vertex from: the continent band, the ridge band and a climate field. */
     colours: Float32Array;
-    /** A second climate field on the home planet; elsewhere what the vertices carry of the craters or canyons. */
+    /** A second climate field on the home planet, elsewhere what the vertices carry of the craters or canyons; then the share of the natural ground that earthworks left, 1 where there are none. */
     climate: Float32Array;
     /** Each vertex's place in the ground shader's detail noise, which repeats every detailPeriod metres. */
     details: Float32Array;
@@ -842,6 +888,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
     const planetRadius = terrain.radius;
     const spacing = levelSpacing(planetRadius, level);
     const up = [0, 0, 0];
+    const works = terrain.groundwork?.worksIn(request, spacing) ?? untouched;
     // From the colour level down the shading comes from that level's octaves, the same on every level.
     const shade = makeShade(levelSpacing(planetRadius, Math.min(level, colourLevel)));
 
@@ -853,7 +900,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
     const normals = new Float32Array(patchVertices * 3);
     const tilts = level > colourLevel ? new Float32Array(patchVertices * 3) : null;
     const colours = new Float32Array(patchVertices * 3);
-    const climate = new Float32Array(patchVertices);
+    const climate = new Float32Array(patchVertices * 2);
     const details = new Float32Array(patchVertices * 3);
     const water = new Float32Array(patchVertices * 2);
     const warps = new Float32Array(patchVertices * 4);
@@ -879,7 +926,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
         {
             const [dx = 0, dy = 0, dz = 0] = faceDirection(face, gridCoordinate(level, x * patchQuads + i), v, up);
             const target = j * side + i;
-            const raw = terrainHeight(terrain, dx, dy, dz, spacing, shade);
+            const raw = terrainHeight(terrain, dx, dy, dz, spacing, shade, works);
             const h = terrain.seaLevel === null ? raw : Math.max(raw, nearLake.level);
             heights[target] = h;
             warps.set([...warped, lastWear], target * 4);
@@ -889,10 +936,11 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
 
             const [land, ridge, rough] = [shade.land.sum, shade.ridge.sum, shade.rough.sum];
             shadeSlope(terrain, shade, up, slope, fine);
-            const shaded = bandHeight(terrain, land, ridge, rough);
-            if (nearLake.lake)
+            const natural = levelSlopes(naturalHeight, slope, fine);
+            const shaded = levelled(bandHeight(terrain, land, ridge, rough));
+            if (nearLake.lake) {lakeSlope(terrain, shaded, slope, fine);}
+            if (nearLake.lake || natural < 1)
             {
-                lakeSlope(terrain, shaded, slope, fine);
                 for (const out of [slope, fine]) {flatten(out, up);}
             }
             if (tilts)
@@ -904,7 +952,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             fields[1] = shade.shape;
             climateAt(terrain, dx, dy, dz, rough, fields);
             colours.set([land, ridge, fields[0] ?? 0], target * 3);
-            climate[target] = fields[1];
+            climate.set([fields[1], natural], target * 2);
             water.set([nearLake.level - lakeShape(shaded), terrain.seaLevel === null ? 0 : nearLake.level], target * 2);
         }
     }
@@ -919,7 +967,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             put(target, planetRadius + (heights[top] ?? 0) - skirtDepth);
             for (const array of [normals, tilts, colours]) {array?.copyWithin(target * 3, top * 3, top * 3 + 3);}
             warps.copyWithin(target * 4, top * 4, top * 4 + 4);
-            climate[target] = climate[top] ?? 0;
+            climate.copyWithin(target * 2, top * 2, top * 2 + 2);
             water.copyWithin(target * 2, top * 2, top * 2 + 2);
         });
     });
