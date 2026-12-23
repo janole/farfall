@@ -10,6 +10,8 @@ import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./
 import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
 import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
+import type { Delivery } from "./deliveries.ts";
+import { deliveries } from "./deliveries.ts";
 import { features } from "./features.ts";
 import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
 import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
@@ -28,6 +30,8 @@ import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScr
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import type { CoverStats } from "./settlements/ground-cover.ts";
 import { coverStats, updateGroundCover } from "./settlements/ground-cover.ts";
+import type { PadInfo } from "./settlements/landing-pads.ts";
+import { arriveAtPad, listPads, updatePadLights } from "./settlements/landing-pads.ts";
 import type { Household } from "./settlements/names.ts";
 import type { LightStats } from "./settlements/night-lights.ts";
 import { lightStats, updateNightLights } from "./settlements/night-lights.ts";
@@ -114,6 +118,10 @@ interface CheckHandle {
     goToPlace: (id: number, distance: number, options?: { pad?: boolean; above?: number }) => Promise<void>;
     /** Up to a number of the households of a listed settlement, with their addresses. */
     households: (id: number, most: number) => Promise<Household[]>;
+    /** The landing pads round the ship, nearest first. */
+    pads: () => PadInfo[];
+    /** Every delivery made, one per settlement. */
+    deliveries: () => readonly Delivery[];
     /** The settlement and landing pad the HUD showed in the last frame, or null. */
     placeShown: () => PlacesView | null;
     /** The top speed at a height above the ground, in m/s. */
@@ -494,11 +502,14 @@ function draw(dt: number, time: number): void
 {
     contacts = updateTraffic(time);
     places = updatePlaces(pose);
+    const arrival = arriveAtPad(ship.position, isLanded());
+    if (arrival) {announce(arrival);}
     drawHud(pose, throttle, settings, contacts, lockView(time), places);
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateNightLights();
     updateGroundCover();
+    updatePadLights();
     updateSites();
     updateSky();
     placeBodies();
@@ -628,6 +639,8 @@ window.farfall = {
     places: (within, kinds) => listPlaces(ship.position, within, kinds),
     goToPlace,
     households: listHouseholds,
+    pads: () => listPads(ship.position),
+    deliveries,
     placeShown: () => places,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),

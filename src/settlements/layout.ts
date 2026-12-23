@@ -1,5 +1,5 @@
 import type { Terrain } from "../terrain.ts";
-import { random, smoothstep, surfaceAt } from "../terrain.ts";
+import { lakeDistance, random, smoothstep, surfaceAt } from "../terrain.ts";
 import type { Direction } from "./habitability.ts";
 import { tangents } from "./habitability.ts";
 import type { Road } from "./road-net.ts";
@@ -57,7 +57,7 @@ export interface Plot {
 export interface PadPlace {
     middle: Point;
     radius: number;
-    /** The way ships come in, in radians from the plane's first axis. */
+    /** Where ships come in from, as a bearing in radians from the plane's first axis. */
     heading: number;
 }
 
@@ -110,6 +110,10 @@ const passes = 12;
 const besideRoad = 0.3;
 /** The pavement between a street and the plots, in metres. */
 const pavement = 3;
+/** The least ground between a pad and a road through the site, in metres. */
+const padVerge = 10;
+/** No pad is built this near a lake's middle, in its radii: the lake would cut into its level ground. */
+const padShore = 1.45;
 
 /** A site's directions: its middle and the two axes of its plane. */
 export interface SiteFrame {
@@ -309,7 +313,8 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
             blocks.push({ corners, use: "farm", lots: 1, seed: own < 0.6 ? shared : own });
         }
     }
-    const pad = placePad(blocks, land, plan, radius, base);
+    const byLake = ([x, y]: Point): boolean => lakeDistance(terrain, ...onPlanet(frame, [x, y], terrain.radius)) < padShore;
+    const pad = placePad(blocks, { land, plan, radius, base, through, byLake });
     return { streets, blocks, pad, margin: plan.mainWidth / 2 + pavement, roads: through };
 }
 
@@ -409,24 +414,36 @@ function middleOf(corners: Block["corners"]): Point
     return [corners.reduce((sum, [x]) => sum + x, 0) / 4, corners.reduce((sum, [, y]) => sum + y, 0) / 4];
 }
 
-// The pad takes the most level block towards the edge of the site, or a small site's best one; with none, the level middle.
-function placePad(blocks: Block[], land: Land, plan: Plan, radius: number, base: number): PadPlace
+/** What the pad's place goes by: the site's land, plan, radius and bearing, the roads through it and where lakes are too near. */
+interface PadGround {
+    land: Land;
+    plan: Plan;
+    radius: number;
+    base: number;
+    through: Layout["roads"];
+    byLake: (at: Point) => boolean;
+}
+
+// The pad takes the most level block with room for it towards the edge of the site, or a small site's best one; with none, the level middle.
+function placePad(blocks: Block[], { land, plan, radius, base, through, byLake }: PadGround): PadPlace
 {
-    let [best, least] = [-1, Infinity];
+    let [best, least, size] = [-1, Infinity, 0];
     blocks.forEach(({ corners, use }, n) =>
     {
         if (use === "farm") {return;}
-        const [x, y] = middleOf(corners);
-        const cost = land.slope(x, y) * 12 + Math.abs(Math.hypot(x, y) / radius - 0.55) + (use === "centre" ? 0.4 : 0);
-        if (cost < least) {[best, least] = [n, cost];}
+        const middle = middleOf(corners);
+        // It has to fit between the streets and clear of the roads.
+        const room = Math.min(plan.padRadius,
+            ...corners.map((corner, k) => distanceTo([corner, corners[(k + 1) % 4] ?? corner], ...middle) - plan.width / 2 - pavement),
+            ...through.map(({ line, width }) => distanceTo(line, ...middle) - width / 2 - padVerge));
+        const cost = land.slope(...middle) * 12 + Math.abs(Math.hypot(...middle) / radius - 0.55) + (use === "centre" ? 0.4 : 0) + 3 * (1 - room / plan.padRadius) + (byLake(middle) ? 5 : 0);
+        if (cost < least) {[best, least, size] = [n, cost, room];}
     });
     const block = blocks[best];
     if (!block) {return { middle: [0, 0], radius: plan.padRadius, heading: base };}
     const middle = middleOf(block.corners);
-    // It has to fit between the streets.
-    const room = Math.min(...block.corners.map((corner, n) => distanceTo([corner, block.corners[(n + 1) % 4] ?? corner], ...middle))) - plan.width / 2 - pavement;
     blocks[best] = { ...block, use: "pad" };
-    return { middle, radius: Math.min(plan.padRadius, room), heading: Math.atan2(middle[1], middle[0]) };
+    return { middle, radius: size, heading: Math.atan2(middle[1], middle[0]) };
 }
 
 /** How far a place is from a line, in metres. */

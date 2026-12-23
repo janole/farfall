@@ -52,6 +52,8 @@ const roles = {
     cropSoil: 0x6d5137,
     padSurface: 0x46494e,
     padMark: 0xf2c14e,
+    padRing: 0x4dffb4,
+    padRow: 0xf2f6ff,
     lightsAmber: 0xffa552,
     lightsIce: 0xa9d2ff,
     lightsGold: 0xffd28a,

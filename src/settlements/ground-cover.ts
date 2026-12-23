@@ -16,6 +16,7 @@ import ChartWorker from "./chart-worker.ts?worker";
 import { chartSizes, chartWidth, stripKinds, wornFrom } from "./ground-chart.ts";
 import type { Direction } from "./habitability.ts";
 import { tangents } from "./habitability.ts";
+import { setPads } from "./landing-pads.ts";
 import { nightLights, noise, tints } from "./night-lights.ts";
 import { settlementsOf } from "./settled.ts";
 import { unit } from "./sites.ts";
@@ -46,6 +47,8 @@ const uses = [
 const edgeFade = [0.88, 0.98] as const;
 /** No road's verge or lamplight reaches further from its middle line than this and a pixel or two, in metres. */
 const widest = 26;
+/** How brightly a pad's ground is lit at night. */
+const floodlight = 0.9;
 /** Distance between the lamps along a road, in metres. */
 const lampsApart = 42;
 
@@ -221,11 +224,12 @@ function chance(p: Vec2): Float
 const crops: readonly Role[] = ["cropGreen", "cropGold", "cropPale", "cropSoil"];
 
 // The blocks at a place, over the ground's own colour: paved centres, plots with a shade each,
-// fields in rows, and the pad with its marks.
-function layBlocks(sheet: Sheet, head: Vec4, { at, footprint }: Look, ground: Vec3, isEarth: boolean): { colour: Vec3; smooth: Float }
+// fields in rows, and the pad with its marks and, at night, the light on it.
+function layBlocks(sheet: Sheet, head: Vec4, { at, footprint, dark }: Look, ground: Vec3, isEarth: boolean): { colour: Vec3; smooth: Float; flood: Float }
 {
     const colour = ground.toVar();
     const smooth = float(0).toVar();
+    const flood = float(0).toVar();
     const inner = float(-1e6).toVar();
     const sides = vec4(0).toVar();
     const look = vec4(0).toVar();
@@ -288,6 +292,8 @@ function layBlocks(sheet: Sheet, head: Vec4, { at, footprint }: Look, ground: Ve
             const bar = smoothstep(soft.add(0.8), 0.75, q).mul(smoothstep(size.mul(0.62).add(soft), size.mul(0.62).sub(soft), p));
             colour.assign(mix(colour, tone("padMark"), max(ring, max(bars, bar)).mul(kept)));
             smooth.assign(0.9);
+            // Lit from its edge, where the lamps stand.
+            if (features.landingPads) {flood.assign(disc.mul(smoothstep(0, look.y, out).mul(0.7).add(0.3)).mul(worn.oneMinus()).mul(dark));}
         }).Else(() =>
         {
             // Two rows of plots, each with a shade of its own and a line round it.
@@ -302,8 +308,9 @@ function layBlocks(sheet: Sheet, head: Vec4, { at, footprint }: Look, ground: Ve
         });
         colour.assign(mix(ground, colour, covers));
         smooth.mulAssign(covers);
+        flood.mulAssign(covers);
     });
-    return { colour, smooth };
+    return { colour, smooth, flood };
 }
 
 // Whole sites from afar, as the mean of what is built there: ragged, thick in the middle, with fields round it.
@@ -350,6 +357,7 @@ function cover(pixel: GroundPixel, { terrain: { kind } }: Planet, lights: Lights
     const colour = ground.toVar();
     const smooth = float(0).toVar();
     const lamps = vec3(0).toVar();
+    const floods = vec3(0).toVar();
     const land = sea.oneMinus().toVar();
     // They come on as the sun sets and are all lit by the end of dusk.
     const dark = smoothstep(0.06, -0.08, sunHeight).mul(land).toVar();
@@ -381,6 +389,7 @@ function cover(pixel: GroundPixel, { terrain: { kind } }: Planet, lights: Lights
                     const blocks = layBlocks(sheet, head, look, ground, kind === "earth");
                     painted.assign(blocks.colour);
                     smooth.addAssign(blocks.smooth.mul(share));
+                    floods.addAssign(blocks.colour.mul(blocks.flood).mul(share));
                 }
                 else {painted.assign(layDiscs(sheet, head, look, ground, kind === "earth"));}
                 // From orbit only the lamps show.
@@ -397,7 +406,7 @@ function cover(pixel: GroundPixel, { terrain: { kind } }: Planet, lights: Lights
         });
     }
     const [near = float(0), wide = float(0)] = shown;
-    const glow = lights({ ...pixel, colour }, { streets: near, roads: near.add(wide) }).add(lamps.mul(dark));
+    const glow = lights({ ...pixel, colour }, { streets: near, roads: near.add(wide) }).add(lamps.mul(dark)).add(floods.mul(floodlight));
     return { colour, smooth, glow };
 }
 
@@ -417,7 +426,7 @@ const asked = new Set<number>();
 /** The chart for orbit takes seconds, so it has a worker of its own and the near ones never wait for it. */
 const workers: { near: Worker | null; far: Worker | null } = { near: null, far: null };
 
-function show({ body, chart: { level, middle, texels, full }, blocks, milliseconds }: ChartAnswer, planet: Planet): void
+function show({ body, chart: { level, middle, texels, full }, blocks, pads, milliseconds }: ChartAnswer, planet: Planet): void
 {
     asked.delete(level);
     stats.chartMs[level] = milliseconds;
@@ -432,7 +441,10 @@ function show({ body, chart: { level, middle, texels, full }, blocks, millisecon
     sheet.east.set(...east);
     sheet.north.set(...north);
     sheet.up.set(...middle);
-    settlementsOf(planet.terrain).roads?.works.learn(blocks);
+    const settled = settlementsOf(planet.terrain);
+    settled.roads?.works.learn(blocks);
+    settled.pads?.learn(pads);
+    if (level === 0) {setPads(planet, pads);}
 }
 
 function ask(query: ChartQuery, planet: Planet): void
