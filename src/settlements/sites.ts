@@ -81,8 +81,20 @@ const settling: Record<SurfaceKind, Settling> = {
     moon: { tiers: [outposts], societies: 2, abandoned: 0.3, silent: 0.04 },
 };
 
+/** The grids a kind of body's sites lie in, biggest sites first: the cells along a face's side and the kinds they hold. */
+export function siteCells(kind: SurfaceKind): readonly { perFace: number; kinds: readonly SiteKind[] }[]
+{
+    return settling[kind].tiers;
+}
+
+/** The smallest kind of site a query for a whole planet should ask for. */
+export function smallestAfar(kind: SurfaceKind): SiteKind
+{
+    return kind === "moon" ? "outpost" : "town";
+}
+
 /** A site's spot stays this share of its cell away from the cell's edge, so sites of neighbouring cells never touch. */
-const inset = 0.15;
+export const inset = 0.15;
 /** A bigger site keeps smaller ones out to this many of its own radii, plus this many of theirs. */
 const pushes = { bigger: 2, smaller: 4 } as const;
 /** Cells kept worked out per tier. */

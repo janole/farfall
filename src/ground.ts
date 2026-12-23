@@ -101,11 +101,29 @@ const toSun = uniform(sunwards).onObjectUpdate(({ object }) =>
 /** A fixed per-pixel threshold in [0, 1), spread evenly over the screen, so a cross-fade dissolves rather than wipes. */
 const threshold = fract(fract(screenCoordinate.x.mul(0.067_11).add(screenCoordinate.y.mul(0.005_84))).mul(52.98));
 
-// The colour works the whole surface out and leaves these for the normal and the roughness, which are read after it.
+// The colour works the whole surface out and leaves these for the normal, the roughness and the glow, which are read after it.
 const surfaceNormal = property("vec3", "groundNormal");
 const surfaceRoughness = property("float", "groundRoughness");
+const surfaceGlow = property("vec3", "groundGlow");
 
-function surface(terrain: Terrain): () => Vec3
+/** What a pixel of ground tells whatever lights it from the ground itself. */
+export interface GroundPixel {
+    /** The unit direction from the planet's centre. */
+    up: Vec3;
+    /** The metres it covers, by its mean side. */
+    footprint: Float;
+    /** The sine of the sun's height above the horizon. */
+    sunHeight: Float;
+    /** The ground's colour. */
+    colour: Vec3;
+    /** 1 on open water, 0 on land. */
+    sea: Float;
+}
+
+/** The light the ground gives off at a pixel, such as a town's at night. */
+export type GroundGlow = (pixel: GroundPixel) => Vec3;
+
+function surface(terrain: Terrain, glow: GroundGlow | null): () => Vec3
 {
     const relief = makeRelief(terrain);
     const direction = varying(positionGeometry.div(terrain.radius).add(place));
@@ -164,7 +182,8 @@ function surface(terrain: Terrain): () => Vec3
         const slope = here.slope.mul(sea.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).normalize().toVar();
         // Beyond the sunset line no slope catches the sun: the planet is in the way.
-        const night = smoothstep(0.02, -0.06, dot(up, toSun));
+        const sunHeight = dot(up, toSun).toVar();
+        const night = smoothstep(0.02, -0.06, sunHeight);
         lit.subAssign(toSun.mul(dot(lit, toSun).max(0).mul(night)));
         const normal = cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize().toVar();
         surfaceNormal.assign(normal);
@@ -172,6 +191,7 @@ function surface(terrain: Terrain): () => Vec3
         surfaceRoughness.assign(mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
 
         const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue)));
+        if (glow) {surfaceGlow.assign(glow({ up, footprint: mean, sunHeight, colour: land, sea }));}
         if (terrain.seaLevel === null) {return land;}
         // Water reflects the sky more the flatter it is seen, and foams in a thin broken line at the shore.
         const fresnel = float(1).sub(dot(normal, positionView.negate().normalize()).max(0)).pow(5);
@@ -193,16 +213,17 @@ export interface GroundMaterials {
     fading: MeshStandardNodeMaterial;
 }
 
-/** Makes a planet's ground materials. */
-export function makeGround(terrain: Terrain): GroundMaterials
+/** Makes a planet's ground materials, with the light the ground itself gives off, if any. */
+export function makeGround(terrain: Terrain, glow: GroundGlow | null): GroundMaterials
 {
-    const shade = surface(terrain);
+    const shade = surface(terrain, glow);
     const make = (colour: () => Vec3): MeshStandardNodeMaterial =>
     {
         const material = new MeshStandardNodeMaterial({ metalness: 0 });
         material.colorNode = Fn(colour)();
         material.normalNode = surfaceNormal;
         material.roughnessNode = surfaceRoughness;
+        if (glow) {material.emissiveNode = surfaceGlow;}
         return material;
     };
     const fading = make(() =>
