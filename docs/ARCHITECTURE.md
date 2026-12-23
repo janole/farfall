@@ -78,11 +78,11 @@ Grouped by feature, so each feature's modules sit together.
 - `src/settlements/roadbed.ts` - the ground under a road, as earthworks: a grade within a limit, cut and filled, with banks. No three.js.
 - `src/settlements/road-net.ts` - the roads (they and all below them the `roads` feature): each site to the nearest larger one, bigger ones to a second in another direction, along the cheapest way by length, slope and turns over a jittered lattice of 900 m cells; small roads join the highways they meet. Worked out link by link when asked for. No three.js.
 - `src/settlements/road-works.ts` - the roads' beds as earthworks for a patch or a point, found by blocks of the cube face, and handing a block's roads over to another thread. No three.js.
-- `src/settlements/settled.ts` - everything settled on one planet, made once per terrain: the site map, the ground prepared for sites, the roads and their beds. No three.js.
+- `src/settlements/settled.ts` - everything settled on one planet, made once per terrain: the site map, the ground prepared for sites, the roads and their beds, the landing pads. No three.js.
 - `src/settlements/layout.ts` - a site's streets, blocks by use (centre, housing, industry, farms), plots and landing pad: a grid lined up with the main road and bent to run along slopes. No three.js.
 - `src/settlements/ground-chart.ts` - roads, streets, blocks and whole sites round a place as a texture the ground shader reads: a grid of cells, each with a list of the shapes that reach it, at three scales. No three.js.
-- `src/settlements/chart-worker.ts` - draws the charts off the main thread; the finest comes with the roads near it.
-- `src/settlements/ground-cover.ts` - paints the charts on the ground in TSL: roads with their markings, plots, fields, pads and lamps, sharp at any range; and asks for new charts as the camera moves on.
+- `src/settlements/chart-worker.ts` - draws the charts off the main thread; the finest comes with the roads and landing pads near it.
+- `src/settlements/ground-cover.ts` - paints the charts on the ground in TSL: roads with their markings, plots, fields, pads, their floodlight and lamps, sharp at any range; and asks for new charts as the camera moves on.
 - `src/settlements/light-map.ts` - how a planet's lit sites lie in the night lights' texture, one texel per cell of the site map, and the list of them the worker sends. No three.js.
 - `src/settlements/night-lights.ts` - the settlements' lights at night in TSL, as light the ground gives off: each pixel finds its site in the texture and draws single lights up close and a glow or a point from orbit, tinted by society, with the mean light of its streets where no chart shows them; and which lights to ask the worker for.
 - `src/settlements/site-worker.ts` - answers site queries and lists the lit sites off the main thread, apart from the patches' worker.
@@ -96,6 +96,12 @@ Grouped by feature, so each feature's modules sit together.
 - `src/settlements/place-worker.ts` - answers off the main thread which named settlements are near, where one's landing pad is and who lives there.
 - `src/settlements/places.ts` - the settlements and the landing pad the HUD shows for the ship's place, asking the worker as it moves on.
 - `src/hud-places.ts` - draws them: brackets or an edge arrow with name, kind and distance for the one picked or its pad, names on stalks for the others.
+
+#### Landing pads (the `landingPads` feature)
+
+- `src/settlements/pads.ts` - each pad's level ground as an earthwork, handed from thread to thread like the roads, where its lights stand and whether a ship is over it. No three.js.
+- `src/settlements/landing-pads.ts` - the pads round the ship: their lights, a ring and a row that leads in with a running flash, in one mesh; and the delivery made by coming to rest on one.
+- `src/deliveries.ts` - the deliveries made, one per site id, remembered in the browser. No three.js.
 
 ### Scenery
 
@@ -120,7 +126,7 @@ Grouped by feature, so each feature's modules sit together.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the settlement lights and the charts of roads and streets still missing, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 
@@ -140,7 +146,7 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
 - A site's name follows from its cell and its society's word parts (`src/settlements/speech.ts`), so changing any of those lists renames every place of that society. Two sites can only share a name when their cells are 64 or more apart in their grid.
-- Roads and layouts follow from the planet's seed alone too: a road from the two sites it joins, a layout from its site, the ground and the roads through it. Workers and the main thread each work them out, or hand them over, and must agree. Streets have no beds; they lie on the site's levelled land.
+- Roads and layouts follow from the planet's seed alone too: a road from the two sites it joins, a layout from its site, the ground and the roads through it. Workers and the main thread each work them out, or hand them over, and must agree. Streets have no beds; they lie on the site's levelled land. A landing pad is levelled last, over the roads' banks, and its place comes from its site's layout, which never reads the pads' ground.
 - A chart lies on the plane that touches the planet at its middle. A patch's offset on it is worked out in 64 bits and handed to the shader per object, so lines don't tremble; a pixel wider than a chart's `margin` allows is left to the next coarser chart, as its cell may not list all it covers.
 - A pixel looks up night lights only in its own cell, and a point its site's land, so both must end before the cell's edge: `siteRoom` in `src/settlements/sites.ts` is the room they have.
 - The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.

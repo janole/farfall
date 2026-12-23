@@ -18,9 +18,11 @@ export interface Features {
     roads: boolean;
     /** The settlements' names on the HUD and the scanner (src/settlements/places.ts, src/hud-places.ts); needs `settlements`. */
     placeNames: boolean;
+    /** The settlements' landing pads (src/settlements/pads.ts, src/settlements/landing-pads.ts): their level ground, their lights and the delivery made by landing on one; needs `roads`. */
+    landingPads: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true };
 
 function fromPage(): Features
 {
