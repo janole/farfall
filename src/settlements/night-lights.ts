@@ -15,7 +15,7 @@ import type { LightGrid } from "./light-map.ts";
 import { lightLayout, lightStride, silentFrom } from "./light-map.ts";
 import type { LightAnswer, LightQuery } from "./site-worker.ts";
 import SiteWorker from "./site-worker.ts?worker";
-import { inset, siteCells, smallestAfar } from "./sites.ts";
+import { siteCells, siteRoom, smallestAfar } from "./sites.ts";
 
 // The settlements' lights on the night side, as light the ground gives off. The site map's worker
 // lists the lit sites and they go into one small texture per planet (src/settlements/light-map.ts);
@@ -38,8 +38,6 @@ const tints: readonly Role[] = ["lightsAmber", "lightsIce", "lightsGold", "light
 const smallBelow = 700_000;
 /** How far a site's light reaches past its radius. */
 const spill = 2;
-/** How much narrower than its mean width the narrowest cell of a grid is. */
-const squeeze = 0.73;
 /** The least radius a site is drawn with, in pixels. */
 const leastPixels = 2;
 /** Distances between streets and between main roads, and their widths, in metres. */
@@ -182,7 +180,7 @@ function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, { planet:
             If(found.z.greaterThan(0), () =>
             {
                 // Light may not reach the cell's edge, where the next cell knows nothing of it.
-                const room = Math.PI / 2 * radius / perFace * inset * squeeze;
+                const room = siteRoom(radius, perFace);
                 const wide = found.z.mul(spill).max(footprint.mul(leastPixels)).min(room).toVar();
                 const middle = directionOn(cell.add(0.5).add(found.xy).div(perFace)).toVar();
                 const away = local.sub(middle).length().mul(radius).div(wide).toVar();

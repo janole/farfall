@@ -1,3 +1,5 @@
+import { features } from "./features.ts";
+import { siteGroundwork } from "./settlements/ground-prep.ts";
 import type { SurfaceKind, Terrain } from "./terrain.ts";
 import { heightAt, makeTerrain } from "./terrain.ts";
 import type { WorldVec } from "./world.ts";
@@ -131,7 +133,9 @@ function planet(name: string, index: number, position: WorldVec, radius: number,
 {
     const lean = look.tilt * Math.PI / 180;
     const axis = [0, Math.cos(lean), Math.sin(lean)] as const;
-    return { name, index, position, radius, terrain: makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis }), gravity, air, atmosphere };
+    const terrain = makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis });
+    if (features.settlements) {terrain.groundwork = siteGroundwork(terrain);}
+    return { name, index, position, radius, terrain, gravity, air, atmosphere };
 }
 
 const toSun = sunBearing(startSunAngle);

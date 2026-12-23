@@ -14,6 +14,9 @@ import { broadOctaves, canyonBand, carriedShapes, carriedSpacings, colourOctaves
 // canyons and dunes are too sharp to blend between vertices unless they are many vertices across, so
 // the small ones are worked out here in full.
 //
+// Where the ground has been levelled (src/groundwork.ts) the vertices carry the levelled height and
+// slope, and a pixel adds only the share of its own relief that is left there.
+//
 // Only the octaves between a patch's vertices and a pixel cost anything, and near the ground that
 // is two. The noise reads the seed's permutation table from a texture, so it is the worker's
 // noise and not a lookalike.
@@ -47,6 +50,8 @@ export interface Carried {
     shape: Float;
     /** The water's level above the radius in metres: the sea's, or a lake's. */
     level: Float;
+    /** The share of the natural ground that earthworks left; the height and slopes here have them already. */
+    natural: Float;
 }
 
 /** The ground at a pixel. */
@@ -353,7 +358,7 @@ export function makeRelief(terrain: Terrain): (spot: Spot, carried: Carried) => 
         };
         const [before, after] = [shape(carried.land, carried.ridge), shape(land, ridge)];
         const mountain = (s: Vec4): Float => s.x.mul(s.y).mul(s.y).mul(7500);
-        const height = carried.height.add(landRest.sum.mul(2200).add(mountain(after)).sub(mountain(before)).add(after.x.add(0.4).mul(260).mul(rough)).mul(terrain.relief)).toVar();
+        const height = carried.height.add(carried.natural.mul(landRest.sum.mul(2200).add(mountain(after)).sub(mountain(before)).add(after.x.add(0.4).mul(260).mul(rough)).mul(terrain.relief))).toVar();
         const added = landRest.slope.mul(after.z.mul(after.y).mul(after.y).mul(7500).add(2200))
             .add(ridgeRest.slope.mul(after.x.mul(after.y).mul(7500 * 2 / 0.7)))
             .add(roughRest.slope.mul(after.x.add(0.4).mul(260)))
@@ -364,15 +369,16 @@ export function makeRelief(terrain: Terrain): (spot: Spot, carried: Carried) => 
         {
             const { slope, cue } = craters(terrain, noise, table, spot, carried.shape);
             added.addAssign(slope);
-            extras.x.assign(cue);
+            extras.x.assign(cue.mul(carried.natural));
         }
         else if (terrain.kind === "desert")
         {
             const shapes = desertShapes(terrain, noise, spot, land, carried.shape);
             added.addAssign(shapes.slope);
-            height.addAssign(shapes.height);
-            extras.yz.assign(vec2(shapes.canyon, shapes.dune));
+            height.addAssign(shapes.height.mul(carried.natural));
+            extras.yz.assign(vec2(shapes.canyon, shapes.dune.mul(carried.natural)));
         }
+        added.mulAssign(carried.natural);
         added.subAssign(spot.up.mul(dot(added, spot.up)));
         return {
             land, ridge, rough, height, level: carried.level,

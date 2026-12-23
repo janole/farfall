@@ -1,7 +1,8 @@
 // The switches that turn whole features on or off, one per feature. The page's `features`
 // parameter overrides them for comparisons: a comma-separated list of names, each turning its
 // feature on, or off with a leading minus (`?features=-livelyFollow`). Outside a browser, as in
-// the Node tests, the defaults hold.
+// the Node tests, the defaults hold. A worker can't see the page's address, so whoever starts one
+// that reads the switches passes the address's query on as its name.
 
 /** Every feature's switch and its default. */
 export interface Features {
@@ -11,7 +12,7 @@ export interface Features {
     combatDrive: boolean;
     /** The combat HUD: the 3D scanner, own shields, hull and heat, the lock's bars and the lead indicator (src/hud-scanner.ts, src/hud-status.ts, src/hud-lead.ts). */
     combatHud: boolean;
-    /** Settlements on the planets (src/settlements/); so far their site map, its debug overlay and their lights at night. */
+    /** Settlements on the planets (src/settlements/); so far their site map, its debug overlay, their levelled ground and their lights at night. */
     settlements: boolean;
 }
 
@@ -20,11 +21,12 @@ const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: t
 function fromPage(): Features
 {
     const chosen = { ...defaults };
-    const search = (globalThis as { location?: { search?: string } }).location?.search ?? "";
+    const { document, location, name = "" } = globalThis as { document?: unknown; location?: { search: string }; name?: string };
+    const search = document ? location?.search ?? "" : name;
     for (const entry of (new URLSearchParams(search).get("features") ?? "").split(","))
     {
-        const name = entry.trim().replace(/^-/, "");
-        if (name in chosen) {chosen[name as keyof Features] = !entry.trim().startsWith("-");}
+        const feature = entry.trim().replace(/^-/, "");
+        if (feature in chosen) {chosen[feature as keyof Features] = !entry.trim().startsWith("-");}
     }
     return chosen;
 }
