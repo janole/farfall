@@ -1,0 +1,81 @@
+import { stroke, write } from "./hud-pen.ts";
+import type { EdgeLimits, Rect } from "./hud-target.ts";
+import { drawBrackets, drawEdge, inReach, letterWidth, overlap, writeBeside } from "./hud-target.ts";
+import { distanceReading } from "./readings.ts";
+import { focalLength, viewBearing } from "./renderer.ts";
+import type { PlaceMark, PlacesView } from "./settlements/places.ts";
+
+// The settlements on the HUD: brackets round the one the pilot means, with its name, kind and
+// distance, or an arrow at the window's edge when it is out of view; near its landing pad, the pad
+// instead. The full HUD also puts a small mark and a name on a stalk over the others in sight, the
+// bigger ones first, as far as their names don't cover each other.
+
+/** The brackets' smallest and largest half width, in HUD units. */
+const smallest = 13;
+const largest = 90;
+/** At most this many other places are named. */
+const mostOthers = 5;
+/** A stalk's height, and the size of a name on it, in HUD units. */
+const stalk = 26;
+const nameSize = 12;
+
+/** What a place is, in one line for the scanner. */
+export function placeCaption({ picked, pad }: PlacesView): string
+{
+    const { name, kind } = pad ?? picked;
+    return `${name} · ${kind}`.toUpperCase();
+}
+
+function placeLines({ picked, pad }: PlacesView, full: boolean): string[]
+{
+    const { name, kind, distance } = pad ?? picked;
+    const { value, unit } = distanceReading(distance);
+    const lines = [name.toUpperCase(), `${kind.toUpperCase()} · ${value} ${unit}`];
+    return pad && full ? [...lines, `${picked.name} · ${picked.kind}`.toUpperCase()] : lines;
+}
+
+function drawOther({ name, kind, position }: PlaceMark, taken: Rect[], s: number, edge: EdgeLimits): boolean
+{
+    const { x, y, ahead } = viewBearing(position);
+    const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
+    if (!ahead || !inReach(px, py, s, edge)) {return false;}
+    const text = `${name} · ${kind}`.toUpperCase();
+    const [wide, high] = [text.length * nameSize * letterWidth * s / 2 + 6 * s, nameSize * 0.8 * s];
+    const middle = py - (stalk + 10) * s;
+    const box = { left: px - wide, right: px + wide, top: middle - high, bottom: middle + high };
+    if (taken.some(other => overlap(box, other))) {return false;}
+    taken.push(box);
+    stroke(path =>
+    {
+        path.moveTo(px + 3 * s, py);
+        path.arc(px, py, 3 * s, 0, 2 * Math.PI);
+        path.moveTo(px, py - 3 * s);
+        path.lineTo(px, py - stalk * s);
+    }, { role: "hudTarget", alpha: 0.75, size: 1.3 * s });
+    write(text, px, middle, { role: "hudTarget", alpha: 0.9, size: nameSize * s, align: "center" });
+    return true;
+}
+
+/** Draws the settlements where they are seen, the lines kept off the nose mark at `sight` and the edge arrow within the limits and the others' names off the `instruments`. */
+export function drawPlaces(view: PlacesView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null, instruments: readonly Rect[]): void
+{
+    const { position, distance, radius } = view.pad ?? view.picked;
+    const { x, y, ahead } = viewBearing(position);
+    const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
+    const lines = placeLines(view, full);
+    const taken = [...instruments];
+    if (sight) {taken.push({ left: sight.x - 60 * s, right: sight.x + 60 * s, top: sight.y - 20 * s, bottom: sight.y + 20 * s });}
+    if (ahead && inReach(px, py, s, edge))
+    {
+        const half = Math.min(Math.max(focalLength() * radius / Math.max(distance, 1), smallest * s), largest * s);
+        drawBrackets(px, py, half, s);
+        taken.push({ left: px - half, right: px + half, top: py - half, bottom: py + half }, writeBeside(lines, px, py, half, s, edge, sight, "hudTarget"));
+    }
+    else {drawEdge(px, py, lines.slice(0, 2), s, edge, "hudTarget");}
+    if (!full) {return;}
+    let named = 0;
+    for (const other of view.others)
+    {
+        if (named < mostOthers && drawOther(other, taken, s, edge)) {named++;}
+    }
+}

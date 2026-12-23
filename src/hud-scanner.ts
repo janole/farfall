@@ -8,8 +8,9 @@ import type { Contact } from "./traffic.ts";
 // The 3D scanner in the HUD's lower left corner: a tilted disc in the ship's own level, its nose
 // towards the far rim, with every nearby contact placed on it by bearing and range and raised on
 // a stalk to its height above or below that level: a filled mark above, a hollow one below, the
-// locked contact boxed. The range steps through fixed scales to keep the locked or nearest
-// contact well inside the rim, and only steps back in once it is clearly nearer, so marks don't
+// locked contact boxed, and the settlement or landing pad ahead as a ring with its name below the
+// disc. The range steps through fixed scales to keep the locked contact, or
+// the nearest contact or place, well inside the rim, and only steps back in once it is clearly nearer, so marks don't
 // jump to and fro. Contacts past the rim sit on it, dimmed.
 
 // Sizes in HUD units (CSS pixels in a 1600 x 900 window, scaled with it), from the lower left corner.
@@ -34,6 +35,8 @@ export interface ScannerView {
     ship: Vector3;
     orientation: Quaternion;
     locked: number | null;
+    /** The settlement or landing pad the pilot means, relative to the camera, with its distance and what to call it. */
+    place: { position: Vector3; distance: number; caption: string } | null;
 }
 
 function drawDisc(x: number, y: number, s: number, full: boolean): void
@@ -107,6 +110,23 @@ function drawContact(x: number, y: number, rise: number, locked: boolean, alpha:
     }, { role, size: 1.6 * s });
 }
 
+// A place on the ground: a ring where a contact has a square.
+function drawPlace(x: number, y: number, rise: number, alpha: number, s: number): void
+{
+    const top = y - rise;
+    const r = 4 * s;
+    stroke(path =>
+    {
+        if (Math.abs(rise) > r)
+        {
+            path.moveTo(x, y);
+            path.lineTo(x, top + Math.sign(rise) * r);
+        }
+        path.moveTo(x + r, top);
+        path.arc(x, top, r, 0, 2 * Math.PI);
+    }, { role: "hudTarget", alpha, size: 1.6 * s });
+}
+
 /** Draws the scanner; the minimal HUD leaves out its rings and range. */
 export function drawScanner(view: ScannerView, s: number, full: boolean): void
 {
@@ -114,16 +134,15 @@ export function drawScanner(view: ScannerView, s: number, full: boolean): void
     const y = innerHeight / 2 - scannerCentre.bottom * s;
     const lockedContact = view.contacts.find(contact => contact.route.id === view.locked);
     const nearest = Math.min(...view.contacts.map(contact => contact.distance));
-    const focus = lockedContact?.distance ?? nearest;
+    const focus = lockedContact?.distance ?? Math.min(nearest, view.place?.distance ?? Infinity);
     if (Number.isFinite(focus)) {scale = scannerRange(scale, focus);}
     drawDisc(x, y, s, full);
     right.set(1, 0, 0).applyQuaternion(view.orientation);
     ahead.set(0, 0, -1).applyQuaternion(view.orientation);
     up.set(0, 1, 0).applyQuaternion(view.orientation);
-    // Behind first, so marks nearer the viewer cover those further off.
-    const placed = view.contacts.map(contact =>
+    const place = (position: Vector3): { x: number; y: number; rise: number; alpha: number } =>
     {
-        offset.subVectors(contact.position, view.ship).divideScalar(scale);
+        offset.subVectors(position, view.ship).divideScalar(scale);
         const [across, along, above] = [offset.dot(right), offset.dot(ahead), offset.dot(up)];
         const flat = Math.hypot(across, along);
         const shrinkTo = flat > 1 ? 1 / flat : 1;
@@ -132,9 +151,16 @@ export function drawScanner(view: ScannerView, s: number, full: boolean): void
             y: y - along * shrinkTo * halfDepth * s,
             rise: Math.max(-stalkReach, Math.min(stalkReach, above * shrinkTo * stalkScale)) * s,
             alpha: flat > 1 ? 0.45 : 1,
-            locked: contact === lockedContact,
         };
-    }).sort((a, b) => a.y - b.y);
+    };
+    if (view.place)
+    {
+        const mark = place(view.place.position);
+        drawPlace(mark.x, mark.y, mark.rise, mark.alpha, s);
+        write(view.place.caption, x, y + (halfDepth + 24) * s, { role: "hudTarget", size: 13 * s, align: "center" });
+    }
+    // Behind first, so marks nearer the viewer cover those further off.
+    const placed = view.contacts.map(contact => ({ ...place(contact.position), locked: contact === lockedContact })).sort((a, b) => a.y - b.y);
     drawOwnMark(x, y, s);
     for (const mark of placed) {drawContact(mark.x, mark.y, mark.rise, mark.locked, mark.alpha, s);}
 }

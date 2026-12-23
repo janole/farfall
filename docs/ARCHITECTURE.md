@@ -29,13 +29,13 @@ Grouped by feature, so each feature's modules sit together.
 
 - `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
 - `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
-- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
+- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not; and what every mark shares: its brackets, its edge arrow and where its lines go.
 - `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
 
 #### Combat HUD (the `combatHud` feature)
 
-- `src/hud-scanner.ts` - the 3D scanner in the lower left corner: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed.
+- `src/hud-scanner.ts` - the 3D scanner in the lower left corner: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring with its name.
 - `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels.
 - `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
@@ -88,6 +88,15 @@ Grouped by feature, so each feature's modules sit together.
 - `src/settlements/site-worker.ts` - answers site queries and lists the lit sites off the main thread, apart from the patches' worker.
 - `src/settlements/site-overlay.ts` - the debug dots by kind, turned on with `window.farfall.setSites(true)`.
 
+#### Names (the `placeNames` feature)
+
+- `src/settlements/speech.ts` - the word parts of each society, by kind of planet. Data only.
+- `src/settlements/names.ts` - the names of sites, landing pads, districts and streets, and the households at the plots with their addresses, all from the seed; no name comes twice near itself. No three.js.
+- `src/settlements/place-pick.ts` - which settlement near the ship the pilot means: the one ahead, bigger ones first, kept while the ship is at it. No three.js.
+- `src/settlements/place-worker.ts` - answers off the main thread which named settlements are near, where one's landing pad is and who lives there.
+- `src/settlements/places.ts` - the settlements and the landing pad the HUD shows for the ship's place, asking the worker as it moves on.
+- `src/hud-places.ts` - draws them: brackets or an edge arrow with name, kind and distance for the one picked or its pad, names on stalks for the others.
+
 ### Scenery
 
 - `src/scenery.ts` - the rock field on the home planet, and the stars.
@@ -111,7 +120,7 @@ Grouped by feature, so each feature's modules sit together.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the settlement lights and the charts of roads and streets still missing, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the settlement lights and the charts of roads and streets still missing, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 
@@ -130,6 +139,7 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
+- A site's name follows from its cell and its society's word parts (`src/settlements/speech.ts`), so changing any of those lists renames every place of that society. Two sites can only share a name when their cells are 64 or more apart in their grid.
 - Roads and layouts follow from the planet's seed alone too: a road from the two sites it joins, a layout from its site, the ground and the roads through it. Workers and the main thread each work them out, or hand them over, and must agree. Streets have no beds; they lie on the site's levelled land.
 - A chart lies on the plane that touches the planet at its middle. A patch's offset on it is worked out in 64 bits and handed to the shader per object, so lines don't tremble; a pixel wider than a chart's `margin` allows is left to the next coarser chart, as its cell may not list all it covers.
 - A pixel looks up night lights only in its own cell, and a point its site's land, so both must end before the cell's edge: `siteRoom` in `src/settlements/sites.ts` is the room they have.

@@ -33,6 +33,8 @@ export interface Street {
     main: boolean;
     /** The metres along its line to its start, for what repeats along it. */
     along: number;
+    /** The number of that line: the streets on it, from one end of the site to the other, are one street with one name. */
+    line: number;
 }
 
 /** The ground between streets, its corners in order round it. */
@@ -272,7 +274,7 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
         // Away from the middle some streets were never built, so not every block is a square.
         const missing = hashCell(seed + 2, i, j, di)[0] / 2 ** 32 < 0.05 + 0.3 * how(from[0], from[1]);
         if (!big && missing || nearRoad[j * countI + i] && nearRoad[(j + dj) * countI + i + di]) {return along + length;}
-        streets.push({ from, to, width: big ? plan.mainWidth : plan.width, main: big, along });
+        streets.push({ from, to, width: big ? plan.mainWidth : plan.width, main: big, along, line: di > 0 ? 2 * j : 2 * i + 1 });
         return along + length;
     };
     for (let j = 0; j < countJ; j++) {for (let i = 0, along = 0; i + 1 < countI; i++) {along = run(i, j, 1, 0, along);}}

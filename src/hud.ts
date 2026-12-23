@@ -8,14 +8,16 @@ import { drawLead } from "./hud-lead.ts";
 import type { LockView } from "./hud-lock.ts";
 import { drawLock } from "./hud-lock.ts";
 import { beginHud, fill, stroke, turned, write } from "./hud-pen.ts";
+import { drawPlaces, placeCaption } from "./hud-places.ts";
 import { drawScanner } from "./hud-scanner.ts";
 import { drawOwnStatus } from "./hud-status.ts";
-import type { EdgeLimits } from "./hud-target.ts";
+import type { EdgeLimits, Rect } from "./hud-target.ts";
 import { drawTarget } from "./hud-target.ts";
 import { toScene } from "./origin.ts";
 import type { Reading } from "./readings.ts";
 import { attitude, distanceReading, horizonShare, signed, speedReading, tapeStep } from "./readings.ts";
 import { camera, focalLength, viewBearing } from "./renderer.ts";
+import type { PlacesView } from "./settlements/places.ts";
 import { centreDistance, relative } from "./system.ts";
 import { targetBody } from "./target.ts";
 import type { Contact } from "./traffic.ts";
@@ -26,7 +28,7 @@ import { ownVitals } from "./vitals.ts";
 // anything out for it. The horizon, pitch ladder, nose and velocity marks and the target sit where
 // those directions really are in the picture, for either camera; the tapes read the ship. The
 // horizon is the level through the ship, so from high up the planet's edge lies below it, and it
-// fades out in space with the heading. With the combat HUD the scanner and the ship's own shields,
+// fades out in space with the heading. The settlements round the ship have their names on them. With the combat HUD the scanner and the ship's own shields,
 // hull and heat sit in the lower left corner and the lock gets its lead indicator. H cycles full,
 // minimal and off, I shows the debug numbers.
 
@@ -405,11 +407,23 @@ function stateLines(settings: FlightSettings): string[]
     return lines;
 }
 
+// How far the tapes stand from the middle: narrow windows pull them in, as long as they stay clear of it.
+function tapesAt(s: number): number
+{
+    return Math.max(Math.min(tapeOffset * s, innerWidth / 2 - 180 * s), 200 * s);
+}
+
+// The parts of the HUD the tapes and the bars beside them take.
+function instrumentRects(s: number): Rect[]
+{
+    const [inner, outer, high] = [tapesAt(s), tapesAt(s) + (barOffset + 50) * s, (tapeReach + 30) * s];
+    return [{ left: -outer, right: -inner, top: -high, bottom: high }, { left: inner, right: outer, top: -high, bottom: high }];
+}
+
 function drawInstruments(ship: Ship, height: number, throttle: number, settings: FlightSettings, s: number): void
 {
     const body = referenceBody();
-    // Narrow windows pull the tapes in, as long as they stay clear of the middle.
-    const x = Math.max(Math.min(tapeOffset * s, innerWidth / 2 - 180 * s), 200 * s);
+    const x = tapesAt(s);
     const speed = ship.velocity.length();
     const altitude = centreDistance(body, ship.position) - body.radius - (body.terrain.seaLevel ?? 0);
     drawTape({ x: -x, side: -1, name: "SPD", value: speed, reading: speedReading(speed), least: 10, from: 0 }, s);
@@ -458,7 +472,7 @@ function drawContact({ position, kind, distance, span }: Contact, s: number, ful
 }
 
 /** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron. */
-export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null): void
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null): void
 {
     showCockpit(viewMode() === "cockpit" && mode !== "off");
     beginHud();
@@ -487,8 +501,15 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     // Down at the target there is nothing left to point at: its centre is below the ground.
     const edge = edgeLimits();
     if (targetBody() !== body || near < 1) {drawTarget(ship, s, !full, edge);}
+    drawFound(places, lock, s, full, edge, sight);
+    if (features.combatHud) {drawCombat(ship, contacts, lock, places, s, full);}
+}
+
+// What the ship has found: the settlements round it and the locked contact.
+function drawFound(places: PlacesView | null, lock: LockView | null, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null): void
+{
+    if (places) {drawPlaces(places, s, full, edge, sight, instrumentRects(s));}
     if (lock) {drawLock(lock, s, full, edge, sight);}
-    if (features.combatHud) {drawCombat(ship, contacts, lock, s, full);}
 }
 
 // Where the edge arrows may go.
@@ -498,9 +519,10 @@ function edgeLimits(): EdgeLimits
 }
 
 // The combat HUD's parts: the lead on the lock, the scanner and the ship's own state.
-function drawCombat(ship: Ship, contacts: readonly Contact[], lock: LockView | null, s: number, full: boolean): void
+function drawCombat(ship: Ship, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, s: number, full: boolean): void
 {
     if (lock) {drawLead(lock, ship.orientation, s, full);}
-    drawScanner({ contacts, ship: toScene(ship.position, shipAt), orientation: ship.orientation, locked: lock?.route.id ?? null }, s, full);
+    const place = places && { ...places.pad ?? places.picked, caption: placeCaption(places) };
+    drawScanner({ contacts, ship: toScene(ship.position, shipAt), orientation: ship.orientation, locked: lock?.route.id ?? null, place }, s, full);
     drawOwnStatus(ownVitals(), s);
 }
