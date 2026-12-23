@@ -1,9 +1,9 @@
-import { exp, float, Fn, fract, If, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec3, vec4 } from "three/tsl";
+import { float, Fn, fract, If, luminance, max, min, mix, output, positionWorld, renderGroup, screenCoordinate, smoothstep, sqrt, uniform, uv, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mesh, MeshBasicNodeMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, SphereGeometry, Vector3 } from "three/webgpu";
 
 import type { Scattered } from "./air.ts";
-import { airTo, drawAir, loadAir, sunReaching } from "./air.ts";
+import { airTo, drawAir, exposed, loadAir, sunReaching } from "./air.ts";
 import type { CloudDebug, CloudProbe, CloudSight } from "./clouds.ts";
 import { cloudsAlong, cloudShadow, cloudSpan, farClouds, updateClouds } from "./clouds.ts";
 import { eye, toScene } from "./origin.ts";
@@ -55,12 +55,6 @@ const planetRadius = uniform(home.radius).setGroup(renderGroup);
 
 type Vec3 = Node<"vec3">;
 type Float = Node<"float">;
-
-// Light scattered towards the eye, squeezed into 0-1.
-function exposed(light: Vec3): Vec3
-{
-    return vec3(1).sub(exp(light.negate()));
-}
 
 const sunColour = uniform(new Color(color("sunlight")));
 

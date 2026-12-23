@@ -1,0 +1,32 @@
+# Modules from Stillpine
+
+Trees, forest floor and water made for [Stillpine](https://github.com/janole/stillpine), a walk
+through a Finnish forest, taken at commit `fdea748` (2026-12). Same owner, same licence
+(FSL-1.1-ALv2).
+
+They are on their way to being a library of their own, so this folder follows two rules, which
+`test/stillpine.test.mjs` checks:
+
+- Nothing in here imports from the rest of the game. A module gets what it needs, such as the
+  clock, a place on the ground, colours or the sun, as arguments.
+- Every module has a row below that says where it came from and what changed, so a fix can go
+  either way.
+
+| Module | Stillpine source | Changes here |
+| --- | --- | --- |
+| `random.ts` | `src/noise.ts` | Only the number generator. |
+| `breeze.ts` | `src/breeze.ts`, the wave in `src/floor.ts` | The wave is a function of its own, for trees as well. |
+| `tree-shape.ts` | `src/tree-shape.ts` | What set a pine apart from a birch is data (`TreeForm`), so there can be more species; wood and leaves are one mesh; young trees are left out; a third, coarsest level; leaf normals point out of the crown. |
+| `tree-textures.ts` | `src/tree-textures.ts` | The bark's size is an argument. |
+| `leaf-light.ts` | `src/foliage.ts` | The normal and the light let through are nodes, for objects turned in the shader and meshes with wood in them. |
+| `floor-shape.ts` | `src/floor-shape.ts` | Only grass and bilberry; blades per clump are an argument, and clumps are laid out into patches. |
+| `duff.ts` | `duff` and `moss` in `src/floor.ts` | Takes the place, the wetness and the colours as arguments and gives back a colour and a slope. |
+| `spectrum.ts` | `src/spectrum.ts` | Without the hand-placed waves it replaced. |
+| `ripples.ts` | `src/ripples.ts` | Takes the pixel's footprint instead of asking for derivatives, so it can run inside a branch. |
+| `water-optics.ts` | `src/water-optics.ts`, `src/water.ts` | Works on a known depth and gives back its parts, for a lit material to put together. |
+| `water-surface.ts` | `spectrumNormal`, `waterColour` and `reflectedSkyWeight` in `src/lake.ts` | As `ripples.ts`; waves can be scaled up for open sea, and the bank's height is an argument. |
+
+Stillpine's lake also has a mirror pass, refraction traced through the scene, a moving mesh, reeds,
+fish and foam. Those need passes or a flat site of their own and are not here.
+
+The absorption of clear water and the underside return come from Sierra Water by rehan (MIT).

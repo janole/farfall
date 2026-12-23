@@ -45,6 +45,7 @@ import type { SiteKind } from "./settlements/sites.ts";
 import { headlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
+import { updateSite } from "./site-frame.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
@@ -517,6 +518,7 @@ function draw(dt: number, time: number): void
     updateNightLights();
     updateGroundCover();
     updatePadLights();
+    updateSite(referenceBody());
     updateScatter();
     updateSites();
     updateSky();

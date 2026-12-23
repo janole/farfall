@@ -26,10 +26,29 @@ export interface SizeClass {
     radius: readonly [number, number];
     /** The least a tile is wide, in metres; the next broader quadtree level is used. */
     tile: number;
+    /** The share of the spots it may fill, on top of the layer's own density. */
+    share: number;
+}
+
+/** Where each way of drawing an object ends, in its radii from the camera; past the last it isn't drawn. */
+export interface Rings {
+    near: number;
+    mid: number;
+    card: number;
+}
+
+/** Objects within this many metres and radii of the camera cast shadows, in view or not. */
+export interface Casts {
+    within: number;
+    radii: number;
 }
 
 /** What a layer puts at a spot. */
 export interface Placement {
+    /** Which of the layer's shapes. */
+    shape: number;
+    /** Its size as a share of the one rolled for it, up to 1. */
+    size: number;
     /** How much of the object is below the ground, as a share of its radius. */
     sunk: number;
     /** How far it leans with the slope, 0 upright to 1 square to the ground. */
@@ -45,9 +64,14 @@ export interface ScatterLayer {
     classes: readonly SizeClass[];
     /** How many shapes its objects come in. */
     shapes: number;
+    /** How far an object's middle is above its foot, in its radii. */
+    rest: number;
+    rings: Rings;
+    casts: Casts;
     /** The most density may give at a unit direction, 0 to 1, from as little as possible: spots that fail it cost nothing more. */
     cover: (terrain: Terrain, at: Spot["at"]) => number;
     /** The chance that a spot holds an object, 0 to 1, no more than `cover`. */
     density: (terrain: Terrain, spot: Spot) => number;
-    place: (terrain: Terrain, spot: Spot) => Placement;
+    /** What stands at a spot that passed; `roll` is 0 to 1. */
+    place: (terrain: Terrain, spot: Spot, roll: number) => Placement;
 }

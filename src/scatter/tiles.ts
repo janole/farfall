@@ -1,3 +1,4 @@
+import { features } from "../features.ts";
 import { naturalShare } from "../groundwork.ts";
 import { tangents } from "../settlements/habitability.ts";
 import { biomeAt } from "../surface.ts";
@@ -6,6 +7,8 @@ import { faceCount, faceDirection, maxLevel, patchSize, random, surfaceAt } from
 import { clearedLand } from "./cleared.ts";
 import type { ScatterLayer, SizeClass, Spot } from "./layers.ts";
 import { rocks } from "./rocks.ts";
+import { trees } from "./trees.ts";
+import { undergrowth } from "./undergrowth.ts";
 
 // Scatter tiles: squares of the cube faces' quadtree at one fixed level per size class, whatever
 // level the ground under them is drawn at. A tile is a lattice of spots, each jittered inside its
@@ -15,7 +18,7 @@ import { rocks } from "./rocks.ts";
 // GPU as they are. No three.js, so it also runs in Node.
 
 /** Every layer there is; requests name one by its place here. */
-export const layers: readonly ScatterLayer[] = [rocks];
+export const layers: readonly ScatterLayer[] = features.forests ? [rocks, trees, undergrowth] : [rocks];
 
 /** Spots along a tile's side. */
 const tileSpots = 32;
@@ -61,7 +64,7 @@ export function tileLevel(radius: number, { tile }: SizeClass): number
     return Math.min(maxLevel, Math.max(0, Math.floor(Math.log2(patchSize(radius, 0) / tile))));
 }
 
-/** One number from an object's shape, tint and frost, the last two 0 to 1; exact in 32-bit floats. */
+/** One number from an object's shape among all layers' shapes, tint and frost, the last two 0 to 1; exact in 32-bit floats. */
 export function packLooks(shape: number, tint: number, frost: number): number
 {
     const step = (v: number): number => Math.min(looksSteps - 1, Math.floor(v * looksSteps));
@@ -132,6 +135,7 @@ export function buildTile(terrain: Terrain, request: TileRequest): TileData
     const sizeClass = layer?.classes[request.size];
     if (!layer || !sizeClass) {throw new Error(`No scatter size ${key}.`);}
     const [least, most] = sizeClass.radius;
+    const firstShape = layers.slice(0, request.layer).reduce((sum, { shapes }) => sum + shapes, 0);
     const spacing = terrain.finestSpacing;
     const works = terrain.groundwork?.worksIn(request, spacing) ?? [];
     const cleared = clearedLand(terrain, request);
@@ -146,32 +150,31 @@ export function buildTile(terrain: Terrain, request: TileRequest): TileData
     for (let n = 0; n < tileCapacity; n++)
     {
         const next = random(spotSeed(terrain.seed, layer.seed, request.size, face, x, y, n));
-        const [chance, jitterX, jitterY, size, yaw, shape, tint] = [next(), next(), next(), next(), next(), next(), next()] as [number, number, number, number, number, number, number];
+        const [roughly, jitterX, jitterY, size, yaw, roll, tint] = [next(), next(), next(), next(), next(), next(), next()] as [number, number, number, number, number, number, number];
         const up = [...direction(x * tileSpots + n % tileSpots + jitterX, y * tileSpots + Math.floor(n / tileSpots) + jitterY)] as [number, number, number];
+        const chance = roughly / sizeClass.share;
         if (chance >= layer.cover(terrain, up)) {continue;}
         const { height, depth } = surfaceAt(terrain, ...up, spacing, works);
         if (depth > -0.3 || naturalShare() < leastNatural) {continue;}
-        const r = least * (most / least) ** (size ** 2.2);
-        const slope = slopeAt(terrain, up, height, Math.max(2 * spacing, r), works);
+        const rolled = least * (most / least) ** (size ** 2.2);
+        const slope = slopeAt(terrain, up, height, Math.max(2 * spacing, rolled), works);
         const spot: Spot = { at: up, height, steepness: Math.hypot(...slope), biome: terrain.kind === "earth" ? biomeAt(terrain, ...up, height - (terrain.seaLevel ?? 0)) : null, cleared: cleared(up) };
         if (chance >= layer.density(terrain, spot)) {continue;}
-        const { sunk, lean, frost } = layer.place(terrain, spot);
+        const { shape, size: share, sunk, lean, frost } = layer.place(terrain, spot, roll);
+        const r = rolled * share;
         const offset = count++ * objectFloats;
         const standing = up.map((c, k) => c - lean * (slope[k] ?? 0));
         const length = Math.hypot(...standing);
-        const rise = terrain.radius + height + (1 - sunk) * r * restHeight;
+        const rise = terrain.radius + height + (1 - sunk) * r * layer.rest;
         const centre = up.map((c, k) => c * rise - (origin[k] ?? 0));
         objects.set(centre, offset);
         objects[offset + 3] = r;
         putStance(objects, offset + 4, standing.map(c => c / length) as [number, number, number], 2 * Math.PI * yaw);
-        objects[offset + 7] = packLooks(Math.floor(shape * layer.shapes), tint, frost);
+        objects[offset + 7] = packLooks(firstShape + shape, tint, frost);
         radius = Math.max(radius, Math.hypot(...centre) + r);
     }
     return { key, origin, objects: objects.slice(0, count * objectFloats), count, radius, milliseconds: performance.now() - start };
 }
-
-/** How high an object's middle is above its foot, as a share of its radius: objects are wider than they are tall. */
-const restHeight = 0.7;
 
 // The ground's slope at a unit direction, in metres per metre, from two more heights `step` metres away.
 function slopeAt(terrain: Terrain, up: readonly [number, number, number], height: number, step: number, works: Parameters<typeof surfaceAt>[5]): [number, number, number]

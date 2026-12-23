@@ -1,16 +1,20 @@
-import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, fwidth, If, length, mix, positionGeometry, positionView, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
+import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, fwidth, If, length, mix, positionGeometry, positionView, positionWorld, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
 import type { Mesh, Node, Object3D } from "three/webgpu";
 import { Color, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 
+import { features } from "./features.ts";
+import { makeForestFloor, underLeaves } from "./forest-floor.ts";
 import { groundColour } from "./ground-colour.ts";
 import { color } from "./palette.ts";
 import { dissolve, valueNoise } from "./pixel-noise.ts";
 import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
+import { sitePlace, siteVector } from "./site-frame.ts";
 import { colourLevel } from "./surface.ts";
 import type { Planet } from "./system.ts";
 import { relative, sun } from "./system.ts";
 import type { Terrain } from "./terrain.ts";
 import { detailPeriod } from "./terrain.ts";
+import { livingWater } from "./water.ts";
 
 // The planets' ground material, in TSL, one per planet. Each pixel gets the planet's own relief
 // (src/relief.ts) and from it the colour of the ground (src/ground-colour.ts), so both are sharp
@@ -113,6 +117,8 @@ export function patchPlace(object: Object3D | null | undefined): Partial<Pick<Pa
 function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
 {
     const relief = makeRelief(terrain);
+    const forestFloor = features.forests && terrain.kind === "earth" ? makeForestFloor() : null;
+    const alive = features.livingWater && terrain.seaLevel !== null;
     const direction = varying(positionGeometry.div(terrain.radius).add(place));
     return () =>
     {
@@ -141,7 +147,14 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea } = groundColour(terrain, up, here, fields);
+        const { colour, water, sea, wooded, moisture, bed } = groundColour(terrain, up, here, fields);
+        const site = {
+            place: sitePlace(positionWorld).toVar(),
+            across: siteVector(dFdx(positionWorld)).toVar(),
+            down: siteVector(dFdy(positionWorld)).toVar(),
+        };
+        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), moisture, footprint, away: positionWorld.length(), detail, ...site });
+        if (floor) {colour.assign(mix(colour.mul(floor.lumps), floor.colour, floor.share));}
 
         const bump = vec3(0).toVar();
         const tint = float(0).toVar();
@@ -169,6 +182,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         });
         const sunHeight = dot(up, toSun).toVar();
         const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue))).toVar();
+        surfaceGlow.assign(vec3(0));
         if (cover)
         {
             const laid = cover({ up, rise: direction.length(), footprint: mean, sunHeight, colour: land, sea });
@@ -178,20 +192,42 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         }
         // Open water lies flat, whatever the sea floor under it does.
         const slope = here.slope.mul(sea.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
-        const lit = up.sub(slope).normalize().toVar();
+        const lit = up.sub(slope).toVar();
+        if (floor) {lit.subAssign(floor.slope);}
+        lit.assign(lit.normalize());
+        const living = alive ? livingWater({
+            up, towards: positionWorld.normalize().negate(), depth: water.max(0), bed, slope: here.slope,
+            salt: smoothstep(1, 0, here.level.sub(terrain.seaLevel ?? 0)), wooded, sea, footprint, ...site,
+        }) : null;
+        if (living)
+        {
+            lit.assign(mix(lit, living.normal, living.share).normalize());
+            surfaceGlow.addAssign(living.mirrored);
+        }
         // Beyond the sunset line no slope catches the sun: the planet is in the way.
         const night = smoothstep(0.02, -0.06, sunHeight);
         lit.subAssign(toSun.mul(dot(lit, toSun).max(0).mul(night)));
+        if (floor)
+        {
+            // Near the ground its shaded side gets some of the sky's light back, more of it under trees.
+            const near = smoothstep(0.5, 0.1, footprint).mul(0.4);
+            surfaceGlow.addAssign(land.mul(floor.share.max(near)).mul(underLeaves).mul(smoothstep(-0.08, 0.3, sunHeight)).mul(sea.oneMinus()));
+        }
         const normal = cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize().toVar();
         surfaceNormal.assign(normal);
         // Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
         surfaceRoughness.assign(mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
 
         if (terrain.seaLevel === null) {return land;}
+        if (living)
+        {
+            surfaceRoughness.assign(mix(surfaceRoughness, living.roughness, living.share));
+            land.assign(mix(land, living.colour, living.share));
+        }
         // Water reflects the sky more the flatter it is seen, and foams in a thin broken line at the shore.
         const fresnel = float(1).sub(dot(normal, positionView.negate().normalize()).max(0)).pow(5);
         const foam = smoothstep(0.02, 0.25, water).mul(float(1).sub(smoothstep(0.35, 0.8, water.add(foamCells.mul(0.4))))).mul(foamShown);
-        const wet = mix(land, uniform(new Color(color("seaSky"))), fresnel.mul(0.6).mul(sea));
+        const wet = mix(land, uniform(new Color(color("seaSky"))), fresnel.mul(0.6).mul(living ? sea.mul(living.share.oneMinus()) : sea));
         return mix(wet, uniform(new Color(color("foam"))), foam.mul(0.8));
     };
 }
@@ -218,7 +254,7 @@ export function makeGround(terrain: Terrain, cover: GroundCover | null): GroundM
         material.colorNode = Fn(colour)();
         material.normalNode = surfaceNormal;
         material.roughnessNode = surfaceRoughness;
-        if (cover) {material.emissiveNode = surfaceGlow;}
+        material.emissiveNode = surfaceGlow;
         return material;
     };
     const fading = make(() =>

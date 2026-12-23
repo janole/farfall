@@ -30,7 +30,8 @@ charts they are drawn from are the same whatever was asked for before, and no
 two settlements near each other, streets of one settlement or households share a
 name or an address, and every settlement has a level landing pad that ship and
 patches agree on, and scattered rocks are the same on every visit, stand in the
-ground and keep out of water and fields.
+ground and keep out of water and fields, each climate has its own trees and
+undergrowth, and the modules in `src/stillpine/` import nothing from the game.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
