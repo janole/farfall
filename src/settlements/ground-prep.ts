@@ -4,8 +4,8 @@ import type { Terrain } from "../terrain.ts";
 import { lakeDistance, landHeight, smoothRise, smoothstep } from "../terrain.ts";
 import type { Direction } from "./habitability.ts";
 import { tangents } from "./habitability.ts";
-import type { Site } from "./sites.ts";
-import { makeSiteMap, siteCells, siteRoom } from "./sites.ts";
+import type { Site, SiteMap } from "./sites.ts";
+import { siteCells, siteRoom } from "./sites.ts";
 
 // The ground settlements stand on. A site smooths its land rather than flattening it: the broad
 // rises and dips stay, so a town on a slope is still on a slope, and everything too small to build
@@ -168,10 +168,9 @@ export function landOf(natural: Terrain, site: Site, room: number): Earthwork
 }
 
 /** The land of all of a planet's settlements, worked out cell by cell as it is asked for. */
-export function siteGroundwork(terrain: Terrain): Groundwork
+export function siteGroundwork(terrain: Terrain, map: SiteMap): Groundwork
 {
     const natural: Terrain = { ...terrain, groundwork: null };
-    const map = makeSiteMap(natural);
     const tiers = siteCells(terrain.kind).map(({ perFace, largest }, tier) => ({ tier, perFace, largest, level: Math.log2(perFace), lands: new Map<number, Earthwork | null>() }));
 
     return {

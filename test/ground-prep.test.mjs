@@ -4,14 +4,18 @@ import { test } from "node:test";
 import { shownBy } from "../src/groundwork.ts";
 import { tangents } from "../src/settlements/habitability.ts";
 import { easeGrade, layStretch } from "../src/settlements/roadbed.ts";
+import { settlementsOf } from "../src/settlements/settled.ts";
 import { makeSiteMap, siteCells, siteRoom } from "../src/settlements/sites.ts";
 import { colourLevel } from "../src/surface.ts";
-import { home, moon, planets } from "../src/system.ts";
+import { planets as settledPlanets } from "../src/system.ts";
 import { buildPatch, faceDirection, gridCoordinate, heightAt, levelSpacing, maxLevel, patchKey, patchQuads, squareAt, terrainHeight } from "../src/terrain.ts";
 
 // Settlements and roads level the ground they stand on. The levelled ground has to be one ground:
 // the same from every patch and level, for the ship and in the worker, with normals that follow it.
 
+// The sites' land alone, without the roads across it.
+const planets = settledPlanets.map(body => ({ ...body, terrain: settlementsOf(body.terrain).prepared }));
+const [home, moon] = planets;
 const side = patchQuads + 1;
 const everywhere = [{ x: 0, y: 1, z: 0 }, Math.PI * 600_000];
 const natural = terrain => ({ ...terrain, groundwork: null });
@@ -226,13 +230,13 @@ test("a road cuts and fills its way over hills, level across, without a step", (
 {
     const site = samples.find(({ body, site: { kind } }) => body === home && kind === "town").site;
     const wild = natural(home.terrain);
-    const [apart, count, shape] = [60, 40, { width: 12, bank: 30 }];
+    const [apart, count, shape] = [60, 40, { width: 12, banks: [30, 30] }];
     // Out from beyond the town's own land, with a bend.
     const points = Array.from({ length: count }, (_, n) => beside(wild, site, 2.2 * site.radius + n * apart, 200 * Math.sin(n / 7)));
     const ground = points.map(at => terrainHeight(wild, ...at, wild.finestSpacing));
     const heights = easeGrade(ground, apart, 0.03);
     assert.ok(heights.some((height, n) => height < ground[n] - 1) && heights.some((height, n) => height > ground[n] + 1), "it cuts and fills");
-    const works = points.slice(1).map((to, n) => layStretch(wild.radius, points[n], to, [heights[n], heights[n + 1]], shape));
+    const works = points.slice(1).map((to, n) => layStretch(wild.radius, points[n], to, [heights[n], heights[n + 1]], shape, [points[n - 1] ?? null, points[n + 2] ?? null]));
     const terrain = { ...wild, groundwork: { worksIn: () => works } };
     const height = at => heightAt(terrain, ...at, terrain.finestSpacing);
 
@@ -246,7 +250,7 @@ test("a road cuts and fills its way over hills, level across, without a step", (
         for (let metres = -60; metres < 60; metres += 0.5)
         {
             const cut = Math.max(1, Math.abs(heights[n] - ground[n]) + 5);
-            assert.ok(Math.abs(height(away(metres + 0.5)) - height(away(metres))) < 0.5 * (0.8 + 2 * cut / shape.bank), "a step across the road");
+            assert.ok(Math.abs(height(away(metres + 0.5)) - height(away(metres))) < 0.5 * (0.8 + 2 * cut / shape.banks[0]), "a step across the road");
         }
     }
 

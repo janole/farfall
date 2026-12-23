@@ -12,11 +12,13 @@ export interface Features {
     combatDrive: boolean;
     /** The combat HUD: the 3D scanner, own shields, hull and heat, the lock's bars and the lead indicator (src/hud-scanner.ts, src/hud-status.ts, src/hud-lead.ts). */
     combatHud: boolean;
-    /** Settlements on the planets (src/settlements/); so far their site map, its debug overlay, their levelled ground and their lights at night. */
+    /** Settlements on the planets (src/settlements/); their site map, its debug overlay, their levelled ground and their lights at night. */
     settlements: boolean;
+    /** The settlements' roads, their beds and their streets (src/settlements/road-net.ts, src/settlements/layout.ts, src/settlements/ground-cover.ts); needs `settlements`. */
+    roads: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true };
 
 function fromPage(): Features
 {

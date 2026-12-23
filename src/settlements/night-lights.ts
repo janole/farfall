@@ -4,7 +4,7 @@ import { Color, DataTexture, DataUtils, HalfFloatType, NearestFilter, RGBAFormat
 
 import { features } from "../features.ts";
 import { referenceBody } from "../flight.ts";
-import type { GroundGlow, GroundPixel } from "../ground.ts";
+import type { GroundPixel } from "../ground.ts";
 import { eye } from "../origin.ts";
 import type { Role } from "../palette.ts";
 import { color } from "../palette.ts";
@@ -21,7 +21,7 @@ import { siteCells, siteRoom, smallestAfar } from "./sites.ts";
 // lists the lit sites and they go into one small texture per planet (src/settlements/light-map.ts);
 // the ground shader finds the site a pixel belongs to and draws its light, so nothing is built per
 // patch and every level shows the same lights. A site is a glow that thins out from its middle with
-// a street pattern in it. Whatever is finer than a pixel fades to its mean, and a site smaller than
+// single lights in it; its streets' lamps come from src/settlements/ground-cover.ts. Whatever is finer than a pixel fades to its mean, and a site smaller than
 // one is widened to it and dimmed, so nothing shimmers from orbit.
 //
 // The big sites of every planet are asked for once at the start, the small ones a face at a time
@@ -33,19 +33,23 @@ type Vec3 = Node<"vec3">;
 type Vec4 = Node<"vec4">;
 
 /** The tint of each society's lights, from sodium to white. */
-const tints: readonly Role[] = ["lightsAmber", "lightsIce", "lightsGold", "lightsWhite"];
+export const tints: readonly Role[] = ["lightsAmber", "lightsIce", "lightsGold", "lightsWhite"];
 /** Small places are asked for below this height, in metres; from higher up they are too small to show. */
 const smallBelow = 700_000;
 /** How far a site's light reaches past its radius. */
 const spill = 2;
 /** The least radius a site is drawn with, in pixels. */
 const leastPixels = 2;
-/** Distances between streets and between main roads, and their widths, in metres. */
-const streets = { apart: 170, width: 10 } as const;
-const mainRoads = { apart: 1020, width: 24 } as const;
-/** Distance between the lamps along a road and between the single lights in the blocks, in metres. */
-const lampsApart = 42;
+/** The mean light of a site's streets, where all are lit, and of its main roads, until their charts show them one by one. */
+const meanLight = { streets: 0.076, roads: 0.031 } as const;
+/** Distance between the single lights in the blocks, in metres. */
 const lightsApart = 27;
+
+/** How much of a pixel's streets and of its main roads src/settlements/ground-cover.ts lights itself, 0 to 1. */
+export interface LitRoads {
+    streets: Float;
+    roads: Float;
+}
 
 /** A planet's lights: the texture and what has been asked for. */
 interface LightMap {
@@ -77,8 +81,8 @@ function hash(p: Vec2): Float
     return fract(q.x.add(q.y).mul(q.z));
 }
 
-// Value noise from 0 to 1.
-const noise = Fn(([p]: [Vec2]) =>
+/** Value noise from 0 to 1. */
+export const noise = Fn(([p]: [Vec2]) =>
 {
     const cell = floor(p).toVar();
     const f = fract(p).toVar();
@@ -118,26 +122,10 @@ function directionOn(across: Vec2): Vec3
     return vec3(p.mul(sqrt(float(0.5).sub(q.yx.div(6)))), sqrt(float(1).sub(q.x.add(q.y).div(2)).add(q.x.mul(q.y).div(3))));
 }
 
-// Lit roads along one axis, as the light a pixel gets from them: each stretch between two crossings
-// is lit or dark, by the share that is lit there, and up close it is a string of lamps. Their mean
-// once they are finer than a pixel.
-function roads(across: Float, along: Float, { apart, width }: { apart: number; width: number }, share: Float, footprint: Float): Float
-{
-    const wide = footprint.mul(1.5).max(width).toVar();
-    const line = floor(across.div(apart).add(0.5)).toVar();
-    const away = abs(across.sub(line.mul(apart)));
-    const covered = smoothstep(wide.mul(0.3), wide, away).oneMinus().mul(float(width).div(wide));
-    const lit = smoothstep(-0.1, 0.1, share.sub(hash(vec2(line, floor(along.div(apart))).add(apart))));
-    const lamp = smoothstep(0.08, 0.4, abs(fract(along.div(lampsApart)).sub(0.5))).oneMinus().mul(1.7).add(0.25);
-    return mix(covered.mul(lit).mul(mix(lamp, float(1), smoothstep(6, 20, footprint))), share.mul(width * 1.3 / apart), smoothstep(apart * 0.2, apart * 0.5, footprint));
-}
-
 // The light of a site at p metres from its middle, 1 about its brightest, and how pale it is: thick
-// in the middle, ragged towards the edge, along streets and main roads and in the blocks between.
-function pattern(p: Vec2, radius: Float, silent: Float, footprint: Float): Vec2
+// in the middle, ragged towards the edge, along streets and main roads as far as those aren't lit already, and in the blocks between.
+function pattern(p: Vec2, radius: Float, silent: Float, footprint: Float, lit: LitRoads): Vec2
 {
-    const bend = vec2(noise(p.div(900)), noise(p.div(900).add(71))).sub(0.5).mul(400);
-    const bent = p.add(bend).toVar();
     const rough = noise(p.div(radius).mul(3.1).add(17)).add(noise(p.div(radius).mul(7.3).add(41)).mul(0.5)).div(1.5).toVar();
     const out = p.length().div(radius).mul(rough.mul(0.9).add(0.6)).toVar();
     const town = smoothstep(0.2, 1.1, out).oneMinus().toVar();
@@ -145,10 +133,10 @@ function pattern(p: Vec2, radius: Float, silent: Float, footprint: Float): Vec2
 
     // Where nobody is home, everything runs.
     const share = town.mul(0.75).add(0.2).max(silent).toVar();
-    const street = max(roads(bent.x, bent.y, streets, share, footprint), roads(bent.y, bent.x, streets, share, footprint));
-    const main = max(roads(bent.x, bent.y, mainRoads, float(1), footprint), roads(bent.y, bent.x, mainRoads, float(1), footprint));
+    const street = share.mul(meanLight.streets).mul(lit.streets.oneMinus());
+    const main = lit.roads.oneMinus().mul(meanLight.roads);
     // Single lights in the blocks between, each a lamp or a window.
-    const spot = bent.div(lightsApart).toVar();
+    const spot = p.div(lightsApart).toVar();
     const which = floor(spot).toVar();
     const light = hash(which.add(131)).toVar();
     const away = fract(spot).sub(0.5).sub(vec2(hash(which.add(7)), hash(which.add(59))).sub(0.5).mul(0.6)).length().mul(lightsApart);
@@ -156,11 +144,11 @@ function pattern(p: Vec2, radius: Float, silent: Float, footprint: Float): Vec2
     const dots = smoothstep(small.mul(0.4), small.mul(1.3), away).oneMinus().mul(smoothstep(share.oneMinus(), 1.3, light)).mul(float(2.5).div(small)).mul(2.4);
     const blocks = mix(dots, share.mul(0.07), smoothstep(4, 14, footprint)).toVar();
 
-    const strength = street.mul(0.8).add(main).add(blocks).mul(town.mul(0.8).add(core.mul(0.8)));
+    const strength = street.add(main).add(blocks).mul(town.mul(0.8).add(core.mul(0.8)));
     return vec2(strength, blocks.mul(hash(which.add(23))));
 }
 
-function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, { planet: { radius, terrain }, texture }: LightMap): Vec3
+function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, lit: LitRoads, { planet: { radius, terrain }, texture }: LightMap): Vec3
 {
     const light = vec3(0).toVar();
     // They come on as the sun sets and are all lit by the end of dusk.
@@ -218,7 +206,7 @@ function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, { planet:
             const seen = vec2(0).toVar();
             If(far.lessThan(1), () =>
             {
-                seen.assign(pattern(p, size, silent, footprint));
+                seen.assign(pattern(p, size, silent, footprint, lit));
                 seen.x.mulAssign(smoothstep(20, 400, footprint).mul(7).add(1.2).mul(smoothstep(0, 0.35, edge)));
             });
             // On the ground it is only the light the lamps throw, not the lamps.
@@ -233,11 +221,11 @@ function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, { planet:
     return light;
 }
 
-/** The light a planet's settlements give the ground, for its material; null without the `settlements` feature. */
-export function nightLights(planet: Planet): GroundGlow | null
+/** The light a planet's settlements give the ground, but for the roads that are lit already; null without the `settlements` feature. */
+export function nightLights(planet: Planet): ((pixel: GroundPixel, lit: LitRoads) => Vec3) | null
 {
     const map = lightMaps[planet.index];
-    return map ? pixel => shine(pixel, map) : null;
+    return map ? (pixel, lit) => shine(pixel, lit, map) : null;
 }
 
 /** What the lights have loaded, for the checks. */

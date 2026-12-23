@@ -1,5 +1,5 @@
 import { features } from "./features.ts";
-import { siteGroundwork } from "./settlements/ground-prep.ts";
+import { settlementsOf } from "./settlements/settled.ts";
 import type { SurfaceKind, Terrain } from "./terrain.ts";
 import { heightAt, makeTerrain } from "./terrain.ts";
 import type { WorldVec } from "./world.ts";
@@ -134,7 +134,7 @@ function planet(name: string, index: number, position: WorldVec, radius: number,
     const lean = look.tilt * Math.PI / 180;
     const axis = [0, Math.cos(lean), Math.sin(lean)] as const;
     const terrain = makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis });
-    if (features.settlements) {terrain.groundwork = siteGroundwork(terrain);}
+    if (features.settlements) {terrain.groundwork = settlementsOf(terrain).groundwork;}
     return { name, index, position, radius, terrain, gravity, air, atmosphere };
 }
 
@@ -173,12 +173,22 @@ export function centreDistance(body: Planet, position: WorldVec): number
     return Math.hypot(position.x - body.position.x, position.y - body.position.y, position.z - body.position.z);
 }
 
+/** From further above the ground than this, in metres, its height is taken at a spacing in metres that leaves out road beds, a few metres here or there: working out roads takes too long for a ship in a hurry. */
+const roadsSeenFrom = 3000;
+const coarseSpacing = 30;
+
 /** The ground's height above a body's radius, in metres, in the direction of a world position. */
 export function groundHeight(body: Planet, position: WorldVec): number
 {
     const { x, y, z } = relative(body, position);
     const r = Math.hypot(x, y, z);
-    return heightAt(body.terrain, x / r, y / r, z / r, body.terrain.finestSpacing);
+    const at = [x / r, y / r, z / r] as const;
+    if (r - body.radius > roadsSeenFrom)
+    {
+        const height = heightAt(body.terrain, ...at, coarseSpacing);
+        if (r - body.radius - height > roadsSeenFrom) {return height;}
+    }
+    return heightAt(body.terrain, ...at, body.terrain.finestSpacing);
 }
 
 /** The point on a body's ground straight below or above a world position. */
