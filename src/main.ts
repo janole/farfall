@@ -26,6 +26,8 @@ import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
+import type { CoverStats } from "./settlements/ground-cover.ts";
+import { coverStats, updateGroundCover } from "./settlements/ground-cover.ts";
 import type { LightStats } from "./settlements/night-lights.ts";
 import { lightStats, updateNightLights } from "./settlements/night-lights.ts";
 import type { SiteStats } from "./settlements/site-overlay.ts";
@@ -100,6 +102,8 @@ interface CheckHandle {
     sites: () => SiteStats;
     /** What the settlements' night lights have loaded. */
     nightLights: () => LightStats;
+    /** What the charts of roads and streets have loaded. */
+    roads: () => CoverStats;
     /** The top speed at a height above the ground, in m/s. */
     speedLimit: (height: number) => number;
     /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
@@ -463,6 +467,7 @@ function draw(dt: number, time: number): void
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateNightLights();
+    updateGroundCover();
     updateSites();
     updateSky();
     placeBodies();
@@ -588,6 +593,7 @@ window.farfall = {
     setSites,
     sites: siteStats,
     nightLights: lightStats,
+    roads: coverStats,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,

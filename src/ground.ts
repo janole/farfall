@@ -106,10 +106,12 @@ const surfaceNormal = property("vec3", "groundNormal");
 const surfaceRoughness = property("float", "groundRoughness");
 const surfaceGlow = property("vec3", "groundGlow");
 
-/** What a pixel of ground tells whatever lights it from the ground itself. */
+/** What a pixel of ground tells whatever lies on it. */
 export interface GroundPixel {
     /** The unit direction from the planet's centre. */
     up: Vec3;
+    /** Its distance from the planet's centre, in the planet's radii. */
+    rise: Float;
     /** The metres it covers, by its mean side. */
     footprint: Float;
     /** The sine of the sun's height above the horizon. */
@@ -120,10 +122,25 @@ export interface GroundPixel {
     sea: Float;
 }
 
-/** The light the ground gives off at a pixel, such as a town's at night. */
-export type GroundGlow = (pixel: GroundPixel) => Vec3;
+/** What lies on the ground at a pixel, such as a town's streets and their lights at night. */
+export interface GroundCoverage {
+    colour: Vec3;
+    /** How much smoother than bare ground it is, 0 to 1. */
+    smooth: Float;
+    /** The light it gives off. */
+    glow: Vec3;
+}
 
-function surface(terrain: Terrain, glow: GroundGlow | null): () => Vec3
+/** Lays what people have built on the ground over its own colour. */
+export type GroundCover = (pixel: GroundPixel) => GroundCoverage;
+
+/** Where a patch lies: its planet, and its origin relative to the planet's centre in the planet's radii, at 64 bits. */
+export function patchPlace(object: Object3D | null | undefined): Partial<Pick<PatchShading, "place" | "planet">>
+{
+    return shadingOf(object);
+}
+
+function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
 {
     const relief = makeRelief(terrain);
     const direction = varying(positionGeometry.div(terrain.radius).add(place));
@@ -180,11 +197,19 @@ function surface(terrain: Terrain, glow: GroundGlow | null): () => Vec3
                 }
             });
         });
+        const sunHeight = dot(up, toSun).toVar();
+        const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue))).toVar();
+        if (cover)
+        {
+            const laid = cover({ up, rise: direction.length(), footprint: mean, sunHeight, colour: land, sea });
+            land.assign(laid.colour);
+            bump.mulAssign(laid.smooth.oneMinus());
+            surfaceGlow.assign(laid.glow);
+        }
         // Open water lies flat, whatever the sea floor under it does.
         const slope = here.slope.mul(sea.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).normalize().toVar();
         // Beyond the sunset line no slope catches the sun: the planet is in the way.
-        const sunHeight = dot(up, toSun).toVar();
         const night = smoothstep(0.02, -0.06, sunHeight);
         lit.subAssign(toSun.mul(dot(lit, toSun).max(0).mul(night)));
         const normal = cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize().toVar();
@@ -192,8 +217,6 @@ function surface(terrain: Terrain, glow: GroundGlow | null): () => Vec3
         // Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
         surfaceRoughness.assign(mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
 
-        const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue)));
-        if (glow) {surfaceGlow.assign(glow({ up, footprint: mean, sunHeight, colour: land, sea }));}
         if (terrain.seaLevel === null) {return land;}
         // Water reflects the sky more the flatter it is seen, and foams in a thin broken line at the shore.
         const fresnel = float(1).sub(dot(normal, positionView.negate().normalize()).max(0)).pow(5);
@@ -215,17 +238,17 @@ export interface GroundMaterials {
     fading: MeshStandardNodeMaterial;
 }
 
-/** Makes a planet's ground materials, with the light the ground itself gives off, if any. */
-export function makeGround(terrain: Terrain, glow: GroundGlow | null): GroundMaterials
+/** Makes a planet's ground materials, with what lies on the ground, if anything. */
+export function makeGround(terrain: Terrain, cover: GroundCover | null): GroundMaterials
 {
-    const shade = surface(terrain, glow);
+    const shade = surface(terrain, cover);
     const make = (colour: () => Vec3): MeshStandardNodeMaterial =>
     {
         const material = new MeshStandardNodeMaterial({ metalness: 0 });
         material.colorNode = Fn(colour)();
         material.normalNode = surfaceNormal;
         material.roughnessNode = surfaceRoughness;
-        if (glow) {material.emissiveNode = surfaceGlow;}
+        if (cover) {material.emissiveNode = surfaceGlow;}
         return material;
     };
     const fading = make(() =>

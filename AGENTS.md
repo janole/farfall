@@ -25,7 +25,8 @@ every device, the combat HUD's lead meets a moving target where a shot
 would, its scanner range holds steady and its heat follows the engines,
 every lit settlement has a texel of its own in the night lights' texture, and
 the ground levelled for settlements and roads is the same from every patch
-and level, with normals that follow it.
+and level, with normals that follow it, and roads, street layouts and the
+charts they are drawn from are the same whatever was asked for before.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only

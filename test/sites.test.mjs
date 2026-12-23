@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { slopeAcross } from "../src/settlements/habitability.ts";
+import { settlementsOf } from "../src/settlements/settled.ts";
 import { makeSiteMap, siteId } from "../src/settlements/sites.ts";
 import { desert, home, moon, planets } from "../src/system.ts";
 import { heightAt, makeTerrain, surfaceAt } from "../src/terrain.ts";
@@ -61,7 +62,8 @@ test("sites stand on the ground the ship lands on, out of the water and off stee
 {
     for (const body of planets)
     {
-        const { terrain } = body;
+        // A road may cut across a small site's middle, so without them.
+        const terrain = settlementsOf(body.terrain).prepared;
         for (const site of samples.get(body))
         {
             const at = directionOf(site.centre);

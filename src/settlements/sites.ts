@@ -123,8 +123,8 @@ export interface SiteMap {
     siteInCell: (tier: number, face: number, i: number, j: number) => Site | null;
 }
 
-// Mixes a cell into two 32-bit hashes, by the finaliser of MurmurHash3 over each number in turn.
-function hashCell(seed: number, ...cell: readonly number[]): [number, number]
+/** Mixes a cell into two 32-bit hashes, by the finaliser of MurmurHash3 over each number in turn. */
+export function hashCell(seed: number, ...cell: readonly number[]): [number, number]
 {
     const mix = (state: number): number =>
     {
@@ -152,14 +152,15 @@ function directionAt(face: number, s: number, t: number): Direction
     return [x, y, z];
 }
 
-function unit({ x, y, z }: WorldVec): Direction
+/** The unit direction of a position from the planet's centre. */
+export function unit({ x, y, z }: WorldVec): Direction
 {
     const length = Math.hypot(x, y, z);
     return [x / length, y / length, z / length];
 }
 
-// The angle between two unit directions, exact for small ones too.
-function angleBetween(a: Direction, b: Direction): number
+/** The angle between two unit directions, exact for small ones too. */
+export function angleBetween(a: Direction, b: Direction): number
 {
     return 2 * Math.asin(Math.min(1, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 2));
 }
