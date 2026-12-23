@@ -1,6 +1,6 @@
 import "./scenery.ts";
 
-import { MathUtils, Quaternion, Vector3 } from "three/webgpu";
+import { MathUtils, Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, clock, setClock } from "./clock.ts";
@@ -28,10 +28,14 @@ import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScr
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import type { CoverStats } from "./settlements/ground-cover.ts";
 import { coverStats, updateGroundCover } from "./settlements/ground-cover.ts";
+import type { Household } from "./settlements/names.ts";
 import type { LightStats } from "./settlements/night-lights.ts";
 import { lightStats, updateNightLights } from "./settlements/night-lights.ts";
+import type { PlaceInfo, PlacesView } from "./settlements/places.ts";
+import { findPlace, listHouseholds, listPlaces, updatePlaces } from "./settlements/places.ts";
 import type { SiteStats } from "./settlements/site-overlay.ts";
 import { setSites, siteStats, updateSites } from "./settlements/site-overlay.ts";
+import type { SiteKind } from "./settlements/sites.ts";
 import { headlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
@@ -104,6 +108,14 @@ interface CheckHandle {
     nightLights: () => LightStats;
     /** What the charts of roads and streets have loaded. */
     roads: () => CoverStats;
+    /** Lists the settlements within a distance of the ship along the ground, in metres, nearest first; only the given kinds, or all. */
+    places: (distance: number, kinds?: readonly SiteKind[]) => Promise<PlaceInfo[]>;
+    /** Puts the ship at rest a distance in metres from a listed settlement's middle, or from its landing pad, 15° above it (or another angle), nose on it. */
+    goToPlace: (id: number, distance: number, options?: { pad?: boolean; above?: number }) => Promise<void>;
+    /** Up to a number of the households of a listed settlement, with their addresses. */
+    households: (id: number, most: number) => Promise<Household[]>;
+    /** The settlement and landing pad the HUD showed in the last frame, or null. */
+    placeShown: () => PlacesView | null;
     /** The top speed at a height above the ground, in m/s. */
     speedLimit: (height: number) => number;
     /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
@@ -233,6 +245,23 @@ function jumpTo(body: Planet, height = orbitRadii * body.radius): void
     resetCloudHistory();
 }
 
+async function goToPlace(id: number, distance: number, { pad = false, above = 15 }: { pad?: boolean; above?: number } = {}): Promise<void>
+{
+    const found = await findPlace(id);
+    const spot = pad ? found.pad : found.middle;
+    const { x, y, z } = relative(found.body, spot);
+    const up = new Vector3(x, y, z).normalize();
+    const back = new Vector3(0, 1, 0).projectOnPlane(up).normalize();
+    const angle = above * MathUtils.DEG2RAD;
+    const away = back.multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle));
+    clearLock();
+    ship.position = { x: spot.x + away.x * distance, y: spot.y + away.y * distance, z: spot.z + away.z * distance };
+    ship.orientation.setFromRotationMatrix(new Matrix4().lookAt(away, new Vector3(), up));
+    settleReference(ship.position);
+    stop();
+    resetCloudHistory();
+}
+
 function togglePitch(): void
 {
     preferences.planePitch = !preferences.planePitch;
@@ -349,6 +378,7 @@ function act(action: Action): void
 /** The throttle of the last simulated step, for the HUD. */
 let throttle = 0;
 let contacts: readonly Contact[] = [];
+let places: PlacesView | null = null;
 const sight = new Vector3();
 const nose = new Vector3();
 const lockMotion = makeMotion();
@@ -463,7 +493,8 @@ function updateHint(): void
 function draw(dt: number, time: number): void
 {
     contacts = updateTraffic(time);
-    drawHud(pose, throttle, settings, contacts, lockView(time));
+    places = updatePlaces(pose);
+    drawHud(pose, throttle, settings, contacts, lockView(time), places);
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateNightLights();
@@ -594,6 +625,10 @@ window.farfall = {
     sites: siteStats,
     nightLights: lightStats,
     roads: coverStats,
+    places: (within, kinds) => listPlaces(ship.position, within, kinds),
+    goToPlace,
+    households: listHouseholds,
+    placeShown: () => places,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,

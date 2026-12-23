@@ -17,7 +17,12 @@ import { targetBody, targetRange } from "./target.ts";
 const smallestBox = 15;
 const largestBox = 150;
 /** The spacing of a mark's lines, in HUD units. */
-export const lineHeight = 17;
+const lineHeight = 17;
+/** The space kept free round the nose mark, half its width and height in HUD units, and a text's width per letter of its height. */
+const sightClear = { x: 60, y: 45 };
+export const letterWidth = 0.62;
+/** Marks nearer the middle than this have their lines beside them, in HUD units. */
+const middle = 200;
 const scenePosition = new Vector3();
 
 function targetLines(pose: Ship, brief: boolean): string[]
@@ -32,7 +37,7 @@ function targetLines(pose: Ship, brief: boolean): string[]
 }
 
 /** Writes a mark's lines, the first larger, centred on a height. */
-export function writeLines(lines: string[], x: number, y: number, align: CanvasTextAlign, s: number, role: Role = "hudTarget"): void
+function writeLines(lines: string[], x: number, y: number, align: CanvasTextAlign, s: number, role: Role = "hudTarget"): void
 {
     lines.forEach((line, i) =>
     {
@@ -40,7 +45,68 @@ export function writeLines(lines: string[], x: number, y: number, align: CanvasT
     });
 }
 
-function drawBox(x: number, y: number, half: number, lines: string[], s: number): void
+/** A part of the HUD that is taken, in CSS pixels from the window's centre. */
+export interface Rect {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+}
+
+/** Whether two parts of the HUD cover each other. */
+export function overlap(a: Rect, b: Rect): boolean
+{
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/** Whether a mark at px, py from the centre is far enough inside the window to be drawn there rather than as an edge arrow. */
+export function inReach(px: number, py: number, s: number, { bottom }: EdgeLimits): boolean
+{
+    return Math.abs(px) <= innerWidth / 2 - 48 * s && py >= -(innerHeight / 2 - 100 * s) && py <= innerHeight / 2 - bottom * s;
+}
+
+function linesRect(lines: string[], left: number, y: number, s: number): Rect
+{
+    const [width, height] = [Math.max(...lines.map(line => line.length)) * 15 * letterWidth * s, lines.length * lineHeight * s];
+    return { left, right: left + width, top: y - height / 2, bottom: y + height / 2 };
+}
+
+// The height to centre the lines beside the mark on, moved above the nose mark (below when that
+// leaves the window) when they would cover it, so the aim stays clear.
+function clearOfSight(lines: string[], left: number, y: number, sight: { x: number; y: number } | null, s: number): number
+{
+    if (!sight) {return y;}
+    const [clearX, clearY] = [sightClear.x * s, sightClear.y * s];
+    if (!overlap(linesRect(lines, left, y, s), { left: sight.x - clearX, right: sight.x + clearX, top: sight.y - clearY, bottom: sight.y + clearY })) {return y;}
+    const height = lines.length * lineHeight * s;
+    const above = sight.y - clearY - height / 2;
+    return above - height / 2 > -innerHeight / 2 + 100 * s ? above : sight.y + clearY + height / 2;
+}
+
+/**
+ * Writes a mark's lines and returns the part of the HUD they take: beside the mark between the
+ * tapes, clear of the ship below it and of the nose mark at `sight`; out past the tapes, under the
+ * mark (over it near the bottom), so the lines never cross a tape.
+ */
+export function writeBeside(lines: string[], px: number, py: number, half: number, s: number, { bottom }: EdgeLimits, sight: { x: number; y: number } | null, role: Role): Rect
+{
+    if (Math.abs(px) < middle * s)
+    {
+        const left = px + half + 12 * s;
+        const y = clearOfSight(lines, left, py, sight, s);
+        writeLines(lines, left, y, "left", s, role);
+        return linesRect(lines, left, y, s);
+    }
+    const height = lines.length * lineHeight * s;
+    const below = py + half + 10 * s + height < innerHeight / 2 - bottom * s;
+    const y = py + (below ? 1 : -1) * (half + 10 * s + height / 2);
+    writeLines(lines, px, y, "center", s, role);
+    const { left, right, ...rows } = linesRect(lines, px, y, s);
+    return { left: left - (right - left) / 2, right: right - (right - left) / 2, ...rows };
+}
+
+/** Draws corner brackets in the target's colour. */
+export function drawBrackets(x: number, y: number, half: number, s: number): void
 {
     const corner = half * 0.45;
     stroke(path =>
@@ -52,6 +118,11 @@ function drawBox(x: number, y: number, half: number, lines: string[], s: number)
             path.lineTo(x + sx * (half - corner), y + sy * half);
         }
     }, { role: "hudTarget", size: 1.8 * s });
+}
+
+function drawBox(x: number, y: number, half: number, lines: string[], s: number): void
+{
+    drawBrackets(x, y, half, s);
     const side = x + half + 190 * s > innerWidth / 2 ? -1 : 1;
     writeLines(lines, x + side * (half + 12 * s), y, side > 0 ? "left" : "right", s);
 }
@@ -84,15 +155,11 @@ export interface EdgeLimits {
 /** Draws the target where it is seen from the camera, its edge arrow within the limits. */
 export function drawTarget(pose: Ship, s: number, brief: boolean, edge: EdgeLimits): void
 {
-    const { bottom } = edge;
     const target = targetBody();
     const { x, y, ahead } = viewBearing(toScene(target.position, scenePosition));
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
-    const reachX = innerWidth / 2 - 48 * s;
-    const top = innerHeight / 2 - 100 * s;
-    const low = innerHeight / 2 - bottom * s;
     const lines = targetLines(pose, brief);
-    if (ahead && Math.abs(px) <= reachX && py >= -top && py <= low)
+    if (ahead && inReach(px, py, s, edge))
     {
         const distance = centreDistance(target, pose.position);
         const disc = focalLength() * target.radius / Math.sqrt(Math.max(distance * distance - target.radius * target.radius, 1));

@@ -3,7 +3,7 @@ import type { Vector3 } from "three/webgpu";
 import type { FollowState } from "./follow.ts";
 import { fill, stroke } from "./hud-pen.ts";
 import type { EdgeLimits } from "./hud-target.ts";
-import { drawEdge, lineHeight, writeLines } from "./hud-target.ts";
+import { drawEdge, inReach, writeBeside } from "./hud-target.ts";
 import type { Role } from "./palette.ts";
 import { distanceReading, signed, speedReading } from "./readings.ts";
 import { focalLength, viewBearing } from "./renderer.ts";
@@ -36,8 +36,6 @@ const labels = { lock: "LOCKED", approach: "APPROACH", follow: "FOLLOW", formati
 /** The diamond's smallest and largest half size, in HUD units. */
 const smallest = 16;
 const largest = 120;
-/** Marks nearer the middle than this have their lines beside them, in HUD units. */
-const middle = 200;
 
 function lockLines(view: LockView, full: boolean): string[]
 {
@@ -96,46 +94,18 @@ function drawDiamond(x: number, y: number, half: number, s: number): void
     }, { role: "hudTraffic", size: 2 * s });
 }
 
-/** The space kept free round the nose mark, half its width and height in HUD units, and a text's width per letter of its height. */
-const sightClear = { x: 60, y: 45 };
-const letterWidth = 0.62;
-
-// The height to centre the lines beside the mark on, moved above the nose mark (below when that
-// leaves the window) when they would cover it, so the aim stays clear.
-function clearOfSight(lines: string[], left: number, y: number, sight: { x: number; y: number } | null, s: number): number
-{
-    if (!sight) {return y;}
-    const height = lines.length * lineHeight * s;
-    const width = Math.max(...lines.map(line => line.length)) * 15 * letterWidth * s;
-    const overlaps = left < sight.x + sightClear.x * s && left + width > sight.x - sightClear.x * s
-        && y - height / 2 < sight.y + sightClear.y * s && y + height / 2 > sight.y - sightClear.y * s;
-    if (!overlaps) {return y;}
-    const above = sight.y - sightClear.y * s - height / 2;
-    return above - height / 2 > -innerHeight / 2 + 100 * s ? above : sight.y + sightClear.y * s + height / 2;
-}
-
 /** Draws the lock where the contact is seen, its lines kept off the nose mark at `sight` and its edge arrow within the limits. */
 export function drawLock(view: LockView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null): void
 {
-    const { bottom } = edge;
     const { x, y, ahead } = viewBearing(view.position);
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
     const lines = lockLines(view, full);
-    if (ahead && Math.abs(px) <= innerWidth / 2 - 48 * s && py >= -(innerHeight / 2 - 100 * s) && py <= innerHeight / 2 - bottom * s)
+    if (ahead && inReach(px, py, s, edge))
     {
         const half = Math.min(Math.max(focalLength() * view.span * 0.6 / Math.max(view.distance, 1), smallest * s), largest * s);
         drawDiamond(px, py, half, s);
         if (view.vitals) {drawBars(view.vitals, px, py - half, s);}
-        // Beside the mark between the tapes, clear of the ship below it; out past the tapes, under
-        // the mark (over it near the bottom), so the lines never cross a tape.
-        if (Math.abs(px) < middle * s)
-        {
-            writeLines(lines, px + half + 12 * s, clearOfSight(lines, px + half + 12 * s, py, sight, s), "left", s, "hudTraffic");
-            return;
-        }
-        const height = lines.length * lineHeight * s;
-        const below = py + half + 10 * s + height < innerHeight / 2 - bottom * s;
-        writeLines(lines, px, py + (below ? 1 : -1) * (half + 10 * s + height / 2), "center", s, "hudTraffic");
+        writeBeside(lines, px, py, half, s, edge, sight, "hudTraffic");
         return;
     }
     drawEdge(px, py, lines, s, edge, "hudTraffic");

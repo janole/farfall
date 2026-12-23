@@ -16,9 +16,11 @@ export interface Features {
     settlements: boolean;
     /** The settlements' roads, their beds and their streets (src/settlements/road-net.ts, src/settlements/layout.ts, src/settlements/ground-cover.ts); needs `settlements`. */
     roads: boolean;
+    /** The settlements' names on the HUD and the scanner (src/settlements/places.ts, src/hud-places.ts); needs `settlements`. */
+    placeNames: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true };
 
 function fromPage(): Features
 {
