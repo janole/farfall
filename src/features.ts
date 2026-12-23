@@ -22,11 +22,15 @@ export interface Features {
     landingPads: boolean;
     /** Rocks and whatever else lies about on the planets (src/scatter/). */
     scatter: boolean;
+    /** Trees, the forest floor and its undergrowth (src/scatter/trees.ts, src/scatter/undergrowth.ts, src/forest-floor.ts); needs `scatter`. */
+    forests: boolean;
+    /** Lakes and seas with moving waves, see-through shallows and the sky's own light in them (src/water.ts). Off, water is tinted by its depth alone. */
+    livingWater: boolean;
     /** Shadows on the ground near the camera (src/shadows.ts); needs `scatter`, which casts them. */
     groundShadows: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, scatter: true, groundShadows: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, scatter: true, forests: true, livingWater: true, groundShadows: true };
 
 function fromPage(): Features
 {

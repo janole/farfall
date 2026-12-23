@@ -342,6 +342,12 @@ export interface Scattered {
     through: Vec3;
 }
 
+/** Light scattered towards the eye, squeezed into 0-1. */
+export function exposed(light: Vec3): Vec3
+{
+    return vec3(1).sub(exp(light.negate()));
+}
+
 /** The air between the camera and a distance (radii) along a view ray, or along all of it when left out. */
 export function airTo(direction: Vec3, distance?: Float): Scattered
 {

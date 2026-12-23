@@ -1,30 +1,51 @@
-import { abs, clamp, cross, float, floor, log2, max, normalGeometry, normalize, texture, vec2, vec3, vec4 } from "three/tsl";
-import type { BufferGeometry, Node, Texture } from "three/webgpu";
-import { BufferAttribute, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicNodeMaterial, OrthographicCamera, RenderTarget, Scene, Vector3 } from "three/webgpu";
+import { abs, clamp, cross, Discard, float, floor, Fn, log2, max, normalGeometry, normalize, texture, vec2, vec3, vec4 } from "three/tsl";
+import type { BufferGeometry, Material, Node, Texture } from "three/webgpu";
+import { DoubleSide, FrontSide, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicNodeMaterial, OrthographicCamera, RenderTarget, Scene, Vector3 } from "three/webgpu";
 
 import { bakeInto } from "../renderer.ts";
 
 // Impostor cards: what an object looks like from many sides, baked once at the start into one
 // texture, so a far object is two triangles. Each shape has a square of views from the upper
 // half of the sphere round it, laid out as a hemi-octahedron; a view holds the object's
-// normals, not its light, so a card is lit like the mesh it stands for. A card takes the view
+// normals and, for what has a skin, its colours, not its light, so a card is lit like the mesh it stands for. A card takes the view
 // nearest to where the camera is and lies square to it.
 
 /** Views along a shape's side of the atlas; even, so none looks straight down, where a card has no upright. */
 const views = 8;
-/** Texels along a view's side, and the share of it the unit sphere round the object fills; the rest keeps the views apart in the coarser mipmaps. */
-const viewTexels = 32;
+/** The share of a view's side the unit sphere round the object fills; the rest keeps the views apart in the coarser mipmaps. */
 const filled = 0.84;
-/** The coarsest mipmap in which views don't run into each other. */
-const coarsest = 2;
+/** Texels along a view's side in the coarsest mipmap that is read: in smaller ones views run into each other. */
+const leastTexels = 8;
+/** What a skin covers less of than this is left out, meshes and shadows included. */
+export const cutout = 0.32;
 
 type Float = Node<"float">;
 type Vec2 = Node<"vec2">;
 type Vec3 = Node<"vec3">;
 
+/** A shape's own colouring at a pixel, from its geometry's attributes. */
+export interface Skin {
+    colour: Vec3;
+    /** How much of the pixel there is, cut out at `cutout`. */
+    cover: Float;
+    /** 1 on leaves, 0 on wood. */
+    leaf: Float;
+}
+
+/** A shape to bake, which fits into a unit sphere, and its skin if it isn't all of one stuff. */
+export interface BakedShape {
+    geometry: BufferGeometry;
+    skin?: () => Skin;
+}
+
 /** The baked views of a number of shapes. */
 export interface Atlas {
-    texture: Texture;
+    /** The normals, and the cover as alpha. */
+    normals: Texture;
+    /** The skins' colours, as their square roots, and the leaves' share as alpha. */
+    colours: Texture | null;
+    /** Texels along a view's side. */
+    texels: number;
     /** Shapes along its side. */
     side: number;
 }
@@ -37,55 +58,62 @@ function viewDirection(column: number, row: number): Vector3
     return new Vector3(x, 1 - Math.abs(x) - Math.abs(z), z).normalize();
 }
 
-// Every view of a shape as one mesh, laid out on the atlas in units of views, near sides towards +z.
-function viewSheet(shape: BufferGeometry, left: number, bottom: number): BufferGeometry
+// Every view of a shape, laid out on the atlas in units of views, near sides towards +z.
+function viewSheet({ geometry }: BakedShape, material: Material, left: number, bottom: number): InstancedMesh
 {
-    const sheet = shape.clone();
-    const [positions, normals] = [shape.getAttribute("position"), shape.getAttribute("normal")];
-    const index = shape.index;
-    if (!index) {throw new Error("A shape to bake needs an index.");}
-    const total = views * views;
-    const [laid, turned, corners] = [new Float32Array(total * positions.count * 3), new Float32Array(total * positions.count * 3), new Uint32Array(total * index.count)];
-    const at = new Vector3();
-    for (let view = 0; view < total; view++)
+    const sheet = new InstancedMesh(geometry, material, views * views);
+    const place = new Matrix4();
+    for (let view = 0; view < views * views; view++)
     {
         const [column, row] = [view % views, Math.floor(view / views)];
         const towards = viewDirection(column, row);
         const right = new Vector3(0, 1, 0).cross(towards).normalize();
-        const up = towards.clone().cross(right);
-        const first = view * positions.count;
-        for (let n = 0; n < positions.count; n++)
-        {
-            at.fromBufferAttribute(positions, n);
-            laid.set([left + column + 0.5 + at.dot(right) * filled / 2, bottom + row + 0.5 + at.dot(up) * filled / 2, at.dot(towards)], (first + n) * 3);
-            turned.set(at.fromBufferAttribute(normals, n).toArray(), (first + n) * 3);
-        }
-        for (let n = 0; n < index.count; n++) {corners[view * index.count + n] = first + index.getX(n);}
+        place.makeBasis(right, towards.clone().cross(right), towards).transpose().scale(new Vector3().setScalar(filled / 2));
+        place.setPosition(left + column + 0.5, bottom + row + 0.5, 0);
+        sheet.setMatrixAt(view, place);
     }
-    sheet.setAttribute("position", new BufferAttribute(laid, 3));
-    sheet.setAttribute("normal", new BufferAttribute(turned, 3));
-    sheet.setIndex(new BufferAttribute(corners, 1));
+    sheet.frustumCulled = false;
     return sheet;
 }
 
-/** Bakes the views of shapes that fit into a unit sphere; needs the renderer to have started. */
-export function bakeAtlas(shapes: readonly BufferGeometry[]): Atlas
+/** Bakes the views of shapes, `texels` along a view's side; needs the renderer to have started. */
+export function bakeAtlas(shapes: readonly BakedShape[], texels: number): Atlas
 {
     const side = Math.ceil(Math.sqrt(shapes.length));
     const width = side * views;
-    const target = new RenderTarget(width * viewTexels, width * viewTexels, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
-    const material = new MeshBasicNodeMaterial({ fog: false });
-    material.colorNode = vec4(normalGeometry.mul(0.5).add(0.5), 1);
-    const sheets = new Scene();
-    const laid = shapes.map((shape, n) => new Mesh(viewSheet(shape, n % side * views, Math.floor(n / side) * views), material));
-    sheets.add(...laid);
     const from = new OrthographicCamera(0, width, width, 0, 1, 5);
     from.position.z = 3;
     from.updateMatrixWorld();
-    bakeInto(target, sheets, from);
-    for (const { geometry } of laid) {geometry.dispose();}
-    material.dispose();
-    return { texture: target.texture, side };
+    const bake = (paint: (skin: Skin | null) => Node<"vec4">): Texture =>
+    {
+        const target = new RenderTarget(width * texels, width * texels, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
+        const sheets = new Scene();
+        const laid = shapes.map((shape, n) =>
+        {
+            const material = new MeshBasicNodeMaterial({ fog: false, side: shape.skin ? DoubleSide : FrontSide });
+            material.colorNode = Fn(() =>
+            {
+                const skin = shape.skin?.() ?? null;
+                if (skin) {Discard(skin.cover.lessThan(cutout));}
+                return paint(skin);
+            })();
+            return viewSheet(shape, material, n % side * views, Math.floor(n / side) * views);
+        });
+        sheets.add(...laid);
+        bakeInto(target, sheets, from);
+        for (const sheet of laid)
+        {
+            (sheet.material as Material).dispose();
+            sheet.dispose();
+        }
+        return target.texture;
+    };
+    return {
+        normals: bake(() => vec4(normalGeometry.normalize().mul(0.5).add(0.5), 1)),
+        colours: shapes.some(({ skin }) => skin) ? bake(skin => skin ? vec4(skin.colour.sqrt(), skin.leaf) : vec4(0)) : null,
+        texels,
+        side,
+    };
 }
 
 /** The corner of a card in an object's own frame, in its radii, and where on the atlas it reads. */
@@ -107,16 +135,21 @@ export function cardCorner({ side }: Atlas, corner: Vec2, towardsCamera: Vec3, s
     const right = normalize(cross(vec3(0, 1, 0), towards)).toVar();
     const up = cross(towards, right);
     const square = vec2(shape.mod(side), floor(shape.div(side))).mul(views);
+    const on = square.add(place).add(corner.mul(0.5).add(0.5)).div(side * views);
     return {
         offset: right.mul(corner.x).add(up.mul(corner.y)).div(filled),
-        at: square.add(place).add(corner.mul(0.5).add(0.5)).div(side * views),
+        // A drawn texture is read from its top down.
+        at: vec2(on.x, on.y.oneMinus()),
     };
 }
 
 /** What a card shows at a point of the atlas: the object's normal in its own frame, and how much of the pixel it covers; `wide` is the object's width on the screen in pixels. */
-export function readCard(atlas: Atlas, at: Vec2, wide: Float): { normal: Vec3; cover: Float }
+export function readCard(atlas: Atlas, at: Vec2, wide: Float): Skin & { normal: Vec3 }
 {
-    const level = clamp(log2(float(viewTexels).div(max(wide, 1))), 0, coarsest);
-    const read = texture(atlas.texture, at).level(level);
-    return { normal: normalize(read.xyz.div(max(read.a, 0.01)).mul(2).sub(1)), cover: read.a };
+    const level = clamp(log2(float(atlas.texels).div(max(wide, 1))), 0, Math.log2(atlas.texels / leastTexels)).toVar();
+    const read = texture(atlas.normals, at).level(level).toVar();
+    // What is beside the object is all zeros, so dividing by the cover takes it out again.
+    const whole = max(read.a, 0.01);
+    const skin = atlas.colours ? texture(atlas.colours, at).level(level).div(whole).toVar() : vec4(0);
+    return { normal: normalize(read.xyz.div(whole).mul(2).sub(1)), cover: read.a, colour: skin.rgb.mul(skin.rgb), leaf: skin.a };
 }

@@ -34,18 +34,26 @@ function density(terrain: Terrain, spot: Spot): number
     return Math.min(1, bare) * (1 - spot.cleared) * cover(terrain, spot.at) * (1 - smoothstep(0.8, 1.2, spot.steepness));
 }
 
+const shapes = 4;
+
 /** Boulders and stones on every planet, in four shapes. */
 export const rocks: ScatterLayer = {
     seed: 0x72_6f_63_6b,
     classes: [
-        { radius: [0.4, 1.2], tile: 230 },
-        { radius: [1.2, 4], tile: 460 },
-        { radius: [4, 14], tile: 1840 },
+        { radius: [0.4, 1.2], tile: 230, share: 1 },
+        { radius: [1.2, 4], tile: 460, share: 1 },
+        { radius: [4, 14], tile: 1840, share: 1 },
     ],
-    shapes: 4,
+    shapes,
+    // Rocks are wider than they are tall.
+    rest: 0.7,
+    rings: { near: 42, mid: 200, card: 700 },
+    casts: { within: 900, radii: 260 },
     cover,
     density,
-    place: (_terrain, { steepness, biome }) => ({
+    place: (_terrain, { steepness, biome }, roll) => ({
+        shape: Math.floor(roll * shapes),
+        size: 1,
         sunk: 0.45 + 0.35 * Math.min(1, steepness),
         lean: 1,
         frost: biome ? 1 - smoothstep(0.05, 0.16, biome.temperature) : 0,

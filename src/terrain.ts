@@ -160,7 +160,7 @@ export function makeTerrain(params: TerrainParams): Terrain
         [order[i], order[j]] = [order[j] ?? 0, order[i] ?? 0];
     }
     for (let i = 0; i < 512; i++) {perm[i] = order[i & 255] ?? 0;}
-    const offsets = Array.from({ length: 80 }, () => 1000 * next());
+    const offsets = Array.from({ length: 100 }, () => 1000 * next());
     const low = params.kind === "moon" ? -5000 : params.kind === "desert" ? -4500 : -2500;
     const heightRange = { min: Math.max(low * params.relief, params.seaLevel ?? -Infinity), max: 9500 * params.relief };
     return { ...params, heightRange, finestSpacing: levelSpacing(params.radius, maxLevel), perm, offsets, groundwork: null };

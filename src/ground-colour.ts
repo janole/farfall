@@ -5,7 +5,7 @@ import { Color } from "three/webgpu";
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import type { Relief } from "./relief.ts";
-import { earthClimate } from "./surface.ts";
+import { earthClimate, woods } from "./surface.ts";
 import type { Terrain } from "./terrain.ts";
 import { wind } from "./terrain.ts";
 
@@ -25,9 +25,15 @@ export interface GroundColour {
     water: Float;
     /** 1 on open water, 0 on land and ice. */
     sea: Float;
+    /** How much of a forest's ground it is, 0 to 1, and how wet, on the climate's scale. */
+    wooded: Float;
+    moisture: Float;
+    /** The ground's colour without any water over it. */
+    bed: Vec3;
 }
 
-function tone(role: Role): Vec3
+/** A palette role as a colour in a shader. */
+export function tone(role: Role): Vec3
 {
     const { r, g, b } = new Color(color(role));
     return vec3(r, g, b);
@@ -105,20 +111,31 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): Groun
     const land = new Paint("dryland");
     land.lay("savanna", smoothstep(0.26, 0.36, moisture));
     land.lay("grassland", smoothstep(0.42, 0.5, moisture));
-    land.lay("forest", smoothstep(0.57, 0.66, moisture));
-    land.lay("taiga", smoothstep(0.5, 0.38, temperature).mul(smoothstep(0.38, 0.47, moisture)));
-    land.lay("tundra", smoothstep(0.29, 0.2, temperature));
+    const forest = smoothstep(...woods.forest, moisture).toVar();
+    const taiga = smoothstep(...woods.taiga.cold, temperature).mul(smoothstep(...woods.taiga.wet, moisture)).toVar();
+    const tundra = smoothstep(...woods.tundra, temperature).toVar();
+    land.lay("forest", forest);
+    land.lay("taiga", taiga);
+    land.lay("tundra", tundra);
     // Sand in some bays and not in others; a beach narrower than a pixel only tints it.
     const sandy = smoothstep(0.02, -0.06, crease).toVar();
     land.lay("beach", smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(clamp(float(2).div(pixel), 0, 1)).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, length(relief.tilt)).oneMinus()));
-    land.lay("rock", steep.max(smoothstep(2600, 4200, altitude).mul(0.8)));
+    const bare = steep.max(smoothstep(2600, 4200, altitude).mul(0.8)).toVar();
+    land.lay("rock", bare);
     land.lay("snow", smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()));
+    const wooded = forest.max(taiga).mul(tundra.oneMinus()).mul(bare.oneMinus());
 
     const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, moisture, bed: land.colour };
+}
+
+// Ground on a body without water or woods.
+function dry(colour: Vec3): GroundColour
+{
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), moisture: float(0), bed: colour };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on
@@ -130,7 +147,7 @@ function moon(relief: Relief): GroundColour
     paint.lay("moonRock", steepness(relief.tilt).mul(0.5));
     paint.lay("moonEjecta", relief.crater.max(0).mul(0.85));
     const shade = relief.crater.min(0).mul(0.25).add(relief.climate.mul(0.25)).add(1);
-    return { colour: paint.colour.mul(shade), water: float(-1000), sea: float(0) };
+    return dry(paint.colour.mul(shade));
 }
 
 // The desert planet: rust-red sand, butterscotch dust on the high plains, pale dune crests, canyon
@@ -157,7 +174,7 @@ function desert(terrain: Terrain, up: Vec3, relief: Relief): GroundColour
     paint.lay("desertDark", smoothstep(0.6, 1, canyon).mul(steep.oneMinus()));
     const lat = latitude(terrain, up).add(crease.mul(0.05)).add(climate.mul(0.03));
     paint.lay("desertFrost", smoothstep(0.936, 0.944, lat).mul(steep.mul(0.6).oneMinus()));
-    return { colour: paint.colour.mul(climate.mul(0.2).add(crease.mul(0.5)).add(1)), water: float(-1000), sea: float(0) };
+    return dry(paint.colour.mul(climate.mul(0.2).add(crease.mul(0.5)).add(1)));
 }
 
 /** A pixel's ground colour by its body's kind; `fields` is the home planet's second climate field. */

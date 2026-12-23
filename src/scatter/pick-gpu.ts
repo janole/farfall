@@ -5,7 +5,7 @@ import { IndirectStorageBufferAttribute, StorageBufferAttribute, Vector4 } from 
 import { readBuffer, runCompute } from "../renderer.ts";
 import type { ObjectNodes, Picker } from "./picker.ts";
 import type { DrawList, PickView, Way } from "./rings.ts";
-import { casts, farthest, firstList, lists, overlap, pageCount, ringEnds, storeRoom } from "./rings.ts";
+import { farthest, firstList, firstShapes, layerRings, lists, overlap, pageCount, storeRoom } from "./rings.ts";
 import { looksSteps, objectFloats, tileCapacity } from "./tiles.ts";
 
 // Picks what to draw with a compute shader, on WebGPU: every loaded object is looked at once a
@@ -18,6 +18,12 @@ import { looksSteps, objectFloats, tileCapacity } from "./tiles.ts";
 const drawArgs = 5;
 /** The planes of the view that are tested: its four sides, which meet in the camera, so what is behind it fails them too. */
 const planeCount = 4;
+
+/** A number of each layer's, for the layer a shape belongs to. */
+function byLayer(shape: Node<"uint">, values: readonly number[]): Node<"float">
+{
+    return values.slice(1).reduce<Node<"float">>((chosen, value, n) => shape.greaterThanEqual(firstShapes[n + 1] ?? 0).select(float(value), chosen), float(values[0] ?? 0));
+}
 
 /** Makes the picker for WebGPU. */
 export function makeGpuPicker(): Picker
@@ -45,27 +51,29 @@ export function makeGpuPicker(): Picker
         const centre = page.xyz.add(object.xyz).toVar();
         const away = centre.length().toVar();
         const radii = away.div(object.w).toVar();
-        If(radii.greaterThan(ringEnds.card).or(away.greaterThan(farthest)), () => { Return(); });
         const shape = storeNode.element(instanceIndex.mul(2).add(1)).w.div(looksSteps * looksSteps).floor().toUint().toVar();
+        If(radii.greaterThan(byLayer(shape, layerRings.map(({ card }) => card))).or(away.greaterThan(farthest)), () => { Return(); });
+        const nearEnd = byLayer(shape, layerRings.map(({ near }) => near)).toVar();
+        const midEnd = byLayer(shape, layerRings.map(({ mid }) => mid)).toVar();
         const add = (way: Way): void =>
         {
             const first = firstList(way);
-            const { start, room, shape: single } = lists[first] as DrawList;
-            const which = single === null ? uint(0) : shape;
+            const { start, room } = lists[first] as DrawList;
+            const which = way === "card" ? byLayer(shape, layerRings.map((_, layer) => layer)).toUint() : shape;
             const count = argsNode.element(which.add(first).mul(drawArgs).add(1));
             const slot = atomicAdd(count, uint(1)).toVar() as unknown as Node<"uint">;
             If(slot.lessThan(room), () => { pickedNode.element(which.mul(room).add(start).add(slot)).assign(instanceIndex.add(0)); })
                 .Else(() => { atomicSub(count, uint(1)); });
         };
-        If(casting.greaterThan(0).and(away.lessThan(casts.within)).and(radii.lessThan(casts.radii)), () => { add("cast"); });
+        If(casting.greaterThan(0).and(away.lessThan(byLayer(shape, layerRings.map(({ casts }) => casts.within)))).and(radii.lessThan(byLayer(shape, layerRings.map(({ casts }) => casts.radii)))), () => { add("cast"); });
         Loop(planeCount, ({ i }) =>
         {
             const plane = planeNodes.element(i) as unknown as Node<"vec4">;
             If(dot(plane.xyz, centre).add(plane.w).lessThan(object.w.negate()), () => { Return(); });
         });
-        If(radii.lessThan(ringEnds.near * (1 + overlap)), () => { add("near"); });
-        If(radii.greaterThan(ringEnds.near * (1 - overlap)).and(radii.lessThan(ringEnds.mid * (1 + overlap))), () => { add("mid"); });
-        If(radii.greaterThan(ringEnds.mid * (1 - overlap)), () => { add("card"); });
+        If(radii.lessThan(nearEnd.mul(1 + overlap)), () => { add("near"); });
+        If(radii.greaterThan(nearEnd.mul(1 - overlap)).and(radii.lessThan(midEnd.mul(1 + overlap))), () => { add("mid"); });
+        If(radii.greaterThan(midEnd.mul(1 - overlap)), () => { add("card"); });
     })().computeKernel([64]);
 
     return {

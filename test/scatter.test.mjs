@@ -4,9 +4,12 @@ import { test } from "node:test";
 import { fieldReach } from "../src/settlements/layout.ts";
 import { settlementsOf } from "../src/settlements/settled.ts";
 import { angleBetween, siteCells, siteRoom, unit } from "../src/settlements/sites.ts";
-import { ringEnds } from "../src/scatter/rings.ts";
 import { rocks } from "../src/scatter/rocks.ts";
 import { buildTile, layers, looksSteps, objectFloats, packLooks, tileCapacity, tilesNear } from "../src/scatter/tiles.ts";
+import { firstShapes } from "../src/scatter/rings.ts";
+import { treeKinds, trees } from "../src/scatter/trees.ts";
+import { undergrowth, undergrowthKinds } from "../src/scatter/undergrowth.ts";
+import { biomeAt } from "../src/surface.ts";
 import { groundHeight, planets } from "../src/system.ts";
 import { surfaceAt } from "../src/terrain.ts";
 
@@ -85,7 +88,7 @@ test("a mountain region holds over 100,000 rocks", () =>
     let objects = 0;
     layers[0].classes.forEach(({ radius }, size) =>
     {
-        const tiles = tilesNear(home.radius, home.index, 0, size, mountains, radius[1] * ringEnds.card);
+        const tiles = tilesNear(home.radius, home.index, 0, size, mountains, radius[1] * layers[0].rings.card);
         const sample = tiles.filter((_, n) => n % 6 === 0);
         objects += sample.reduce((sum, tile) => sum + buildTile(home.terrain, tile).count, 0) / sample.length * tiles.length;
     });
@@ -121,4 +124,63 @@ test("nothing lies in water or among a settlement's fields", () =>
         }
     }
     assert.ok(seen > 0);
+});
+
+/** Temperate forest by a lake, taiga, mountain ground at the treeline and savanna. */
+const places = { forest: [-0.0113, 0.9998, -0.0198], taiga: [0.01837, 0.99971, 0.01549], treeline: [-0.0442, 0.99864, 0.02752], savanna: [-0.04194, 0.99387, -0.10233] };
+const plantLayers = { trees: layers.indexOf(trees), undergrowth: layers.indexOf(undergrowth) };
+
+const normalized = v => v.map(c => c / Math.hypot(...v));
+
+/** The plants of a size class on the nine tiles nearest a place, each with its kind's name. */
+function plantsAt(place, name, size)
+{
+    const layer = plantLayers[name];
+    const names = name === "trees" ? treeKinds.flatMap(([kind, count]) => Array.from({ length: count }, () => kind)) : undergrowthKinds;
+    return tilesNear(home.radius, home.index, layer, size, normalized(place), 1500).slice(0, 9)
+        .flatMap(tile => objectsOf(buildTile(home.terrain, tile)))
+        .map(plant => ({ ...plant, kind: names[Math.floor(plant.looks / looksSteps ** 2) - firstShapes[layer]] }));
+}
+
+test("trees stand on dry ground below the treeline, with their feet in it", () =>
+{
+    const standing = Object.values(places).flatMap(place => plantsAt(place, "trees", 1));
+    assert.ok(standing.length > 2000);
+    for (const { at, radius } of standing)
+    {
+        const direction = normalized([at.x, at.y, at.z]);
+        const { depth, height } = surfaceAt(home.terrain, ...direction, home.terrain.finestSpacing);
+        const foot = Math.hypot(at.x, at.y, at.z) - trees.rest * radius - home.radius - height;
+        assert.ok(depth < 0);
+        assert.ok(foot < 0.05 && foot > -0.05 * radius, `${foot} m over the ground`);
+        assert.ok(biomeAt(home.terrain, ...direction, height - home.terrain.seaLevel).temperature > 0.19);
+    }
+});
+
+test("each climate has its own trees, thick in forests and thin on the savanna", () =>
+{
+    const found = Object.fromEntries(Object.entries(places).map(([name, place]) => [name, plantsAt(place, "trees", 0)]));
+    const share = (name, ...kinds) => found[name].filter(({ kind }) => kinds.includes(kind)).length / found[name].length;
+    assert.ok(share("forest", "oak", "birch", "pine") === 1 && share("forest", "oak") > 0.4);
+    assert.ok(share("taiga", "spruce", "pine") > 0.7);
+    assert.ok(share("savanna", "acacia") > 0.9);
+    assert.ok(found.savanna.length > 0 && found.savanna.length < found.taiga.length / 5);
+});
+
+test("bilberry grows under trees and straw where it is dry", () =>
+{
+    const kinds = name => new Set(plantsAt(places[name], "undergrowth", 0).map(({ kind }) => kind));
+    assert.ok(kinds("taiga").has("bilberry") && !kinds("taiga").has("straw"));
+    assert.ok(kinds("savanna").has("straw") && !kinds("savanna").has("bilberry"));
+});
+
+test("only the home planet has plants", () =>
+{
+    for (const body of planets.slice(1))
+    {
+        for (const layer of Object.values(plantLayers))
+        {
+            for (const tile of tilesNear(body.radius, body.index, layer, 0, [0, 1, 0], 500)) {assert.equal(buildTile(body.terrain, tile).count, 0);}
+        }
+    }
 });

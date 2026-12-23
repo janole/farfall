@@ -1,5 +1,4 @@
-import type { Material } from "three/webgpu";
-import { BufferAttribute, BufferGeometry, Frustum, Mesh, Vector3 } from "three/webgpu";
+import { BufferGeometry, Frustum, Mesh, Vector3 } from "three/webgpu";
 
 import { features } from "../features.ts";
 import { referenceBody } from "../flight.ts";
@@ -11,16 +10,17 @@ import { shadowLayer, updateShadows } from "../shadows.ts";
 import type { Planet } from "../system.ts";
 import { groundHeight, relative, sun } from "../system.ts";
 import type { WorldVec } from "../world.ts";
-import { bakeAtlas } from "./cards.ts";
-import { makeCardLook, makeCastLook, makeMeshLook, setSurroundings } from "./look.ts";
+import { setSurroundings } from "./look.ts";
 import { makeCpuPicker } from "./pick-cpu.ts";
 import { makeGpuPicker } from "./pick-gpu.ts";
 import type { Picker } from "./picker.ts";
-import type { DrawList, Way } from "./rings.ts";
-import { casts, farthest, lists, pageCount, ringEnds, ways } from "./rings.ts";
-import { rockShapes } from "./rock-shapes.ts";
+import type { Way } from "./rings.ts";
+import { castsWithin, farthest, lists, pageCount, ways } from "./rings.ts";
+import { makeRockLook } from "./rock-look.ts";
 import type { TileData, TileRequest } from "./tiles.ts";
 import { layers, tilesNear } from "./tiles.ts";
+import { makeTreeLook } from "./tree-look.ts";
+import { makeUndergrowthLook } from "./undergrowth-look.ts";
 
 // What lies about on the planet nearest the camera, the `scatter` feature. Tiles of objects
 // (src/scatter/tiles.ts) are asked for round the camera, each size class out to where its largest
@@ -39,12 +39,14 @@ export interface ScatterStats {
     worstBuildMs: number;
     /** Objects each way of drawing took in the last frame. */
     drawn: Record<Way, number>;
+    /** The same by layer, in the order of src/scatter/tiles.ts. */
+    byLayer: Record<Way, number>[];
     /** Their triangles, the shadows' counted once. */
     triangles: number;
 }
 
 /** Tiles asked for at a time: few, as the ground's patches wait for the same worker. */
-const inFlight = 2;
+const inFlight = 4;
 /** The tiles wanted are worked out again once the camera has moved this far, in metres. */
 const surveyStep = 40;
 /** Tiles are kept until they are this much further away than where they are asked for. */
@@ -78,45 +80,24 @@ let shown = true;
 const meshes: Mesh[] = [];
 const listTriangles: number[] = [];
 
-function makeSquare(): BufferGeometry
-{
-    const corners = [-1, -1, 1, -1, -1, 1, 1, 1];
-    const square = new BufferGeometry();
-    // The place is worked out from the corner; three.js wants a position to count vertices by.
-    square.setAttribute("position", new BufferAttribute(new Float32Array(12), 3));
-    square.setAttribute("normal", new BufferAttribute(new Float32Array(12), 3));
-    square.setAttribute("corner", new BufferAttribute(new Float32Array(corners), 2));
-    square.setIndex([0, 1, 2, 2, 1, 3]);
-    return square;
-}
-
 /** Makes what draws the scatter; call once the renderer has started. */
 export function startScatter(backend: Backend): void
 {
     if (!features.scatter) {return;}
     const pick = backend === "webgpu" ? makeGpuPicker() : makeCpuPicker();
-    const shapes = rockShapes();
-    const atlas = bakeAtlas(shapes.map(({ near }) => near));
-    const square = makeSquare();
-    const drawnAs = (list: DrawList): { geometry: BufferGeometry; material: Material } =>
-    {
-        const objects = pick.objects(list);
-        const shape = shapes[list.shape ?? -1];
-        if (!shape) {return { geometry: square, material: makeCardLook(objects, atlas) };}
-        if (list.way === "cast") {return { geometry: shape.mid, material: makeCastLook(objects) };}
-        const ring = list.way === "near" ? "near" : "mid";
-        return { geometry: shape[ring], material: makeMeshLook(objects, ring) };
-    };
+    const looks = [makeRockLook, makeTreeLook, makeUndergrowthLook].slice(0, layers.length).map(make => make());
     lists.forEach((list, n) =>
     {
-        const { geometry, material } = drawnAs(list);
+        const look = looks[list.layer];
+        if (!look) {return;}
+        const { geometry, material, shaded } = look.draw(pick.objects(list), list.way, list.shape);
         // Each list has a geometry of its own, over the shape's own vertices, as its draw arguments hang on it.
         const own = new BufferGeometry();
         own.setIndex(geometry.index);
         for (const [name, buffer] of Object.entries(geometry.attributes)) {own.setAttribute(name, buffer);}
         const mesh = new Mesh(pick.instanced(own, n), material);
         mesh.frustumCulled = false;
-        mesh.receiveShadow = features.groundShadows && (list.way === "near" || list.way === "mid");
+        mesh.receiveShadow = features.groundShadows && shaded;
         mesh.castShadow = list.way === "cast";
         if (mesh.castShadow) {mesh.layers.set(shadowLayer);}
         listTriangles.push((geometry.index?.count ?? 0) / 3);
@@ -168,13 +149,14 @@ function survey(body: Planet): void
     const away = Math.hypot(at.x, at.y, at.z);
     const below: [number, number, number] = [at.x / away, at.y / away, at.z / away];
     const height = Math.max(0, away - body.radius - groundHeight(body, eye));
-    const near = (share: number): TileRequest[] => layers.flatMap((layer, l) => layer.classes.flatMap(({ radius }, size) =>
+    const near = (share: number): TileRequest[][] => layers.flatMap((layer, l) => layer.classes.map(({ radius }, size) =>
     {
-        const seen = Math.min(farthest, radius[1] * ringEnds.card);
+        const seen = Math.min(farthest, radius[1] * layer.rings.card);
         return height < seen ? tilesNear(body.radius, body.index, l, size, below, Math.sqrt(seen * seen - height * height) * share) : [];
     }));
-    wanted = near(1);
-    const kept = new Set(near(keepTo).map(({ key }) => key));
+    // Every size class comes in from near to far at the same time.
+    wanted = near(1).flatMap(list => list.map((tile, n) => ({ tile, turn: n / list.length }))).sort((a, b) => a.turn - b.turn).map(({ tile }) => tile);
+    const kept = new Set(near(keepTo).flat().map(({ key }) => key));
     for (const [key, tile] of tiles) {if (!kept.has(key)) {forget(key, tile);}}
 }
 
@@ -214,7 +196,7 @@ export function updateScatter(): void
     const light = relative(body, sun.position);
     up.set(at.x, at.y, at.z).normalize();
     setSurroundings(body.terrain.kind, up, sunwards.set(light.x, light.y, light.z).normalize());
-    const shadows = features.groundShadows && shown && nearest < casts.within;
+    const shadows = features.groundShadows && shown && nearest < castsWithin;
     updateShadows(shadows);
     picker.pick({ pages, used, frustum: viewFrustum(frustum), reach, shadows });
     for (const mesh of meshes) {mesh.visible = shown && used > 0;}
@@ -230,14 +212,16 @@ export function setScatter(on: boolean): void
 export async function scatterStats(): Promise<ScatterStats>
 {
     const counts = await picker?.counts() ?? [];
-    const drawn = Object.fromEntries(ways.map(way => [way, lists.reduce((sum, list, n) => sum + (list.way === way ? counts[n] ?? 0 : 0), 0)])) as Record<Way, number>;
+    const took = (layer?: number): Record<Way, number> => Object.fromEntries(ways.map(way => [way, lists.reduce((sum, list, n) =>
+        sum + (list.way === way && list.layer === (layer ?? list.layer) ? counts[n] ?? 0 : 0), 0)])) as Record<Way, number>;
     return {
         objects: [...tiles.values()].reduce((sum, { count }) => sum + count, 0),
         tiles: tiles.size,
         waiting: picker ? wanted.filter(({ key }) => !tiles.has(key)).length : 0,
         meanBuildMs: built.mean,
         worstBuildMs: built.worst,
-        drawn,
+        drawn: took(),
+        byLayer: layers.map((_, layer) => took(layer)),
         triangles: counts.reduce((sum, count, n) => sum + count * (listTriangles[n] ?? 0), 0),
     };
 }

@@ -4,14 +4,18 @@ import { DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Sp
 
 import type { ObjectNodes, Picker } from "./picker.ts";
 import type { PickView } from "./rings.ts";
-import { casts, farthest, firstList, lists, overlap, ringEnds, storeRoom } from "./rings.ts";
+import { castsWithin, farthest, firstList, layerRings, lists, overlap, shapeLayers, storeRoom } from "./rings.ts";
 import { looksSteps, objectFloats, tileCapacity } from "./tiles.ts";
 
 // Picks what to draw on the CPU, for WebGL 2: the same tests as src/scatter/pick-gpu.ts, with whole
 // tiles left out first, and each list's objects written into instanced attributes.
 
-const [nearTo, midFrom] = [ringEnds.near * (1 + overlap), ringEnds.near * (1 - overlap)];
-const [midTo, cardFrom] = [ringEnds.mid * (1 + overlap), ringEnds.mid * (1 - overlap)];
+/** Where the rings of each shape start and end, overlaps included, in radii. */
+const shapeRings = shapeLayers.map(layer =>
+{
+    const { near = 0, mid = 0, card = 0, casts = { within: 0, radii: 0 } } = layerRings[layer] ?? {};
+    return { layer, nearTo: near * (1 + overlap), midFrom: near * (1 - overlap), midTo: mid * (1 + overlap), cardFrom: mid * (1 - overlap), end: card, casts };
+});
 
 /** A list's instanced attributes and the geometry that draws them. */
 interface Filled {
@@ -60,13 +64,15 @@ export function makeCpuPicker(): Picker
             const radius = store[offset + 3] ?? 1;
             const away = Math.sqrt(x * x + y * y + z * z);
             const radii = away / radius;
-            if (radii > ringEnds.card || away > farthest) {continue;}
             const shape = Math.floor((store[offset + 7] ?? 0) / (looksSteps * looksSteps));
+            const rings = shapeRings[shape];
+            if (!rings || radii > rings.end || away > farthest) {continue;}
+            const { layer, nearTo, midFrom, midTo, cardFrom, casts } = rings;
             if (casting && away < casts.within && radii < casts.radii) {put(starts.cast + shape, x, y, z, offset, growth);}
             if (!seen || !inside && planes.some(({ normal, constant }) => normal.x * x + normal.y * y + normal.z * z + constant < -radius)) {continue;}
             if (radii < nearTo) {put(starts.near + shape, x, y, z, offset, growth);}
             if (radii > midFrom && radii < midTo) {put(starts.mid + shape, x, y, z, offset, growth);}
-            if (radii > cardFrom) {put(starts.card, x, y, z, offset, growth);}
+            if (radii > cardFrom) {put(starts.card + layer, x, y, z, offset, growth);}
         }
     };
 
@@ -87,7 +93,7 @@ export function makeCpuPicker(): Picker
                 sphere.radius = reach;
                 const away = sphere.center.length() - reach;
                 const seen = away < farthest && view.frustum.intersectsSphere(sphere);
-                const casting = view.shadows && away < casts.within;
+                const casting = view.shadows && away < castsWithin;
                 if (!seen && !casting) {continue;}
                 const inside = seen && view.frustum.planes.every(plane => plane.distanceToPoint(sphere.center) > reach);
                 pickPage(page, view, seen, inside, casting);

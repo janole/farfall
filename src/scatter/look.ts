@@ -1,49 +1,58 @@
-import { attribute, cameraViewMatrix, cross, Discard, dot, float, floor, Fn, fract, fwidth, max, mix, normalGeometry, normalize, positionGeometry, property, renderGroup, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
-import type { Node } from "three/webgpu";
-import { Color, FrontSide, MeshBasicNodeMaterial, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
+import { cameraViewMatrix, cross, Discard, dot, floor, fract, max, renderGroup, smoothstep, sqrt, uniform, vec3, vec4 } from "three/tsl";
+import type { Material, Node } from "three/webgpu";
+import { BufferAttribute, BufferGeometry, Color, Vector3 } from "three/webgpu";
 
 import type { Role } from "../palette.ts";
 import { color } from "../palette.ts";
-import { dissolve, valueNoise } from "../pixel-noise.ts";
+import { dissolve } from "../pixel-noise.ts";
 import { canvas, focalLength } from "../renderer.ts";
 import type { SurfaceKind } from "../terrain.ts";
-import type { Atlas } from "./cards.ts";
-import { cardCorner, readCard } from "./cards.ts";
+import type { Rings, ScatterLayer } from "./layers.ts";
 import type { ObjectNodes } from "./picker.ts";
-import { overlap, ringEnds, shrinkFrom } from "./rings.ts";
+import type { Way } from "./rings.ts";
+import { overlap, shrinkFrom } from "./rings.ts";
 import { looksSteps } from "./tiles.ts";
 
-// The materials of scattered objects in TSL: one for meshes, one for cards and one that only casts
-// shadows. All read an object the same way (src/scatter/picker.ts) and are lit the same way, by
-// the scene's lights and haze and the ground's rule that nothing catches the sun beyond the sunset
-// line. Where two rings overlap each pixel shows one or the other, by the ground's own threshold.
+// What every scattered object's material shares, in TSL: how it reads its object
+// (src/scatter/picker.ts), where it stands and how it hands over from ring to ring. Where two rings
+// overlap each pixel shows one or the other, by the ground's own threshold. All are lit by the
+// scene's lights and haze, and by the ground's rule that nothing catches the sun beyond the sunset
+// line. Each layer has a look of its own: src/scatter/rock-look.ts, src/scatter/plant-look.ts.
 
 type Float = Node<"float">;
 type Vec3 = Node<"vec3">;
 type Vec4 = Node<"vec4">;
 
-/** Stone by kind of planet, and what lies on it in the cold. */
+/** Stone by kind of planet. */
 const stones: Record<SurfaceKind, Role> = { earth: "rock", moon: "moonRock", desert: "desertRock" };
 
-const stone = uniform(new Color()).setGroup(renderGroup);
-const snow = uniform(new Color(color("snow"))).setGroup(renderGroup);
+/** The stone of the planet the camera is at. */
+export const stone = uniform(new Color()).setGroup(renderGroup);
+/** What lies on things in the cold. */
+export const snow = uniform(new Color(color("snow"))).setGroup(renderGroup);
 /** Straight up at the camera; the objects are too near for it to be another there. */
-const upwards = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
-const toSun = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
+export const upwards = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
+/** The light that comes back from the ground and the sky onto a stone's shaded side, as a share of its colour; none without air. */
+export const skyFill = uniform(0).setGroup(renderGroup);
+/** The unit direction to the sun at the camera. */
+export const toSun = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
+/** How light the sky is, 0 in the night to 1 by day. */
+export const daylight = smoothstep(-0.08, 0.3, dot(upwards, toSun));
 /** The camera's focal length in device pixels. */
-const focal = uniform(1).setGroup(renderGroup);
+export const focal = uniform(1).setGroup(renderGroup);
 
 /** Sets what every material goes by in a frame: the kind of ground, and the unit directions up and to the sun at the camera. */
 export function setSurroundings(kind: SurfaceKind, up: Vector3, sunwards: Vector3): void
 {
     focal.value = focalLength() * canvas.width / Math.max(canvas.clientWidth, 1);
     stone.value.set(color(stones[kind]));
+    skyFill.value = kind === "moon" ? 0 : 0.06;
     upwards.value.copy(up);
     toSun.value.copy(sunwards);
 }
 
 /** An object in the vertex shader. */
-interface Standing {
+export interface Standing {
     centre: Vec3;
     /** Its radius as drawn: less while it grows in and where it shrinks away. */
     radius: Float;
@@ -53,130 +62,84 @@ interface Standing {
     shape: Float;
     tint: Float;
     frost: Float;
-    /** The share of the sun that reaches it: none on ground that faces away, which it stands square to if it leans with it, nor beyond the sunset line. */
+    /** The share of the sun that reaches it: none beyond the sunset line, nor on a leaning one's ground where that faces away. */
     sunlit: Float;
 }
 
-function standing({ place, stance, growth }: ObjectNodes): Standing
+/** Reads an object of a layer; `leaning` ones are out of the sun where the ground they stand square to faces away from it. */
+export function standing({ place, stance, growth }: ObjectNodes, { rings, rest }: ScatterLayer, leaning: boolean): Standing
 {
     const [at, held] = [place.toVar(), stance.toVar()];
     const radii = at.xyz.length().div(at.w).toVar();
-    const shown = growth.mul(smoothstep(ringEnds.card, ringEnds.card * shrinkFrom, radii)).toVar();
+    const shown = growth.mul(smoothstep(rings.card, rings.card * shrinkFrom, radii)).toVar();
     const looks = held.w;
+    const day = smoothstep(-0.06, 0.02, dot(upwards, toSun));
     const turn = vec4(held.xyz, sqrt(max(dot(held.xyz, held.xyz).oneMinus(), 0))).toVar();
     return {
         // It sinks as it shrinks, so its foot stays on the ground.
-        centre: at.xyz.sub(upwards.mul(at.w.mul(shown.oneMinus()).mul(0.6))),
+        centre: at.xyz.sub(upwards.mul(at.w.mul(shown.oneMinus()).mul(rest))),
         radius: at.w.mul(shown),
         radii,
         turn,
         shape: floor(looks.div(looksSteps * looksSteps)),
         tint: fract(floor(looks.div(looksSteps)).div(looksSteps)),
         frost: fract(looks.div(looksSteps)),
-        sunlit: smoothstep(-0.06, 0.02, dot(upwards, toSun)).mul(smoothstep(-0.02, 0.22, dot(turned(turn, vec3(0, 1, 0)), toSun))),
+        sunlit: leaning ? day.mul(smoothstep(-0.02, 0.22, dot(turned(turn, vec3(0, 1, 0)), toSun))) : day,
     };
 }
 
-function turned(turn: Vec4, v: Vec3): Vec3
+/** A vector turned by a unit quaternion. */
+export function turned(turn: Vec4, v: Vec3): Vec3
 {
     return v.add(cross(turn.xyz, cross(turn.xyz, v).add(v.mul(turn.w))).mul(2));
 }
 
-function turnedBack(turn: Vec4, v: Vec3): Vec3
+/** A vector turned the other way. */
+export function turnedBack(turn: Vec4, v: Vec3): Vec3
 {
     return turned(vec4(turn.xyz.negate(), turn.w), v);
 }
 
 /** How far a ring has given way to the next at a distance in radii, 0 to 1. */
-function past(end: number, radii: Float): Float
+export function past(end: number, radii: Float): Float
 {
     return smoothstep(end * (1 - overlap), end * (1 + overlap), radii);
 }
 
-// Worked out with the colour and read by the light after it.
-const surfaceNormal = property("vec3", "scatterNormal");
-
-// Lights a pixel of stone and gives its colour: tinted per object, darker towards the ground, where
-// less sky reaches it, and white on top in the cold.
-function finish(normal: Vec3, height: Float, tint: Float, frost: Float, sunlit: Float, grain: Float): Vec3
+/** The scatter's normal, scene space: without what faces the sun where none reaches it, for the light. */
+export function sunless(normal: Vec3, sunlit: Float): Vec3
 {
-    const lit = normal.sub(toSun.mul(dot(normal, toSun).max(0).mul(sunlit.oneMinus())));
-    surfaceNormal.assign(cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize());
-    const shade = tint.mul(0.45).add(0.75).mul(grain.mul(0.22).add(1)).mul(smoothstep(-0.7, 0.5, height).mul(0.5).add(0.5));
-    const white = smoothstep(0.35, 0.75, dot(normal, upwards).add(grain.mul(0.15))).mul(frost);
-    return mix(stone.mul(shade), snow, white);
+    return cameraViewMatrix.mul(vec4(normal.sub(toSun.mul(dot(normal, toSun).max(0).mul(sunlit.oneMinus()))), 0)).xyz.normalize();
 }
 
-function lit(colour: () => Vec3): MeshStandardNodeMaterial
+/** Drops a pixel of a ring that shows a neighbouring ring instead; every distance in radii belongs to one. */
+export function keepRing(way: "near" | "mid" | "card", { near, mid }: Rings, radii: Float): void
 {
-    const material = new MeshStandardNodeMaterial({ metalness: 0, roughness: 0.95 });
-    material.colorNode = Fn(colour)();
-    material.normalNode = surfaceNormal;
-    return material;
+    if (way !== "near") {Discard(dissolve.greaterThanEqual(past(way === "mid" ? near : mid, radii)));}
+    if (way !== "card") {Discard(dissolve.lessThan(past(way === "near" ? near : mid, radii)));}
 }
 
-/** The material of a ring's meshes; the near ring's stone has grain. */
-export function makeMeshLook(objects: ObjectNodes, ring: "near" | "mid"): MeshStandardNodeMaterial
-{
-    const { centre, radius, radii, turn, tint, frost, sunlit } = standing(objects);
-    const offset = turned(turn, positionGeometry).toVar();
-    const [normal, height, share] = [varying(turned(turn, normalGeometry)), varying(dot(offset, upwards)), varying(radii)];
-    const [shade, white, sunned, inside] = [varying(tint), varying(frost), varying(sunlit), varying(positionGeometry.mul(radius))];
-    const material = lit(() =>
-    {
-        const n = normalize(normal).toVar();
-        const grain = float(0).toVar();
-        if (ring === "near")
-        {
-            const footprint = fwidth(inside).length().max(1e-4);
-            for (const [cell, bump] of [[0.6, 0.12], [0.15, 0.16]] as const)
-            {
-                const shown = smoothstep(1.5, 6, float(cell).div(footprint));
-                const { value, slope } = valueNoise(inside.div(cell).add(512), 1024);
-                grain.addAssign(value.mul(shown).mul(0.6));
-                n.subAssign(slope.mul(shown.mul(bump)));
-            }
-            n.assign(normalize(n));
-        }
-        const colour = finish(n, height, shade, white, sunned, grain).toVar();
-        if (ring === "near") {Discard(dissolve.lessThan(past(ringEnds.near, share)));}
-        else {Discard(dissolve.greaterThanEqual(past(ringEnds.near, share)).or(dissolve.lessThan(past(ringEnds.mid, share))));}
-        return colour;
-    });
-    material.positionNode = centre.add(offset.mul(radius));
-    return material;
+/** What one list is drawn with. */
+export interface Drawn {
+    geometry: BufferGeometry;
+    material: Material;
+    /** Whether shadows fall on it. */
+    shaded: boolean;
 }
 
-/** The material of the far ring's cards, drawn on a square from -1 to 1. */
-export function makeCardLook(objects: ObjectNodes, atlas: Atlas): MeshStandardNodeMaterial
-{
-    const { centre, radius, radii, turn, shape, tint, frost, sunlit } = standing(objects);
-    const corner = attribute<"vec2">("corner", "vec2");
-    const { offset, at } = cardCorner(atlas, corner, turnedBack(turn, normalize(centre.negate())).toVar(), shape);
-    const out = turned(turn, offset).toVar();
-    const wide = focal.mul(2).div(radii);
-    const [where, height, share, width] = [varying(at), varying(dot(out, upwards)), varying(radii), varying(wide)];
-    const [spin, shade, white, sunned] = [varying(turn), varying(tint), varying(frost), varying(sunlit)];
-    const material = lit(() =>
-    {
-        const { normal, cover } = readCard(atlas, where, width);
-        const colour = finish(turned(spin, normal), height, shade, white, sunned, float(0)).toVar();
-        Discard(cover.lessThan(0.5).or(dissolve.greaterThanEqual(past(ringEnds.mid, share))));
-        return colour;
-    });
-    material.positionNode = centre.add(out.mul(radius));
-    return material;
+/** How a layer's objects are drawn: the geometry and material for a way, for one of its shapes or, as cards, for all. */
+export interface LayerLook {
+    draw: (objects: ObjectNodes, way: Way, shape: number | null) => Drawn;
 }
 
-/** What casts an object's shadow is this much of its size: a little inside it, so it casts none on its own lit side. */
-const castShare = 0.95;
-
-/** The material of what only casts a shadow. */
-export function makeCastLook(objects: ObjectNodes): MeshBasicNodeMaterial
+/** The square a card is drawn on, its corners from -1 to 1. */
+export const cardSquare: BufferGeometry = (() =>
 {
-    const { centre, radius, turn } = standing(objects);
-    // Three.js casts from the sides away from the light, which are under the ground here.
-    const material = new MeshBasicNodeMaterial({ shadowSide: FrontSide });
-    material.positionNode = centre.add(turned(turn, positionGeometry).mul(radius.mul(castShare)));
-    return material;
-}
+    const square = new BufferGeometry();
+    // The place is worked out from the corner; three.js wants a position to count vertices by.
+    square.setAttribute("position", new BufferAttribute(new Float32Array(12), 3));
+    square.setAttribute("normal", new BufferAttribute(new Float32Array(12), 3));
+    square.setAttribute("corner", new BufferAttribute(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), 2));
+    square.setIndex([0, 1, 2, 2, 1, 3]);
+    return square;
+})();

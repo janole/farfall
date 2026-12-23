@@ -38,6 +38,17 @@ export const earthClimate = {
     coast: { height: 400, amount: 0.12 },
 } as const;
 
+/**
+ * Where the home planet is wooded, as the edges of smoothsteps: forest by moisture, taiga where it is
+ * cold and not dry, and tundra where it is too cold for either. The ground shader colours by them
+ * and trees stand by them.
+ */
+export const woods = {
+    forest: [0.57, 0.66],
+    taiga: { cold: [0.5, 0.38], wet: [0.38, 0.47] },
+    tundra: [0.29, 0.2],
+} as const;
+
 /** The home planet's temperature and moisture at a point, on the scale the ground shader picks biomes by: snow below 0.1, forest above 0.6 moisture. */
 export interface Biome {
     temperature: number;

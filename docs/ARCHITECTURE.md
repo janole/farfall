@@ -69,13 +69,22 @@ Grouped by feature, so each feature's modules sit together.
 - `src/relief.ts` - the height function of `src/terrain.ts` again in TSL, per pixel: it adds the noise octaves, craters, canyons and dunes that lie between what a patch's vertices carry and what a pixel can show.
 - `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, snow and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet.
 - `src/pixel-noise.ts` - value noise with its slope, and the threshold per pixel that one thing dissolves into another by, in TSL.
-- `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, what is laid over it and the light that gives off (`GroundCover`, the settlements' roads, fields and lamps), and glossy water with a sun glint, sky reflection and foam; and a copy of each that dissolves a patch in or out during a cross-fade.
+- `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, what is laid over it and the light that gives off (`GroundCover`, the settlements' roads, fields and lamps), and water: glossy with a sun glint, sky reflection and foam from afar, `src/water.ts`'s near the camera; and a copy of each that dissolves a patch in or out during a cross-fade.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
+- `src/site-frame.ts` - a plane fixed to the ground near the camera, for what moves by its place: waves, wind and the forest floor's texture hold still under a moving camera.
+- `src/forest-floor.ts` - the ground of a forest (the `forests` feature): humus, needles and moss near the camera, and past the last trees drawn the lumps of their crowns.
+- `src/water.ts` - open water near the camera (the `livingWater` feature): moving waves, the bed seen through it, and the sky and a lake's dark banks mirrored in it.
+
+### From Stillpine
+
+- `src/stillpine/` - trees, forest floor and water made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
 
 ### Scatter (the `scatter` feature)
 
-- `src/scatter/layers.ts` - the seam for whatever is scattered on the ground: a layer's sizes, shapes, and its rules for where its objects stand and how. No three.js.
+- `src/scatter/layers.ts` - the seam for whatever is scattered on the ground: a layer's sizes, shapes, the distances it is drawn to each way, and its rules for where its objects stand and how. No three.js.
 - `src/scatter/rocks.ts` - the rocks' layer: thick on high, steep, cold and dry ground, in fields with gaps between. No three.js.
+- `src/scatter/trees.ts` - the trees' layer (the `forests` feature): thick in forest and taiga, in groves on grassland, single on the savanna, with glades, a treeline and kinds by climate that keep together in stands. No three.js.
+- `src/scatter/undergrowth.ts` - the undergrowth's layer (`forests`): grass, bilberry under trees, straw where it is dry. No three.js.
 - `src/scatter/cleared.ts` - how far a settlement and its fields have cleared the ground at a point. No three.js.
 - `src/scatter/tiles.ts` - the tiles round a place and what stands on one: a jittered lattice of spots, each rolled from a hash of its place, kept off water, roads and levelled land, packed for the GPU. No three.js.
 - `src/scatter/rings.ts` - how an object is drawn by its distance in radii (full mesh, simple mesh, card, nothing), what casts shadows, and the lists of objects to draw each way.
@@ -83,8 +92,12 @@ Grouped by feature, so each feature's modules sit together.
 - `src/scatter/pick-gpu.ts` - the picker on WebGPU: a compute shader culls every loaded object, picks its rings and counts it into indirect draws.
 - `src/scatter/pick-cpu.ts` - the picker on WebGL 2, whose compute has neither atomics nor indirect draws: the same tests on the CPU, whole tiles first, into instanced attributes.
 - `src/scatter/rock-shapes.ts` - the rocks' meshes, full and simple, cut by random planes.
-- `src/scatter/cards.ts` - the cards for far objects: an atlas of normals and coverage from directions all round each shape, baked on the GPU at start, and how a card faces the camera and reads it.
-- `src/scatter/look.ts` - the materials of meshes, cards and shadow casters in TSL, with the dissolves between rings.
+- `src/scatter/cards.ts` - the cards for far objects: an atlas of normals, coverage and, for plants, colours from directions all round each shape, baked on the GPU at start, and how a card faces the camera and reads it.
+- `src/scatter/look.ts` - what every scattered object's material shares in TSL: reading and placing the object, the dissolves between rings, the sun and the sky at the camera; and the seam for a layer's look.
+- `src/scatter/rock-look.ts` - the rocks' materials: meshes, cards and shadow casters.
+- `src/scatter/plant-look.ts` - the same for plants, trees and undergrowth alike, which bend in the wind on every ring, let sun through their leaves and carry snow.
+- `src/scatter/tree-look.ts` - the kinds of tree as forms of Stillpine's generator, and their bark and leaves.
+- `src/scatter/undergrowth-look.ts` - the undergrowth's patches and colours.
 - `src/scatter/scatter.ts` - loads the tiles round the camera, grows new ones in, has the picker run and draws the lists.
 
 ### Settlements (the `settlements` feature)
@@ -163,7 +176,7 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - Sky, ground haze and the air in front of the clouds come from one table through one function (`airTo`), the sky being its farthest slice, so they agree along the planet's edge. Rays in it end at a sphere at or below the body's lowest ground (`Atmosphere.lowest`); ground below that would get too little haze.
 - The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
-- A scattered object depends only on the planet's seed, its layer, its size class and its spot in the lattice, never on what is loaded or on the level of the ground under it, and stands on `groundHeight`'s ground. Patches and tiles share one worker, with at most two tiles waiting in it, so the ground never waits behind a long row of them.
+- A scattered object depends only on the planet's seed, its layer, its size class and its spot in the lattice, never on what is loaded or on the level of the ground under it, and stands on `groundHeight`'s ground. Patches and tiles share one worker, with at most four tiles waiting in it, so the ground never waits behind a long row of them.
 - Rings go by distance over radius, so objects of all sizes change over at the same size on screen. Both pickers must make the same choice, and neighbouring rings use the same dissolve with opposite signs, so a pixel shows exactly one of them.
 - WebGPU lets a shader read at most 12 uniform buffers and every `uniformArray` is one, so the relief's constants share a single array. The shadows' cascades take several.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
