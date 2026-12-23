@@ -92,11 +92,14 @@ test("a site's streets each have a name of their own, and its households an addr
 
 test("the place picked is the one ahead, kept while the ship is at it", () =>
 {
-    const place = (id, kind, angle, distance) => ({ id, kind, angle, distance, radius: 500 });
+    const place = (id, kind, angle, distance) => ({ id, kind, angle, distance, radius: kind === "farm" ? 200 : 500 });
     assert.equal(pickPlace([], null), null);
     assert.equal(pickPlace([place(1, "farm", 0.1, 3000), place(2, "town", 0.12, 9000)], null), 2, "a town beats a farm beside it");
     assert.equal(pickPlace([place(1, "town", 0.1, 9000), place(2, "town", 0.09, 9000)], 1), 1, "no taking turns");
     assert.equal(pickPlace([place(1, "town", 0.4, 9000), place(2, "town", 0.05, 9000)], 1), 2);
     assert.equal(pickPlace([place(1, "town", 3, 1000), place(2, "town", 0, 9000)], 1), 1, "kept at the place");
+    assert.equal(pickPlace([place(1, "town", 0.14, 12_000), place(2, "town", 0.3, 1200)], 1), 2, "a town the nose is on, off its middle");
+    assert.equal(pickPlace([place(1, "town", 0.05, 9000), place(2, "town", 2, 300)], 1), 2, "a town the ship is over");
+    assert.equal(pickPlace([place(1, "town", 0, 20_000), place(2, "town", 0.1, 1300)], 1), 2, "a town in front of the one before");
     assert.equal(pickPlace([place(1, "farm", 2, 5000), place(2, "farm", 3, 3000)], null), 2, "the nearest with none ahead");
 });

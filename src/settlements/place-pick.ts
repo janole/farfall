@@ -25,14 +25,26 @@ const clearly = 0.6;
 /** A place is kept whatever the nose does within this many of its radii and this many metres. */
 const hold = { radii: 1.2, metres: 800 } as const;
 
+/** How far the nose is off a place's edge, in radians: its pad may lie well off its middle. 0 on it or over it. */
+function offEdge({ angle, distance, radius }: PickCandidate): number
+{
+    return distance > radius ? Math.max(0, angle - Math.asin(radius / distance)) : 0;
+}
+
 /** Picks a place's id from those near the ship, given the one picked before; null when there are none. */
 export function pickPlace(candidates: readonly PickCandidate[], before: number | null): number | null
 {
-    const offNose = ({ kind, angle }: PickCandidate): number => (angle + jitter) / weights[kind];
+    const cost = (candidate: PickCandidate): number => (offEdge(candidate) + jitter) / weights[candidate.kind];
+    const least = (of: readonly PickCandidate[], by: (candidate: PickCandidate) => number): PickCandidate | undefined => [...of].sort((a, b) => by(a) - by(b))[0];
+    const isAt = ({ distance, radius }: PickCandidate): boolean => distance < hold.radii * radius + hold.metres;
+    const nearness = ({ distance }: PickCandidate): number => distance;
+
     const kept = candidates.find(({ id }) => id === before);
-    if (kept && kept.distance < hold.radii * kept.radius + hold.metres) {return kept.id;}
-    const least = (of: readonly PickCandidate[], cost: (candidate: PickCandidate) => number): PickCandidate | undefined => [...of].sort((a, b) => cost(a) - cost(b))[0];
-    const best = least(candidates.filter(({ angle }) => angle < aside), offNose);
-    if (!kept) {return (best ?? least(candidates, ({ distance }) => distance))?.id ?? null;}
-    return best && offNose(best) < clearly * offNose(kept) ? best.id : kept.id;
+    if (kept && isAt(kept)) {return kept.id;}
+    // One right ahead of the ship hides whatever lies beyond it.
+    const reached = least(candidates.filter(candidate => isAt(candidate) && offEdge(candidate) === 0), nearness);
+    if (reached) {return reached.id;}
+    const best = least(candidates.filter(candidate => offEdge(candidate) < aside), cost);
+    if (!kept) {return (best ?? least(candidates, nearness))?.id ?? null;}
+    return best && cost(best) < clearly * cost(kept) ? best.id : kept.id;
 }
