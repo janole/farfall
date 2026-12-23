@@ -781,10 +781,10 @@ export interface SurfaceSample {
     depth: number;
 }
 
-/** heightAt together with the water's depth there. */
-export function surfaceAt(terrain: Terrain, x: number, y: number, z: number, spacing: number): SurfaceSample
+/** heightAt together with the water's depth there; `works` as terrainHeight takes them. */
+export function surfaceAt(terrain: Terrain, x: number, y: number, z: number, spacing: number, works?: readonly Earthwork[]): SurfaceSample
 {
-    const floor = terrainHeight(terrain, x, y, z, spacing);
+    const floor = terrainHeight(terrain, x, y, z, spacing, undefined, works);
     if (terrain.seaLevel === null) {return { height: floor, depth: -Infinity };}
     return { height: Math.max(floor, nearLake.level), depth: nearLake.level - floor };
 }

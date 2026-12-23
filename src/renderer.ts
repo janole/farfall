@@ -1,5 +1,5 @@
 import { Fn, outputStruct, property } from "three/tsl";
-import type { Frustum, Node, QuadMesh } from "three/webgpu";
+import type { BufferAttribute, Camera, ComputeNode, Frustum, Node, QuadMesh } from "three/webgpu";
 import { Color, DepthTexture, FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
@@ -25,6 +25,8 @@ export type Backend = "webgpu" | "webgl";
 
 const forceWebGL = new URLSearchParams(location.search).get("renderer") === "webgl";
 const renderer = new WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: "high-performance", reversedDepthBuffer: true });
+
+renderer.shadowMap.enabled = true;
 
 /** The scene everything is added to. */
 export const scene = new Scene();
@@ -134,6 +136,26 @@ export function renderInto(target: RenderTarget): void
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
+}
+
+/** Draws a scene of its own into a target, for what is baked once. */
+export function bakeInto(target: RenderTarget, baked: Scene, from: Camera): void
+{
+    renderer.setRenderTarget(target);
+    renderer.render(baked, from);
+    renderer.setRenderTarget(null);
+}
+
+/** Runs a compute shader over a number of items; WebGPU only. */
+export function runCompute(kernel: ComputeNode, items: number): void
+{
+    void renderer.compute(kernel, items);
+}
+
+/** A copy of what the GPU has in a buffer; WebGPU only. */
+export function readBuffer(buffer: BufferAttribute): Promise<ArrayBuffer>
+{
+    return renderer.getArrayBufferAsync(buffer);
 }
 
 /** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. */

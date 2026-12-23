@@ -64,11 +64,28 @@ Grouped by feature, so each feature's modules sit together.
 - `src/groundwork.ts` - the seam for whoever levels ground: an earthwork's share and height at a point, and how a planet's works change the height, the slopes and the share of natural relief left. No three.js.
 - `src/surface.ts` - the climate noise a vertex carries for the ground's colour, the home planet's climate rules shared with the shader and the biome they give at a point, and the level its shading stops getting finer at. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
-- `src/planet-worker.ts` - the worker that builds patches; bundled as its own file.
+- `src/planet-worker.ts` - the worker that builds patches and scatter tiles; bundled as its own file.
+- `src/ground-worker.ts` - the main thread's end of that worker: requests out, patches and tiles back to whoever asked.
 - `src/relief.ts` - the height function of `src/terrain.ts` again in TSL, per pixel: it adds the noise octaves, craters, canyons and dunes that lie between what a patch's vertices carry and what a pixel can show.
 - `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, snow and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet.
+- `src/pixel-noise.ts` - value noise with its slope, and the threshold per pixel that one thing dissolves into another by, in TSL.
 - `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, what is laid over it and the light that gives off (`GroundCover`, the settlements' roads, fields and lamps), and glossy water with a sun glint, sky reflection and foam; and a copy of each that dissolves a patch in or out during a cross-fade.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
+
+### Scatter (the `scatter` feature)
+
+- `src/scatter/layers.ts` - the seam for whatever is scattered on the ground: a layer's sizes, shapes, and its rules for where its objects stand and how. No three.js.
+- `src/scatter/rocks.ts` - the rocks' layer: thick on high, steep, cold and dry ground, in fields with gaps between. No three.js.
+- `src/scatter/cleared.ts` - how far a settlement and its fields have cleared the ground at a point. No three.js.
+- `src/scatter/tiles.ts` - the tiles round a place and what stands on one: a jittered lattice of spots, each rolled from a hash of its place, kept off water, roads and levelled land, packed for the GPU. No three.js.
+- `src/scatter/rings.ts` - how an object is drawn by its distance in radii (full mesh, simple mesh, card, nothing), what casts shadows, and the lists of objects to draw each way.
+- `src/scatter/picker.ts` - what a backend's picker does: load tiles, fill the lists each frame, and hand the materials their objects.
+- `src/scatter/pick-gpu.ts` - the picker on WebGPU: a compute shader culls every loaded object, picks its rings and counts it into indirect draws.
+- `src/scatter/pick-cpu.ts` - the picker on WebGL 2, whose compute has neither atomics nor indirect draws: the same tests on the CPU, whole tiles first, into instanced attributes.
+- `src/scatter/rock-shapes.ts` - the rocks' meshes, full and simple, cut by random planes.
+- `src/scatter/cards.ts` - the cards for far objects: an atlas of normals and coverage from directions all round each shape, baked on the GPU at start, and how a card faces the camera and reads it.
+- `src/scatter/look.ts` - the materials of meshes, cards and shadow casters in TSL, with the dissolves between rings.
+- `src/scatter/scatter.ts` - loads the tiles round the camera, grows new ones in, has the picker run and draws the lists.
 
 ### Settlements (the `settlements` feature)
 
@@ -105,13 +122,15 @@ Grouped by feature, so each feature's modules sit together.
 
 ### Scenery
 
-- `src/scenery.ts` - the rock field on the home planet, and the stars.
+- `src/scenery.ts` - the stars.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
 
 ### Air and sky
 
 - `src/air.ts` - the light in one body's air as lookup tables, drawn by screen quads: the sunlight that reaches a height and the light scattered more than once, redrawn when the body changes, and what the camera sees through the air by direction and distance, redrawn every frame; and the reads of them.
 - `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air: the sky shell and the haze every lit object gets through the scene's fog node, with the clouds' shadow in it, and the clouds of one view ray, marched or painted, as seen through the air in front of them; all read `src/air.ts`.
+
+- `src/shadows.ts` - the sun's shadows within 650 m of the camera (the `groundShadows` feature): three cascades of shadow maps, moved by whole texels of the world, that only casters on a layer of their own are drawn into.
 
 ### Clouds
 
@@ -126,7 +145,7 @@ Grouped by feature, so each feature's modules sit together.
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 
@@ -144,6 +163,9 @@ Each animation frame: advance the clock, apply the actions and read the controls
 - Sky, ground haze and the air in front of the clouds come from one table through one function (`airTo`), the sky being its farthest slice, so they agree along the planet's edge. Rays in it end at a sphere at or below the body's lowest ground (`Atmosphere.lowest`); ground below that would get too little haze.
 - The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
+- A scattered object depends only on the planet's seed, its layer, its size class and its spot in the lattice, never on what is loaded or on the level of the ground under it, and stands on `groundHeight`'s ground. Patches and tiles share one worker, with at most two tiles waiting in it, so the ground never waits behind a long row of them.
+- Rings go by distance over radius, so objects of all sizes change over at the same size on screen. Both pickers must make the same choice, and neighbouring rings use the same dissolve with opposite signs, so a pixel shows exactly one of them.
+- WebGPU lets a shader read at most 12 uniform buffers and every `uniformArray` is one, so the relief's constants share a single array. The shadows' cascades take several.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
 - A site's name follows from its cell and its society's word parts (`src/settlements/speech.ts`), so changing any of those lists renames every place of that society. Two sites can only share a name when their cells are 64 or more apart in their grid.
 - Roads and layouts follow from the planet's seed alone too: a road from the two sites it joins, a layout from its site, the ground and the roads through it. Workers and the main thread each work them out, or hand them over, and must agree. Streets have no beds; they lie on the site's levelled land. A landing pad is levelled last, over the roads' banks, and its place comes from its site's layout, which never reads the pads' ground.

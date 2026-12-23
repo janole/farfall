@@ -20,9 +20,13 @@ export interface Features {
     placeNames: boolean;
     /** The settlements' landing pads (src/settlements/pads.ts, src/settlements/landing-pads.ts): their level ground, their lights and the delivery made by landing on one; needs `roads`. */
     landingPads: boolean;
+    /** Rocks and whatever else lies about on the planets (src/scatter/). */
+    scatter: boolean;
+    /** Shadows on the ground near the camera (src/shadows.ts); needs `scatter`, which casts them. */
+    groundShadows: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, scatter: true, groundShadows: true };
 
 function fromPage(): Features
 {

@@ -9,6 +9,7 @@ import { cloudsAlong, cloudShadow, cloudSpan, farClouds, updateClouds } from "./
 import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
 import { camera, scene } from "./renderer.ts";
+import { castShadows } from "./shadows.ts";
 import type { Planet } from "./system.ts";
 import { groundHeight, home, placeSun, planets, relative, startSunAngle, sun, surfaceDistance } from "./system.ts";
 import { addBody } from "./world.ts";
@@ -201,6 +202,7 @@ const skies = { dithered: skyColour(true), plain: skyColour(false) };
 let cloudDebug: CloudDebug = "off";
 
 const sunLight = new DirectionalLight(color("sunlight"), 3);
+castShadows(sunLight);
 scene.add(sunLight, sunLight.target, new HemisphereLight(color("spaceFill"), color("space"), 2));
 
 let sunAngle = startSunAngle;

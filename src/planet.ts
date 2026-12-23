@@ -1,16 +1,17 @@
 import { BufferAttribute, BufferGeometry, Frustum, Mesh, Sphere } from "three/webgpu";
 
+import { features } from "./features.ts";
 import type { GroundMaterials } from "./ground.ts";
 import { makeGround, patchFade, placePatch } from "./ground.ts";
+import { onPatch, requestPatch } from "./ground-worker.ts";
 import { eye } from "./origin.ts";
-import PlanetWorker from "./planet-worker.ts?worker";
 import type { QuadNode } from "./quadtree.ts";
 import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
 import { groundCover } from "./settlements/ground-cover.ts";
 import type { Planet } from "./system.ts";
 import { planets, relative } from "./system.ts";
-import type { PatchData, PatchRequest } from "./terrain.ts";
+import type { PatchData } from "./terrain.ts";
 import { patchIndices, patchTriangles } from "./terrain.ts";
 import type { Body, WorldVec } from "./world.ts";
 import { addBody, removeBody } from "./world.ts";
@@ -74,7 +75,6 @@ const cacheLimit = 1500;
 /** Requests also go out for patches this many of their distances outside the view, ahead of turns. */
 const lookAhead = 0.5;
 
-const worker = new PlanetWorker({ name: location.search });
 const indices = patchIndices();
 const grounds = planets.map(body => makeGround(body.terrain, groundCover(body)));
 const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
@@ -93,10 +93,7 @@ let drawn: Patch[] = [];
 let leaving: Patch[] = [];
 const stats: PlanetStats = { patches: 0, triangles: 0, holes: 0, peakPatches: 0, peakTriangles: 0, built: 0, meanBuildMs: 0, worstBuildMs: 0, cached: 0, waiting: 0 };
 
-worker.addEventListener("message", (event: MessageEvent<PatchData>) =>
-{
-    arrived.push(event.data);
-});
+onPatch(patch => { arrived.push(patch); });
 
 interface Wanted {
     node: QuadNode;
@@ -107,8 +104,7 @@ interface Wanted {
 
 function request(node: QuadNode): void
 {
-    const message: PatchRequest = { key: node.key, body: node.body, face: node.face, level: node.level, x: node.x, y: node.y };
-    worker.postMessage(message);
+    requestPatch({ key: node.key, body: node.body, face: node.face, level: node.level, x: node.x, y: node.y });
     waiting.add(node.key);
 }
 
@@ -147,6 +143,7 @@ function store(data: PatchData): void
     // The quadtree culls against the view; three.js needn't test again.
     mesh.frustumCulled = false;
     mesh.visible = false;
+    mesh.receiveShadow = features.groundShadows;
     scene.add(mesh);
     const centre = planet.position;
     const [x, y, z] = [centre.x + data.origin[0], centre.y + data.origin[1], centre.z + data.origin[2]];

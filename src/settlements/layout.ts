@@ -217,6 +217,12 @@ function meshes(plan: Plan, reach: number, extent: number, next: () => number): 
     return widths;
 }
 
+/** How far from its middle a site's fields reach, in metres, given the most its cell has room for. */
+export function fieldReach({ kind, radius }: Site, room: number): number
+{
+    return Math.min(plans[kind].fields * radius, room);
+}
+
 /** Lays a site out on a planet's prepared ground, with the roads that come near it; it reaches at most `room` metres from its middle. */
 export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], room: number): Layout
 {
@@ -224,7 +230,7 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
     const { radius } = site;
     const seed = site.id % 2 ** 31;
     const next = random(seed);
-    const extent = Math.min(plan.fields * radius, room);
+    const extent = fieldReach(site, room);
     const frame = siteFrame(site);
     const through = roadsThrough(frame, roads, extent, terrain.radius);
     const base = through[0] ? leaving(through[0].line, radius) : next() * Math.PI;

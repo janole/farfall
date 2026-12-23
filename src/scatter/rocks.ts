@@ -1,0 +1,53 @@
+import type { Terrain } from "../terrain.ts";
+import { fieldAt, smoothstep } from "../terrain.ts";
+import type { ScatterLayer, Spot } from "./layers.ts";
+
+// Where rocks lie: thick under steep and high ground, in the cold and in the dry, thin in grass and
+// forest, everywhere gathered into fields with clear ground between them, and cleared away round settlements. Cliffs are left bare, as
+// nothing rests on them. No three.js.
+
+/** Rock fields and the gaps between them are about this wide, in metres. */
+const fieldSize = 900;
+/** Where the noise for the fields starts among the terrain's offsets, after those of the climate. */
+const fieldSalt = 12;
+
+function homeDensity({ steepness, height, biome }: Spot): number
+{
+    if (!biome) {return 0;}
+    const { temperature, moisture } = biome;
+    const dry = 1 - smoothstep(0.3, 0.5, moisture);
+    const cold = smoothstep(0.4, 0.2, temperature);
+    const ice = smoothstep(0.1, 0.02, temperature);
+    const bare = 0.07 + 0.25 * dry + 0.4 * cold + 0.4 * smoothstep(1600, 3200, height) + 0.55 * smoothstep(0.18, 0.5, steepness);
+    return bare * (1 - 0.8 * ice);
+}
+
+// The fields and the gaps between them, whatever the ground is like.
+function cover(terrain: Terrain, at: Spot["at"]): number
+{
+    return Math.min(1, 0.12 + 1.1 * smoothstep(-0.25, 0.4, fieldAt(terrain, ...at, terrain.radius / fieldSize, fieldSalt)));
+}
+
+function density(terrain: Terrain, spot: Spot): number
+{
+    const bare = terrain.kind === "earth" ? homeDensity(spot) : terrain.kind === "moon" ? 0.4 : 0.35 + 0.6 * smoothstep(0.15, 0.45, spot.steepness);
+    return Math.min(1, bare) * (1 - spot.cleared) * cover(terrain, spot.at) * (1 - smoothstep(0.8, 1.2, spot.steepness));
+}
+
+/** Boulders and stones on every planet, in four shapes. */
+export const rocks: ScatterLayer = {
+    seed: 0x72_6f_63_6b,
+    classes: [
+        { radius: [0.4, 1.2], tile: 230 },
+        { radius: [1.2, 4], tile: 460 },
+        { radius: [4, 14], tile: 1840 },
+    ],
+    shapes: 4,
+    cover,
+    density,
+    place: (_terrain, { steepness, biome }) => ({
+        sunk: 0.45 + 0.35 * Math.min(1, steepness),
+        lean: 1,
+        frost: biome ? 1 - smoothstep(0.05, 0.16, biome.temperature) : 0,
+    }),
+};
