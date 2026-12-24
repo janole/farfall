@@ -97,6 +97,7 @@ export const trees: ScatterLayer = {
     rest: 0.92,
     rings: { near: 5, mid: 19, card: 280 },
     casts: { within: 320, radii: 20 },
+    foundOn: ({ kind }) => kind === "earth",
     cover,
     density,
     place: (terrain, spot, roll) => ({

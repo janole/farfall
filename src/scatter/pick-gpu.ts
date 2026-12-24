@@ -96,6 +96,8 @@ export function makeGpuPicker(): Picker
             runCompute(empty, lists.length);
             if (view.used > 0) {runCompute(fill, view.used * tileCapacity);}
         },
+        // Only the GPU knows.
+        mayDraw: () => true,
         instanced: (geometry: BufferGeometry, list: number) =>
         {
             args.array.set([geometry.index?.count ?? 0, 0, 0, 0, 0], list * drawArgs);

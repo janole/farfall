@@ -41,6 +41,7 @@ export const undergrowth: ScatterLayer = {
     rest: 0,
     rings: { near: 10, mid: 34, card: 95 },
     casts: { within: 0, radii: 0 },
+    foundOn: ({ kind }) => kind === "earth",
     cover,
     density,
     place: (terrain, spot, roll) =>

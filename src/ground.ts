@@ -153,7 +153,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             across: siteVector(dFdx(positionWorld)).toVar(),
             down: siteVector(dFdy(positionWorld)).toVar(),
         };
-        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), moisture, footprint, away: positionWorld.length(), detail, ...site });
+        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), moisture, footprint, mean, away: positionWorld.length(), detail, ...site });
         if (floor) {colour.assign(mix(colour.mul(floor.lumps), floor.colour, floor.share));}
 
         const bump = vec3(0).toVar();

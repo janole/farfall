@@ -1,7 +1,8 @@
 import type { Frustum } from "three/webgpu";
 
-import type { Casts, Rings } from "./layers.ts";
-import { layers, tileCapacity } from "./tiles.ts";
+import { patchSize } from "../terrain.ts";
+import type { Casts, Rings, ScatterLayer } from "./layers.ts";
+import { layers, tileCapacity, tilesNear } from "./tiles.ts";
 
 // How a scattered object is drawn, by its distance as a multiple of its radius, so by how large it
 // looks: its full mesh, a simpler one, an impostor card, and past the last ring nothing, as the
@@ -64,8 +65,28 @@ export function firstList(way: Way): number
     return lists.findIndex(list => list.way === way);
 }
 
+/** How far away a size class's largest objects are still drawn, in metres. */
+export function seenFrom({ classes, rings }: ScatterLayer, size: number): number
+{
+    return Math.min(farthest, (classes[size]?.radius[1] ?? 0) * rings.card);
+}
+
+// The most tiles wanted at once: on the ground at a corner of the cube, where a level's squares are
+// smallest, were every size class's tiles just as wide as they have to be.
+function mostTiles(): number
+{
+    const level = 12;
+    const corner = [1, 1, 1].map(c => c / Math.sqrt(3)) as [number, number, number];
+    return layers.reduce((sum, layer, l) => sum + layer.classes.reduce((tiles, { tile }, size) =>
+    {
+        // A hair over, so that rounding doesn't make it the next broader level.
+        const radius = 1.000_001 * tile * 2 ** level / patchSize(1, 0);
+        return tiles + tilesNear(radius, 0, l, size, corner, seenFrom(layer, size)).length;
+    }, 0), 0);
+}
+
 /** Pages of tileCapacity objects in the store, one per loaded tile. */
-export const pageCount = 1664;
+export const pageCount = mostTiles();
 /** Objects the store has room for. */
 export const storeRoom = pageCount * tileCapacity;
 
