@@ -1,6 +1,6 @@
 import { abs, asin, atan, Break, clamp, cos, exp, float, floor, Fn, If, Loop, max, min, mix, renderGroup, sign, sin, smoothstep, sqrt, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
 import type { Node, Texture } from "three/webgpu";
-import { HalfFloatType, NodeMaterial, QuadMesh, RenderTarget, Vector2, Vector3 } from "three/webgpu";
+import { HalfFloatType, MathUtils, NodeMaterial, QuadMesh, RenderTarget, Vector2, Vector3 } from "three/webgpu";
 
 import { drawQuad, twoOutputs } from "./renderer.ts";
 import type { Atmosphere } from "./system.ts";
@@ -19,8 +19,10 @@ import type { Atmosphere } from "./system.ts";
 //   sky-view table with distance added: 32 slices, each 32 bearings from the sun by 128 heights, half
 //   of them below the horizon and half above, both bunched towards it. Slice k holds the light
 //   scattered towards the camera from the first k steps of the ray, the last one the whole ray, to
-//   the ground's sphere or out of the air: the sky. The steps bunch up round the ray's lowest point,
-//   where the air is densest.
+//   the ground's sphere or out of the air: the sky. The steps bunch up at the camera, so near ground
+//   gets the little haze it should; from outside the air, round the ray's lowest point, where the
+//   air is densest. In the thin upper half of the air they move from one to the other, so nothing
+//   jumps as the camera leaves it.
 //
 // The paper's aerial perspective is a grid over the screen. Here the camera may be 2 m or
 // millions of km up, and from space the air is a thin line a screen grid would miss; a table laid
@@ -62,6 +64,8 @@ const eyeRadius = uniform(2).setGroup(renderGroup);
 const eyeOffset = uniform(3).setGroup(renderGroup);
 /** How far below level the camera's horizon is, in radians. */
 const eyeDip = uniform(1).setGroup(renderGroup);
+/** Where a view ray's steps are finest: 0 at the camera, 1 at the ray's lowest point. */
+const eyeAloft = uniform(1).setGroup(renderGroup);
 const eyeUp = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
 const sunDirection = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
 /** The level direction towards the sun at the camera, and the one across it. */
@@ -82,32 +86,40 @@ function extinction(amount: Vec2): Vec3
 // --- Steps along a ray -------------------------------------------------------------------------
 
 /**
- * A stretch of a ray in steps that grow with the square of their count from its lowest point.
+ * A stretch of a ray in steps that grow with the square of their count from its finest place.
  * Places along a ray are measured from where it passes the centre closest.
  */
 interface Stretch {
-    lowest: Float;
+    finest: Float;
     from: Float;
     to: Float;
 }
 
-function stretch(start: Float, end: Float): Stretch
+/** A stretch with its finest steps at the ray's lowest point, or at a given place. */
+function stretch(start: Float, end: Float, at: Float = clamp(0, start, end)): Stretch
 {
-    const lowest = clamp(0, start, end).toVar();
-    return { lowest, from: sqrt(max(lowest.sub(start), 0)).negate().toVar(), to: sqrt(max(end.sub(lowest), 0)).toVar() };
+    const finest = at.toVar();
+    return { finest, from: sqrt(max(finest.sub(start), 0)).negate().toVar(), to: sqrt(max(end.sub(finest), 0)).toVar() };
+}
+
+/** The place a share (0 to 1) of the way through a stretch's steps. */
+function placeAt({ finest, from, to }: Stretch, share: Float): Float
+{
+    const u = mix(from, to, share).toVar();
+    return finest.add(u.mul(abs(u)));
 }
 
 /** The middle of a step of a stretch and its length; share is how far through the steps its middle is. */
-function stepAt({ lowest, from, to }: Stretch, share: Float, steps: number): { at: Float; length: Float }
+function stepAt({ finest, from, to }: Stretch, share: Float, steps: number): { at: Float; length: Float }
 {
     const u = mix(from, to, share).toVar();
-    return { at: lowest.add(u.mul(abs(u))), length: abs(u).mul(to.sub(from)).mul(2 / steps) };
+    return { at: finest.add(u.mul(abs(u))), length: abs(u).mul(to.sub(from)).mul(2 / steps) };
 }
 
 /** How far through a stretch's steps a place is, 0 to 1. */
-function shareAt({ lowest, from, to }: Stretch, at: Float): Float
+function shareAt({ finest, from, to }: Stretch, at: Float): Float
 {
-    const off = at.sub(lowest);
+    const off = at.sub(finest);
     return clamp(sign(off).mul(sqrt(abs(off))).sub(from).div(max(to.sub(from), 1e-9)), 0, 1);
 }
 
@@ -258,8 +270,9 @@ interface Ray {
 function airStretch({ along, closest, hits, chord }: Ray): Stretch
 {
     const reach = sqrt(max(top.sub(closest).mul(top.add(closest)), 0)).toVar();
-    const start = max(along, reach.negate());
-    return stretch(start, max(hits.select(chord.negate(), reach), start));
+    const start = max(along, reach.negate()).toVar();
+    const end = max(hits.select(chord.negate(), reach), start).toVar();
+    return stretch(start, end, mix(start, clamp(0, start, end), eyeAloft));
 }
 
 // Each slice's texel is a ray from the camera, followed for as many steps as the slice's number.
@@ -355,7 +368,9 @@ export function airTo(direction: Vec3, distance?: Float): Scattered
     const y = texelOf(viewHeight(ray), heights).add(ray.hits.select(0, heights));
     const bearing = atan(abs(direction.dot(across)), direction.dot(sunward)).div(Math.PI);
     const inTile = vec2(texelOf(bearing, bearings), y).toVar();
-    const slice = (distance ? shareAt(airStretch(ray), distance.add(ray.along)).mul(slices - 1) : float(slices - 1)).toVar();
+    const path = distance ? airStretch(ray) : null;
+    const place = distance ? distance.add(ray.along).toVar() : float(0);
+    const slice = (path ? shareAt(path, place).mul(slices - 1) : float(slices - 1)).toVar();
     const read = (index: Float): { gas: Vec4; haze: Vec4 } =>
     {
         const row = floor(index.div(columns));
@@ -363,10 +378,12 @@ export function airTo(direction: Vec3, distance?: Float): Scattered
         const [gas, haze] = viewTarget.textures as [Texture, Texture];
         return { gas: texture(gas, at).level(float(0)), haze: texture(haze, at).level(float(0)) };
     };
-    const nearer = min(floor(slice), slices - 2);
+    const nearer = min(floor(slice), slices - 2).toVar();
     const far = read(distance ? nearer.add(1) : slice);
     const near = distance ? read(nearer) : far;
-    const part = slice.sub(nearer);
+    // Blended by distance, not by step count: the light grows with distance, and the steps don't.
+    const nearEdge = path ? placeAt(path, nearer.div(slices - 1)).toVar() : float(0);
+    const part = path ? clamp(place.sub(nearEdge).div(max(placeAt(path, nearer.add(1).div(slices - 1)).sub(nearEdge), 1e-12)), 0, 1) : float(1);
     const gas = (distance ? mix(near.gas, far.gas, part) : far.gas).toVar();
     const haze = (distance ? mix(near.haze, far.haze, part) : far.haze).toVar();
     const cosine = direction.dot(sunDirection);
@@ -425,6 +442,7 @@ export function drawAir(x: number, y: number, z: number, sun: Vector3): void
     // (r - f)(r + f) rather than r² - f², so the camera's height survives the subtraction.
     eyeOffset.value = (radius - low) * (radius + low);
     eyeDip.value = Math.atan2(Math.sqrt(eyeOffset.value), low);
+    eyeAloft.value = MathUtils.smoothstep((radius - 1) / (top.value - 1), 0.5, 1);
     eyeUp.value.set(x, y, z).divideScalar(distance);
     sunDirection.value.copy(sun);
     sunward.value.copy(sun).addScaledVector(eyeUp.value, -sun.dot(eyeUp.value));
