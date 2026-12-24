@@ -27,10 +27,10 @@ export function viewMode(): ViewMode
     return mode;
 }
 
-/** Switches between the chase and the cockpit view. */
-export function toggleView(): void
+/** Switches to a view. */
+export function setView(next: ViewMode): void
 {
-    mode = mode === "chase" ? "cockpit" : "chase";
+    mode = next;
     lagged = null;
 }
 

@@ -1,7 +1,8 @@
-import { abs, ceil, clamp, cos, dot, exp2, float, floor, Fn, If, int, ivec2, length, log2, Loop, mix, mod, pow, sign, sin, smoothstep, sqrt, textureLoad, uniformArray, vec2, vec3, vec4 } from "three/tsl";
+import { abs, ceil, clamp, cos, dot, exp2, float, floor, Fn, If, int, ivec2, length, log2, Loop, mix, mod, pow, renderGroup, sign, sin, smoothstep, sqrt, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { DataTexture, Vector3 } from "three/webgpu";
 
+import { framePixelRatio } from "./renderer.ts";
 import { climateRoughness } from "./surface.ts";
 import type { Band, Terrain } from "./terrain.ts";
 import { broadOctaves, canyonBand, carriedShapes, carriedSpacings, colourOctaves, continents, craterOctaves, detail, duneSizes, grad, patchQuads, rayedOctaves, ridgedMean, ridgeLand, ridges, wind } from "./terrain.ts";
@@ -180,7 +181,7 @@ function octaveShift(terrain: Terrain, index: number, zScale: number): Vector3
  * A pattern starts to show when its waves cover this many pixels, and shows whole at the second
  * number: more on a display with small pixels, where finer waves would cost time and not be seen.
  */
-const shownFrom = 1.5 + 1.5 * Math.min(devicePixelRatio, 2), shownWhole = 2.3 * shownFrom;
+const shownFrom = uniform(1).setGroup(renderGroup).onRenderUpdate(() => 1.5 + 1.5 * framePixelRatio()), shownWhole = shownFrom.mul(2.3);
 
 function shown(wavelength: number, footprint: Float): Float
 {

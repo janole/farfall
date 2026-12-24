@@ -28,8 +28,8 @@ function dress(page: HTMLElement): void
     for (const [name, value] of Object.entries(values)) {page.style.setProperty(`--${name}`, value);}
 }
 
-/** Builds the menu into the page and starts listening for what opens it. */
-export function startPause(canvas: HTMLCanvasElement): Pause
+/** Builds the menu into the page, with the settings page it is given, and starts listening for what opens it. */
+export function startPause(canvas: HTMLCanvasElement, settings: { panel: HTMLElement; refresh: () => void }): Pause
 {
     const page = document.querySelector("main");
     const opener = document.querySelector<HTMLButtonElement>("#open-menu");
@@ -45,6 +45,7 @@ export function startPause(canvas: HTMLCanvasElement): Pause
     let resumeSteering = false;
     const entries: MenuEntry[] = [
         { id: "continue", title: "Continue", act: () => { menu.close(); } },
+        { id: "settings", title: "Settings", panel: settings.panel, show: settings.refresh },
         { id: "controls", title: "Controls", panel: controlsPanel() },
         { id: "credits", title: "Credits", panel: creditsPanel() },
     ];
