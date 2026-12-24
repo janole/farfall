@@ -18,6 +18,8 @@ export interface Picker {
     load: (page: number, objects: Float32Array) => void;
     /** Fills every list for the frame to come. */
     pick: (view: PickView) => void;
+    /** Whether a list may hold anything this frame; only the CPU's picker can rule it out. */
+    mayDraw: (list: number) => boolean;
     /** A geometry that draws a list's objects, once each. */
     instanced: (geometry: BufferGeometry, list: number) => BufferGeometry;
     /** What a list's vertex shader reads its object from. */

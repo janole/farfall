@@ -49,7 +49,7 @@ export interface TileData {
     key: string;
     /** Its origin relative to its planet's centre, in 64-bit metres; its objects are relative to it. */
     origin: [number, number, number];
-    /** The objects one after the other, objectFloats each. */
+    /** The objects one after the other, biggest first, objectFloats each. */
     objects: Float32Array;
     count: number;
     /** From the origin to the far side of the furthest object, in metres. */
@@ -173,7 +173,17 @@ export function buildTile(terrain: Terrain, request: TileRequest): TileData
         objects[offset + 7] = packLooks(firstShape + shape, tint, frost);
         radius = Math.max(radius, Math.hypot(...centre) + r);
     }
-    return { key, origin, objects: objects.slice(0, count * objectFloats), count, radius, milliseconds: performance.now() - start };
+    return { key, origin, objects: biggestFirst(objects, count), count, radius, milliseconds: performance.now() - start };
+}
+
+// The packed objects in order of size, so a picker can stop at the first that is too small for its distance.
+function biggestFirst(objects: Float32Array, count: number): Float32Array
+{
+    const sorted = new Float32Array(count * objectFloats);
+    const radius = (n: number): number => objects[n * objectFloats + 3] ?? 0;
+    Array.from({ length: count }, (_, n) => n).sort((a, b) => radius(b) - radius(a))
+        .forEach((from, to) => { sorted.set(objects.subarray(from * objectFloats, (from + 1) * objectFloats), to * objectFloats); });
+    return sorted;
 }
 
 // The ground's slope at a unit direction, in metres per metre, from two more heights `step` metres away.

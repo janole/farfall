@@ -68,6 +68,8 @@ export interface ScatterLayer {
     rest: number;
     rings: Rings;
     casts: Casts;
+    /** Whether any of it is found on a body at all; where not, its tiles are never asked for. */
+    foundOn: (terrain: Terrain) => boolean;
     /** The most density may give at a unit direction, 0 to 1, from as little as possible: spots that fail it cost nothing more. */
     cover: (terrain: Terrain, at: Spot["at"]) => number;
     /** The chance that a spot holds an object, 0 to 1, no more than `cover`. */

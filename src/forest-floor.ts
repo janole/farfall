@@ -3,6 +3,8 @@ import type { Node } from "three/webgpu";
 
 import { tone } from "./ground-colour.ts";
 import { valueNoise } from "./pixel-noise.ts";
+import { shrinkFrom } from "./scatter/rings.ts";
+import { trees } from "./scatter/trees.ts";
 import { fromSite, settled } from "./site-frame.ts";
 import { makeDuff } from "./stillpine/duff.ts";
 import { detailPeriod } from "./terrain.ts";
@@ -18,8 +20,16 @@ type Vec3 = Node<"vec3">;
 /** The light that leaves pass round among themselves by day, as a share of a surface's colour: without it woods would be black in their own shade. */
 export const underLeaves = 0.16;
 
-/** From this far on, in metres, the ground stands for the trees' crowns, in full from the second distance on. */
-const crowns = { from: 1300, to: 3000 } as const;
+/**
+ * From this far on, in metres, the ground stands for the trees' crowns, in full from the second
+ * distance on: from where the middle size of trees starts to shrink away until the big ones, most
+ * of which are near the least of their size, are gone.
+ */
+const crowns = (() =>
+{
+    const [big, middle] = trees.classes;
+    return { from: (middle?.radius[0] ?? 0) * trees.rings.card * shrinkFrom, to: (big?.radius[0] ?? 0) * trees.rings.card };
+})();
 /** How wide a crown is, in metres; it divides detailPeriod. */
 const crownCell = 16;
 
@@ -29,8 +39,9 @@ export interface FloorPixel {
     wooded: Float;
     /** The climate's moisture. */
     moisture: Float;
-    /** The metres it covers. */
+    /** The metres it covers along its longer side, and on average of both, which is far less at a slant. */
     footprint: Float;
+    mean: Float;
     /** Its distance from the camera, in metres. */
     away: Float;
     /** Its place in the patch's detail coordinates, in metres. */
@@ -45,7 +56,7 @@ export interface FloorPixel {
 export function makeForestFloor(): (pixel: FloorPixel) => { colour: Vec3; slope: Vec3; share: Float; lumps: Float }
 {
     const duff = makeDuff(3, { humus: [tone("humusDark"), tone("humus")], moss: [tone("mossDark"), tone("moss")], needles: tone("fallenNeedles"), peat: tone("peat") });
-    return ({ wooded, moisture, footprint, away, detail, place, across, down }) =>
+    return ({ wooded, moisture, footprint, mean, away, detail, place, across, down }) =>
     {
         const share = smoothstep(0.35, 0.04, footprint).mul(smoothstep(0.25, 0.8, wooded)).mul(settled).toVar();
         const [colour, slope] = [vec3(0).toVar(), vec2(0).toVar()];
@@ -56,7 +67,7 @@ export function makeForestFloor(): (pixel: FloorPixel) => { colour: Vec3; slope:
             slope.assign(floor.slope);
         });
         const [lumps, relief] = [float(1).toVar(), fromSite(slope).mul(share).toVar()];
-        const far = smoothstep(crowns.from, crowns.to, away).mul(smoothstep(0.5, 0.15, footprint.div(crownCell))).mul(smoothstep(0.3, 0.8, wooded)).toVar();
+        const far = smoothstep(crowns.from, crowns.to, away).mul(smoothstep(1.2, 0.5, mean.div(crownCell))).mul(smoothstep(0.3, 0.8, wooded)).toVar();
         If(far.greaterThan(0), () =>
         {
             const { value, slope: side } = valueNoise(detail.div(crownCell), detailPeriod / crownCell);

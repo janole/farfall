@@ -51,17 +51,23 @@ export function makeCpuPicker(): Picker
         into.growth.array[at] = growth;
     };
 
-    // One page's objects; `inside` when all of it is in view.
-    const pickPage = (page: number, view: PickView, seen: boolean, inside: boolean, casting: boolean): void =>
+    // The view's planes one after the other, four numbers each.
+    const sides = new Float64Array(24);
+
+    // One page's objects; `inside` when all of it is in view, `nearest` as near as any of them can be.
+    const pickPage = (page: number, view: PickView, seen: boolean, inside: boolean, casting: boolean, nearest: number): void =>
     {
         const [px, py, pz, growth] = view.pages.subarray(page * 4, page * 4 + 4) as unknown as [number, number, number, number];
-        const planes = view.frustum.planes;
         const first = page * tileCapacity * objectFloats;
         const end = first + (counts[page] ?? 0) * objectFloats;
+        // A tile's objects are all of one layer, biggest first: once they are too small for even the nearest place, so is the rest.
+        const reach = shapeRings[Math.floor((store[first + 7] ?? 0) / (looksSteps * looksSteps))]?.end ?? 0;
+        const least = nearest / reach;
         for (let offset = first; offset < end; offset += objectFloats)
         {
-            const x = px + (store[offset] ?? 0), y = py + (store[offset + 1] ?? 0), z = pz + (store[offset + 2] ?? 0);
             const radius = store[offset + 3] ?? 1;
+            if (radius < least) {return;}
+            const x = px + (store[offset] ?? 0), y = py + (store[offset + 1] ?? 0), z = pz + (store[offset + 2] ?? 0);
             const away = Math.sqrt(x * x + y * y + z * z);
             const radii = away / radius;
             const shape = Math.floor((store[offset + 7] ?? 0) / (looksSteps * looksSteps));
@@ -69,11 +75,20 @@ export function makeCpuPicker(): Picker
             if (!rings || radii > rings.end || away > farthest) {continue;}
             const { layer, nearTo, midFrom, midTo, cardFrom, casts } = rings;
             if (casting && away < casts.within && radii < casts.radii) {put(starts.cast + shape, x, y, z, offset, growth);}
-            if (!seen || !inside && planes.some(({ normal, constant }) => normal.x * x + normal.y * y + normal.z * z + constant < -radius)) {continue;}
+            if (!seen || !inside && isOutside(x, y, z, radius)) {continue;}
             if (radii < nearTo) {put(starts.near + shape, x, y, z, offset, growth);}
             if (radii > midFrom && radii < midTo) {put(starts.mid + shape, x, y, z, offset, growth);}
             if (radii > cardFrom) {put(starts.card + layer, x, y, z, offset, growth);}
         }
+    };
+
+    const isOutside = (x: number, y: number, z: number, radius: number): boolean =>
+    {
+        for (let side = 0; side < sides.length; side += 4)
+        {
+            if ((sides[side] ?? 0) * x + (sides[side + 1] ?? 0) * y + (sides[side + 2] ?? 0) * z + (sides[side + 3] ?? 0) < -radius) {return true;}
+        }
+        return false;
     };
 
     return {
@@ -85,6 +100,7 @@ export function makeCpuPicker(): Picker
         pick: view =>
         {
             for (const list of filled) {list.count = 0;}
+            view.frustum.planes.forEach(({ normal, constant }, n) => { sides.set([normal.x, normal.y, normal.z, constant], n * 4); });
             for (let page = 0; page < view.used; page++)
             {
                 if ((view.pages[page * 4 + 3] ?? 0) <= 0) {continue;}
@@ -96,7 +112,7 @@ export function makeCpuPicker(): Picker
                 const casting = view.shadows && away < castsWithin;
                 if (!seen && !casting) {continue;}
                 const inside = seen && view.frustum.planes.every(plane => plane.distanceToPoint(sphere.center) > reach);
-                pickPage(page, view, seen, inside, casting);
+                pickPage(page, view, seen, inside, casting, away);
             }
             for (const { place, stance, growth, geometry, count } of filled)
             {
@@ -109,6 +125,7 @@ export function makeCpuPicker(): Picker
                 }
             }
         },
+        mayDraw: list => (filled[list]?.count ?? 0) > 0,
         instanced: (geometry: BufferGeometry, list: number) =>
         {
             const into = filled[list];
