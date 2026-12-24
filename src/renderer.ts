@@ -37,10 +37,30 @@ export const camera = new PerspectiveCamera(60, 1, 1, 1e13);
 
 // Above two device pixels per CSS pixel the extra fill cost buys nothing visible.
 const maxPixelRatio = 2;
+let limit: number = maxPixelRatio;
+
+/** How many device pixels the frame has per CSS pixel. */
+export function framePixelRatio(): number
+{
+    return Math.min(devicePixelRatio, limit);
+}
+
+/** The most device pixels per CSS pixel the frame may have. */
+export function pixelLimit(): number
+{
+    return limit;
+}
+
+/** Limits the frame's device pixels per CSS pixel, up to two; wipes the canvas, so draw a frame after it. */
+export function setPixelLimit(next: number): void
+{
+    limit = Math.min(next, maxPixelRatio);
+    resize();
+}
 
 function resize(): void
 {
-    renderer.setPixelRatio(Math.min(devicePixelRatio, maxPixelRatio));
+    renderer.setPixelRatio(framePixelRatio());
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();

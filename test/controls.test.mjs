@@ -2,19 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { pilotIntent, readInput, releaseControls, setThrottle, startControls, takeActions } from "../src/controls.ts";
-import { loadPreferences, savePreferences } from "../src/preferences.ts";
 
-// The controls and the remembered settings, with the few browser parts they use stood in for.
+// The controls, with the few browser parts they use stood in for.
 
 const listeners = {};
 const listen = (type, listener) => { listeners[type] = listener; };
 const canvas = { addEventListener: listen };
 const stick = { connected: true, axes: [0, 0, 0, 0], buttons: [] };
-const store = new Map();
 globalThis.window = { addEventListener: listen };
 globalThis.document = { addEventListener: listen, pointerLockElement: canvas };
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { getGamepads: () => [stick] } });
-Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) } });
 startControls(canvas);
 
 const press = (code, extra = {}) => { listeners.keydown({ code, preventDefault: () => null, ...extra }); };
@@ -43,15 +40,6 @@ test("P and V switch the settings, but not as part of a browser shortcut", () =>
     press("KeyP", { metaKey: true });
     press("KeyV", { ctrlKey: true });
     assert.deepEqual(takeActions(), ["pitch", "steering"]);
-});
-
-test("the settings default to the plane's and are remembered", () =>
-{
-    assert.deepEqual(loadPreferences(), { planePitch: true, steering: "plane" });
-    savePreferences({ planePitch: false, steering: "classic" });
-    assert.deepEqual(loadPreferences(), { planePitch: false, steering: "classic" });
-    store.set("farfall.controls", "not json");
-    assert.deepEqual(loadPreferences(), { planePitch: true, steering: "plane" });
 });
 
 test("nothing pressed before or in the menu goes off after it, and the throttle stays", () =>

@@ -13,24 +13,27 @@ import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThr
 import type { Delivery } from "./deliveries.ts";
 import { deliveries } from "./deliveries.ts";
 import { features } from "./features.ts";
-import type { FlightInput, FlightSettings, Ship } from "./flight.ts";
+import type { FlightInput, FlightSettings, Ship, Steering } from "./flight.ts";
 import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
-import type { HudMode } from "./hud.ts";
 import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
+import type { HudMode } from "./hud-modes.ts";
 import type { IndustryStats } from "./industry/industry.ts";
 import { industryStats, setIndustry, updateIndustry } from "./industry/industry.ts";
 import { updateLamps } from "./lamps.ts";
+import type { Setting } from "./menu-settings.ts";
+import { createSettingsPanel } from "./menu-settings.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import { startPause } from "./pause.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
-import { loadPreferences, savePreferences } from "./preferences.ts";
+import type { Preferences } from "./preferences.ts";
+import { loadPreferences, readVisit, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
-import { camera, canvas, depthReversed, finishFrame, scene, startRenderer, toScreen, viewBearing } from "./renderer.ts";
+import { camera, canvas, depthReversed, finishFrame, pixelLimit, scene, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import type { ScatterStats } from "./scatter/scatter.ts";
 import { scatterStats, setScatter, startScatter, updateScatter } from "./scatter/scatter.ts";
@@ -60,7 +63,8 @@ import { chooseReference, groundPoint, home, planets, relative } from "./system.
 import { cycleTarget, setTarget, targetBody, targetRange } from "./target.ts";
 import type { Contact } from "./traffic.ts";
 import { updateTraffic } from "./traffic.ts";
-import { placeView, toggleView, viewMode } from "./view.ts";
+import type { ViewMode } from "./view.ts";
+import { placeView, setView, viewMode } from "./view.ts";
 import type { OwnVitals, Vitals } from "./vitals.ts";
 import { contactVitals, setVitals, stepOwnVitals } from "./vitals.ts";
 import type { WorldVec } from "./world.ts";
@@ -72,8 +76,8 @@ import { addBody } from "./world.ts";
 // above each planet's north pole, N picks the next target, T moves the sun and K swaps the ship
 // for the next design. L, J and U lock onto traffic, follow it and fly alongside (src/follow.ts);
 // each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's.
-// While the menu is open (src/pause.ts) nothing steps, and a frame is drawn only when the window
-// has changed size.
+// While the menu is open (src/pause.ts) nothing steps, and frames are drawn only for a moment after
+// the window has changed size or a setting the picture.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -155,6 +159,8 @@ interface CheckHandle {
     setTarget: (name: string) => void;
     /** Shows the full HUD, a minimal one or none. */
     setHud: (mode: HudMode) => void;
+    /** Limits the picture to a number of device pixels per CSS pixel, 2 at most, without remembering it. */
+    setPixelLimit: (limit: number) => void;
     /** Every ship design's name, the player's first. */
     shipDesigns: readonly ShipDesignName[];
     /** Flies the ship of a design. */
@@ -293,18 +299,45 @@ async function goToPlace(id: number, distance: number, { pad = false, above = 15
     resetCloudHistory();
 }
 
+/** Takes over settings the player chose; what the address set for this visit is not among them. */
+function remember(chosen: Partial<Preferences>): void
+{
+    Object.assign(preferences, chosen);
+    savePreferences(preferences);
+}
+
+function chooseSteering(steering: Steering): void
+{
+    settings.steering = steering;
+    remember({ steering });
+}
+
+function chooseHud(hud: HudMode): void
+{
+    setHud(hud);
+    remember({ hud });
+}
+
+function chooseView(view: ViewMode): void
+{
+    setView(view);
+    resetCloudHistory();
+}
+
+function toggleView(): void
+{
+    chooseView(viewMode() === "chase" ? "cockpit" : "chase");
+}
+
 function togglePitch(): void
 {
-    preferences.planePitch = !preferences.planePitch;
-    savePreferences(preferences);
+    remember({ planePitch: !preferences.planePitch });
     announce(preferences.planePitch ? "PITCH PLANE · UP DIVES" : "PITCH DIRECT · UP CLIMBS");
 }
 
 function toggleSteering(): void
 {
-    settings.steering = settings.steering === "plane" ? "classic" : "plane";
-    preferences.steering = settings.steering;
-    savePreferences(preferences);
+    chooseSteering(settings.steering === "plane" ? "classic" : "plane");
     announce(settings.steering === "plane" ? "STEERING PLANE · BANKS EVERYWHERE" : "STEERING CLASSIC · BANKS IN AIR ONLY");
 }
 
@@ -390,11 +423,7 @@ function act(action: Action): void
     if (actOnLock(action)) {return;}
     if (action === "gravity") {settings.gravity = !settings.gravity;}
     else if (action === "air") {settings.air = !settings.air;}
-    else if (action === "view")
-    {
-        toggleView();
-        resetCloudHistory();
-    }
+    else if (action === "view") {toggleView();}
     else if (action === "zeroThrottle") {setThrottle(0);}
     else if (action === "drive") {toggleDrive();}
     else if (action === "sun") {setSunAngle(sunAngleNow() + sunStep);}
@@ -455,13 +484,41 @@ function lockView(time: number): LockView | null
 }
 
 startControls(canvas);
-startHud();
+const visit = readVisit(location.search);
+startHud(chooseHud);
+setHud(visit.hud ?? preferences.hud);
 const backend = await startRenderer();
+setPixelLimit(visit.pixels ?? preferences.pixels);
 startScatter(backend);
 const debug = document.querySelector<HTMLElement>("#debug");
 const status = document.querySelector<HTMLElement>("#status");
 if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · Esc lists the keys";}
-const pause = startPause(canvas);
+
+/** A setting for the menu whose change shows in the picture, which is still while the menu is open. */
+function shown<Value>(get: () => Value, set: (value: Value) => void): Setting<Value>
+{
+    return {
+        get,
+        set: value =>
+        {
+            set(value);
+            redraw();
+        },
+    };
+}
+
+const pause = startPause(canvas, createSettingsPanel({
+    planePitch: { get: () => preferences.planePitch, set: planePitch => { remember({ planePitch }); } },
+    steering: { get: () => settings.steering, set: chooseSteering },
+    view: shown(viewMode, chooseView),
+    hud: shown(hudMode, chooseHud),
+    sun: shown(sunAngleNow, setSunAngle),
+    pixels: shown(pixelLimit, pixels =>
+    {
+        setPixelLimit(pixels);
+        remember({ pixels });
+    }),
+}));
 const backendName = backend === "webgpu" ? "WebGPU" : "WebGL 2";
 
 function distance(metres: number): string
@@ -552,9 +609,13 @@ let accumulator = 0;
 let held = false;
 /** Until when frames are drawn behind the menu, in milliseconds. */
 let redrawUntil = 0;
-/** Long enough for the clouds' history to settle after a change of size, which wipes the canvas. */
+/** Long enough for the clouds' history to settle after a change of size, which wipes the canvas, or of a setting. */
 const settleTime = 1000;
-window.addEventListener("resize", () => { redrawUntil = performance.now() + settleTime; });
+function redraw(): void
+{
+    redrawUntil = performance.now() + settleTime;
+}
+window.addEventListener("resize", redraw);
 
 function frame(now: number): void
 {
@@ -610,7 +671,7 @@ async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}):
     ship.orientation.copy(orientation);
     settleReference(ship.position);
     stop();
-    if (viewMode() === "chase") {toggleView();}
+    setView("cockpit");
     resetCloudHistory();
     let frames = 0;
     // A few frames first, so the planet has asked for what this pose needs before it can be idle.
@@ -694,6 +755,7 @@ window.farfall = {
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,
     setHud,
+    setPixelLimit,
     shipDesigns: shipDesignNames,
     setShipDesign,
     cloudPose,

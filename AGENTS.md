@@ -33,7 +33,7 @@ patches agree on, and scattered rocks are the same on every visit, stand in the
 ground and keep out of water and fields, each climate has its own trees and
 undergrowth, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
-from near and far, and the modules in `src/stillpine/` import nothing from the game.
+from near and far, stored settings that are old, missing or broken fall back to the defaults, and the modules in `src/stillpine/` import nothing from the game.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
@@ -112,7 +112,7 @@ Farfall is one browser game in a single root package, not a workspace:
 - Everything is made in code: no model, image or audio files, system fonts,
   no network dependencies.
 - The canvas fills the window at the display's resolution, capped at two
-  device pixels per CSS pixel.
+  device pixels per CSS pixel, or at the player's own lower limit.
 - Only `src/renderer.ts` talks to the GPU and owns the camera's projection.
 - Modules share nothing through globals; `window.farfall` exists only for
   the checks in `tools/`.

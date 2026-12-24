@@ -22,13 +22,14 @@ Grouped by feature, so each feature's modules sit together.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
-- `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
+- `src/preferences.ts` - pitch, steering, the HUD's mode and the resolution limit, remembered in the browser; `?hud=` and `?pixels=` override two of them for one visit. Runs in Node.
 - `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it and the menu lists it.
 - `src/view.ts` - the chase and cockpit camera.
 
 ### HUD
 
-- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its full, minimal and off modes, its own keys and short notices.
+- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its own keys and short notices.
+- `src/hud-modes.ts` - the full, minimal and off modes. No DOM, so it runs in Node.
 - `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
 - `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not; and what every mark shares: its brackets, its edge arrow and where its lines go.
 - `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
@@ -46,10 +47,11 @@ Grouped by feature, so each feature's modules sit together.
 
 ### Pause menu
 
-A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours. While it is open the frame loop steps nothing and draws only after the window has changed size; `farfall.hold`, for the checks, is separate.
+A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours. While it is open the frame loop steps nothing and draws only for a moment after the window has changed size or a setting the picture; `farfall.hold`, for the checks, is separate.
 
 - `src/pause.ts` - the menu's entries, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
 - `src/menu-pages.ts` - the controls and the credits.
+- `src/menu-settings.ts` - the settings in tabs for flying, HUD and picture. `src/main.ts` hands in how to read and change each one, the same way its key does.
 - `src/menu-pad.ts` - the gamepad's buttons as presses in the menu, repeating while a direction is held. No DOM, so it runs in Node.
 - `src/stillpine/menu.ts`, `src/stillpine/menu-rows.ts` - the shell (entries, panels, focus, keys) and the rows a page of settings is made of: slider, choice, switch and buttons.
 

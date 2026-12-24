@@ -7,6 +7,8 @@ import { boostMeter, heightAboveGround, isLanded, referenceBody, shipTopSpeed } 
 import { drawLead } from "./hud-lead.ts";
 import type { LockView } from "./hud-lock.ts";
 import { drawLock } from "./hud-lock.ts";
+import type { HudMode } from "./hud-modes.ts";
+import { nextHudMode } from "./hud-modes.ts";
 import { beginHud, fill, stroke, turned, write } from "./hud-pen.ts";
 import { drawPlaces, placeCaption } from "./hud-places.ts";
 import { drawScanner } from "./hud-scanner.ts";
@@ -32,10 +34,6 @@ import { ownVitals } from "./vitals.ts";
 // hull and heat sit in the lower left corner and the lock gets its lead indicator. H cycles full,
 // minimal and off, I shows the debug numbers.
 
-/** How much the HUD shows. */
-export type HudMode = "full" | "minimal" | "off";
-
-const modes: readonly HudMode[] = ["full", "minimal", "off"];
 const degree = Math.PI / 180;
 
 // Sizes below are in HUD units: CSS pixels in a window of 1600 x 900, scaled with the window.
@@ -102,13 +100,13 @@ function drawNotice(s: number): void
     if (left > 0) {write(notice.text, 0, -250 * s, { alpha: Math.min(1, left / noticeFade), size: 20 * s, align: "center" });}
 }
 
-/** Starts listening to the HUD's own keys. */
-export function startHud(): void
+/** Starts listening to the HUD's own keys; `choose` takes the mode the player changes to. */
+export function startHud(choose: (mode: HudMode) => void): void
 {
     window.addEventListener("keydown", event =>
     {
         if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) {return;}
-        if (event.code === "KeyH") {mode = modes[(modes.indexOf(mode) + 1) % modes.length] ?? "full";}
+        if (event.code === "KeyH") {choose(nextHudMode(mode));}
         else if (event.code === "KeyI") {debug = !debug;}
     });
 }
