@@ -1,4 +1,4 @@
-import { planets } from "../system.ts";
+import { landable } from "../system.ts";
 import type { SurfaceKind } from "../terrain.ts";
 import { faceCount } from "../terrain.ts";
 import type { WorldVec } from "../world.ts";
@@ -39,7 +39,7 @@ export interface LightAnswer extends LightQuery {
     milliseconds: number;
 }
 
-const maps = planets.map(({ terrain }) => makeSiteMap(terrain));
+const maps = landable.map(({ terrain }) => makeSiteMap(terrain));
 
 function answerSites(map: SiteMap, { id, position, distance, smallest }: SiteQuery): void
 {
@@ -63,7 +63,7 @@ function answerLights(map: SiteMap, { body, face }: LightQuery, kind: SurfaceKin
 
 addEventListener("message", ({ data }: MessageEvent<SiteQuery | LightQuery>) =>
 {
-    const [map, planet] = [maps[data.body], planets[data.body]];
+    const [map, planet] = [maps[data.body], landable[data.body]];
     if (!map || !planet) {throw new Error(`No planet ${String(data.body)}.`);}
     if ("face" in data) {answerLights(map, data, planet.terrain.kind);}
     else {answerSites(map, data);}

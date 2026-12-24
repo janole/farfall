@@ -9,7 +9,7 @@ import { eye } from "../origin.ts";
 import type { Role } from "../palette.ts";
 import { color } from "../palette.ts";
 import type { Planet } from "../system.ts";
-import { planets, relative, surfaceDistance } from "../system.ts";
+import { landable, relative, surfaceDistance } from "../system.ts";
 import { faceCount, faceDirection } from "../terrain.ts";
 import type { LightGrid } from "./light-map.ts";
 import { lightLayout, lightStride, silentFrom, worksFrom } from "./light-map.ts";
@@ -72,7 +72,7 @@ function makeLightMap(planet: Planet): LightMap
     return { planet, texture, data, faces: new Set(), asked: false };
 }
 
-const lightMaps = features.settlements ? planets.map(makeLightMap) : [];
+const lightMaps = features.settlements ? landable.map(makeLightMap) : [];
 
 function hash(p: Vec2): Float
 {

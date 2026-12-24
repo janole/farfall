@@ -6,10 +6,11 @@ import { clock } from "./clock.ts";
 import { detailNoise, shapeNoise, weatherNoise } from "./cloud-noise.ts";
 import { color } from "./palette.ts";
 import { camera, canvas } from "./renderer.ts";
+import type { Planet } from "./system.ts";
 import { home } from "./system.ts";
 
-// The home planet's clouds, shaded in TSL from noise. They have no mesh of their own: a screen pass
-// (src/cloud-pass.ts) marches a view ray through them up to whatever the scene has there, so
+// The clouds of the home planet and the ocean world, one body's at a time, shaded in TSL from
+// noise. They have no mesh of their own: a screen pass (src/cloud-pass.ts) marches a view ray through them up to whatever the scene has there, so
 // mountains rise through them and flying into one fades the view.
 //
 // Weather. From orbit the noise reads as weather: broad octaves stretched east-west, sheared into
@@ -18,6 +19,9 @@ import { home } from "./system.ts";
 // gives each place a kind of cloud: sheets, heaps or towers. Both are drawn into a map of the
 // whole planet, six square faces of a cube side by side, one face redrawn per frame as the wind
 // blows, so the march reads a place's weather in one lookup.
+//
+// Two bodies have clouds, one at a time: the sky's (src/sky.ts). They are the same size, so the
+// maths here is too; how each one's spin axis lies and how cloudy it is make their weather differ.
 //
 // Shape. Within 50 km a cloud is a volume between 2.3 and 8 km up. Its kind and cover give a column
 // its base and top: sheets are thin, heaps dome up to 4.3 km, towers reach 7.8 km. How deep a point
@@ -108,6 +112,24 @@ const shadeColour = uniform(new Color(color("cloudShade")));
 const sunsetColour = uniform(new Color(color("cloudSunset")));
 const goldColour = uniform(new Color(color("cloudGold")));
 const axis = uniform(new Vector3(...home.terrain.axis));
+/** How much cloudier than the home planet the body is, on the cover's scale. */
+const cloudier = uniform(0).setGroup(renderGroup);
+/** The body the clouds are drawn on. */
+let cloudy: Planet = home;
+
+/** The body the clouds are drawn on. */
+export function cloudBody(): Planet
+{
+    return cloudy;
+}
+
+/** Draws the clouds on another body that has them, as large as the home planet. */
+export function setCloudBody(body: Planet): void
+{
+    cloudy = body;
+    axis.value.set(...body.terrain.axis);
+    cloudier.value = body.atmosphere?.clouds?.more ?? 0;
+}
 
 // --- Density --------------------------------------------------------------------------------
 
@@ -142,7 +164,7 @@ function regional(point: Vec3): Float
     };
     const climate = belt(0, 0.14).mul(0.1).sub(belt(0.4, 0.13).mul(0.13)).add(belt(0.78, 0.14).mul(0.06));
     const broad = sample(point.add(vec3(blown.mul(0.5), 0, 0)), 0.3).y.sub(0.5).mul(0.3);
-    return climate.add(broad).sub(0.03);
+    return climate.add(broad).add(cloudier).sub(0.03);
 }
 
 /** How cloudy a point is, about -0.5 to 0.5, positive inside a cloud, on top of the regional bias. */
@@ -691,7 +713,7 @@ export function cloudShadow(point: Vec3, sun: Vec3): Float
 }
 
 /**
- * Updates the clouds' uniforms for the camera's offset from the home planet's centre and the
+ * Updates the clouds' uniforms for the camera's offset from the cloudy body's centre and the
  * ground's height above the radius under it (metres); once per frame.
  */
 export function updateClouds(x: number, y: number, z: number, ground: number): void

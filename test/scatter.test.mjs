@@ -14,10 +14,10 @@ import { makeTileStore } from "../src/scatter/tile-store.ts";
 import { treeKinds, trees } from "../src/scatter/trees.ts";
 import { undergrowth, undergrowthKinds } from "../src/scatter/undergrowth.ts";
 import { biomeAt } from "../src/surface.ts";
-import { groundHeight, planets } from "../src/system.ts";
+import { groundHeight, landable } from "../src/system.ts";
 import { surfaceAt } from "../src/terrain.ts";
 
-const [home] = planets;
+const [home] = landable;
 const length = Math.hypot(-0.3680, 0.8640, 0.3435);
 /** In the home planet's mountains, thick with rocks. */
 const mountains = [-0.3680 / length, 0.8640 / length, 0.3435 / length];
@@ -178,9 +178,9 @@ test("bilberry grows under trees and straw where it is dry", () =>
     assert.ok(kinds("savanna").has("straw") && !kinds("savanna").has("bilberry"));
 });
 
-test("only the home planet has plants", () =>
+test("only planets like home have plants", () =>
 {
-    for (const body of planets.slice(1))
+    for (const body of landable.filter(({ terrain }) => terrain.kind !== "earth"))
     {
         for (const layer of Object.values(plantLayers))
         {
@@ -206,12 +206,12 @@ function surveyed(store, body, direction, tileOf)
 
 const tileWith = count => ({ key }) => ({ key, origin: [0, 0, 0], objects: new Float32Array(count * objectFloats), count, radius: 100, milliseconds: 1 });
 
-test("plants are only asked for on the home planet", () =>
+test("plants are only asked for on planets like home", () =>
 {
-    for (const body of planets)
+    for (const body of landable)
     {
         const asked = new Set(surveyed(makeTileStore(pageCount), body, normalized([0.3, 0.8, 0.52]), tileWith(0)).map(({ layer }) => layer));
-        assert.deepEqual([...asked].sort(), body === home ? [0, 1, 2] : [0]);
+        assert.deepEqual([...asked].sort(), body.terrain.kind === "earth" ? [0, 1, 2] : [0]);
     }
 });
 
@@ -233,7 +233,7 @@ test("a tile that finds the store full is not asked for again before the next su
 
 test("the store has a page for every tile that can be wanted", () =>
 {
-    for (const body of planets)
+    for (const body of landable)
     {
         for (const direction of [[1, 1, 1], [1, 1.0005, 1], [1, 1.002, 0.998], [1, 1, 0], [0, 1, 0], [0.9, 1, 0.95]])
         {

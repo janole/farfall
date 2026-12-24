@@ -10,7 +10,7 @@ import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
 import { groundCover } from "./settlements/ground-cover.ts";
 import type { Planet } from "./system.ts";
-import { planets, relative } from "./system.ts";
+import { landable, relative } from "./system.ts";
 import type { PatchData } from "./terrain.ts";
 import { patchIndices, patchTriangles } from "./terrain.ts";
 import type { Body, WorldVec } from "./world.ts";
@@ -76,8 +76,8 @@ const cacheLimit = 1500;
 const lookAhead = 0.5;
 
 const indices = patchIndices();
-const grounds = planets.map(body => makeGround(body.terrain, groundCover(body)));
-const trees = planets.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
+const grounds = landable.map(body => makeGround(body.terrain, groundCover(body)));
+const trees = landable.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
 const waiting = new Set<string>();
 const arrived: PatchData[] = [];
@@ -115,7 +115,7 @@ function level(key: string): number
 
 function bodyOf(key: string): Planet
 {
-    return planets[Number(key.split("/")[0])] ?? planets[0] as Planet;
+    return landable[Number(key.split("/")[0])] ?? landable[0] as Planet;
 }
 
 function store(data: PatchData): void

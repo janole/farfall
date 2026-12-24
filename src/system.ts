@@ -4,16 +4,19 @@ import type { SurfaceKind, Terrain } from "./terrain.ts";
 import { heightAt, makeTerrain } from "./terrain.ts";
 import type { WorldVec } from "./world.ts";
 
-// The solar system: a sun and the bodies with a surface, each a 64-bit world position, a radius
+// The solar system: a sun and the bodies round it, each a 64-bit world position, a radius
 // and its parameter set. The world frame is centred on the sun's resting place. Distances are
-// compressed, not real: the moon is 40,000 km from the home planet, the desert planet 3 million
-// km further out. The planets stay put. Nothing here touches three.js, so it runs in the worker
+// compressed, not real: the moon is 40,000 km from the home planet, the other planets 3 to 7 million
+// km, each its own way. The planets stay put. Nothing here touches three.js, so it runs in the worker
 // and in Node.
+//
+// The gas giant is a body like the others, so it can be targeted, flown to and measured from, but
+// its ground is only a floor under the ship, too high up to touch its clouds: src/giant.ts draws it.
 //
 // The reference body is the one whose surface is nearest the ship: height, gravity, drag, the
 // speed limit and the HUD all measure from it.
 
-/** A body with a surface the ship can fly down to. */
+/** A body the ship can fly down to. */
 export interface Planet {
     name: string;
     /** Its index in `planets`, which patch requests and keys carry. */
@@ -55,8 +58,8 @@ export interface Atmosphere {
     sunPower: number;
     /** The share of the light scattered more than once that the sky keeps: all of it washes the colours out. */
     glow: number;
-    /** Whether it has the cloud layer of src/clouds.ts. */
-    clouds: boolean;
+    /** The cloud layer of src/clouds.ts and how much cloudier than the home planet's it is, on the cover's scale; null for none. */
+    clouds: { more: number } | null;
 }
 
 // Earth's sea-level Rayleigh coefficients per metre: what makes the sky blue and the sunset red.
@@ -79,7 +82,7 @@ const homeAir: Atmosphere = {
     mieShape: [0.76, 0.76, 0.76],
     sunPower: 7.5,
     glow: 0.25,
-    clouds: true,
+    clouds: { more: 0 },
 };
 
 // The desert planet's air is thin but dusty, like Mars's: little gas, and fine reddish dust that
@@ -97,7 +100,43 @@ const desertAir: Atmosphere = {
     mieShape: [0.45, 0.65, 0.9],
     sunPower: 14,
     glow: 0.1,
-    clouds: false,
+    clouds: null,
+};
+
+// The ocean world's air is Home's, a little hazier over the water and cloudier.
+const oceanAir: Atmosphere = { ...homeAir, mie: [1.2e-5, 1.25e-5, 1.3e-5], clouds: { more: 0.035 } };
+
+// The ice world's air is thin and clean but for a little ice dust near the ground: a pale, bright sky.
+const iceAir: Atmosphere = {
+    top: 50_000,
+    lowest: 3000,
+    rayleigh: [earthRayleigh[0] * 1.1, earthRayleigh[1] * 1.1, earthRayleigh[2] * 1.05],
+    rayleighHeight: 5000,
+    ozone: [0.4e-6, 0.8e-6, 0],
+    mie: [1.4e-5, 1.5e-5, 1.6e-5],
+    mieAbsorb: [0, 0, 0],
+    mieHeight: 1600,
+    mieShape: [0.8, 0.8, 0.8],
+    sunPower: 10,
+    glow: 0.5,
+    clouds: null,
+};
+
+// The volcanic world's air is thick with sulphur, which takes the blue out of the light: a sour
+// yellow haze that lies low, so far mountains stand in it and the zenith is dark.
+const sulphurAir: Atmosphere = {
+    top: 50_000,
+    lowest: 3000,
+    rayleigh: [earthRayleigh[0] * 0.5, earthRayleigh[1] * 0.5, earthRayleigh[2] * 0.3],
+    rayleighHeight: 6000,
+    ozone: [0, 0, 0],
+    mie: [3.4e-5, 2.9e-5, 1.2e-5],
+    mieAbsorb: [0.4e-5, 0.9e-5, 3e-5],
+    mieHeight: 3800,
+    mieShape: [0.62, 0.62, 0.7],
+    sunPower: 9,
+    glow: 0.2,
+    clouds: null,
 };
 
 /** The sun: a world position and a radius. Its light comes from where it is. */
@@ -134,12 +173,18 @@ function planet(name: string, index: number, position: WorldVec, radius: number,
     const lean = look.tilt * Math.PI / 180;
     const axis = [0, Math.cos(lean), Math.sin(lean)] as const;
     const terrain = makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis });
-    if (features.settlements) {terrain.groundwork = settlementsOf(terrain).groundwork;}
+    if (features.settlements && look.kind !== "gas") {terrain.groundwork = settlementsOf(terrain).groundwork;}
     return { name, index, position, radius, terrain, gravity, air, atmosphere };
 }
 
 const toSun = sunBearing(startSunAngle);
 const homeCentre = { x: -toSun.x * sunDistance, y: -toSun.y * sunDistance, z: -toSun.z * sunDistance };
+
+// A world position given from the home planet's centre, in metres.
+function fromHome(x: number, y: number, z: number): WorldVec
+{
+    return { x: homeCentre.x + x, y: homeCentre.y + y, z: homeCentre.z + z };
+}
 
 /** The sun, at the world frame's origin until T moves it. Its disc is drawn at 0.7° across, larger than real. */
 export const sun: Star = { position: { x: 0, y: 0, z: 0 }, radius: 120_000_000 };
@@ -151,8 +196,28 @@ export const moon = planet("Moon", 1, { x: homeCentre.x + 28_000_000, y: homeCen
 /** The red desert planet with a thin atmosphere, about 3 million km away and further from the sun. */
 export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3, { kind: "desert", seaLevel: null, tilt: 35 }, desertAir);
 
-/** Every body with a surface, in index order. */
-export const planets: readonly Planet[] = [home, moon, desert];
+/** The ice world, further from the sun: sheets of ice cut by crevasses, and frozen seas. */
+export const ice = planet("Ice", 3, fromHome(-3.2e9, -1.1e9, -1.9e9), 420_000, 55_170_263, 0.5, 4.6, 0.4, { kind: "ice", seaLevel: -120, tilt: 40 }, iceAir);
+/** The volcanic world, nearer the sun: black basalt cut by channels of lava, which also stands in its basins. */
+export const volcanic = planet("Lava", 4, fromHome(1.9e9, 1.2e9, 1.6e9), 450_000, 33_094_511, 0.7, 6.8, 0.7, { kind: "volcanic", seaLevel: -420, tilt: 25 }, sulphurAir);
+/** The ocean world: the home planet's kind of ground under a sea so high that only its mountains stand out of it, as chains of islands. As large as the home planet, as src/clouds.ts needs. */
+export const ocean = planet("Ocean", 5, fromHome(1.5e9, -1.3e9, -2.1e9), home.radius, 64_829_377, 0.5, 9.2, 1.1, { kind: "earth", seaLevel: 700, tilt: 58 }, oceanAir);
+
+/** The gas giant's rings, which lie in the plane of its equator: their inner and outer edge in its radii. */
+export const rings = { inner: 1.28, outer: 2.35 } as const;
+const giantCentre = fromHome(-5.2e9, -2.6e9, 3.4e9);
+const giantOffset = (x: number, y: number, z: number): WorldVec => ({ x: giantCentre.x + x, y: giantCentre.y + y, z: giantCentre.z + z });
+/** The gas giant's cratered moon, near enough for the giant to fill a good part of its sky, and above the plane of the rings. */
+export const innerMoon = planet("Inner Moon", 6, giantOffset(15_000_000, 11_000_000, 13_000_000), 140_000, 12_706_981, 0.7, 1.4, 0, { kind: "moon", seaLevel: null, tilt: 20 });
+/** Its frozen moon further out. */
+export const outerMoon = planet("Outer Moon", 7, giantOffset(-38_000_000, 13_000_000, -20_000_000), 190_000, 48_213_077, 0.6, 1.9, 0, { kind: "ice", seaLevel: null, tilt: 45 });
+/** The ringed gas giant, 6.7 million km away. */
+export const giant = planet("Giant", 8, giantCentre, 5_000_000, 90_125_633, 0, 14, 0, { kind: "gas", seaLevel: null, tilt: 27 });
+
+/** Every body the ship can fly to, in index order; the gas giant comes last. */
+export const planets: readonly Planet[] = features.outerWorlds ? [home, moon, desert, ice, volcanic, ocean, innerMoon, outerMoon, giant] : [home, moon, desert];
+/** Those with ground to land on, at the same indexes. */
+export const landable: readonly Planet[] = planets.filter(({ terrain }) => terrain.kind !== "gas");
 
 /** Moves the sun to an angle from overhead at the home planet's north pole, at its usual distance; for looking at day, sunset and night. */
 export function placeSun(degrees: number): void

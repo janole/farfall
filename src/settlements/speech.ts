@@ -35,6 +35,29 @@ function speech(starts: string, vowels: string, middles: string, places: string,
     };
 }
 
+// The outposts beyond Home's own neighbourhood were set up by the same two companies.
+const outposts: readonly Speech[] = [
+    // Clipped, like call signs.
+    speech(
+        "C D H K L M N P R S T V X Z",
+        "a e i o y",
+        "x l n r rv kt lt d st ct",
+        "ion is ex on us ar ix eron um ys",
+        "a o is en ix",
+        "as en or ix ov",
+        "@ Spine, @ Trunk", "*a Tube, *is Lock, *o Run",
+    ),
+    speech(
+        "Al Er G H Il K Kh L M Or P Ph S T Th",
+        "a e i o u",
+        "l m n r s th lk rg ph nt",
+        "ades eia opolis ene oros akis ea ydon otis aia",
+        "e os is ia on",
+        "akis ides ou as eos",
+        "@ Ring, @ Axis", "*e Passage, *a Hatch, *os Way",
+    ),
+];
+
 /** The societies' speech by the kind of planet, in the order of `Site.society`. */
 export const speeches: Record<SurfaceKind, readonly Speech[]> = {
     earth: [
@@ -109,25 +132,8 @@ export const speeches: Record<SurfaceKind, readonly Speech[]> = {
             "Abrid @, @ Terrace", "Zanka *en, Zanka *i, *et Walk",
         ),
     ],
-    moon: [
-        // Clipped, like call signs.
-        speech(
-            "C D H K L M N P R S T V X Z",
-            "a e i o y",
-            "x l n r rv kt lt d st ct",
-            "ion is ex on us ar ix eron um ys",
-            "a o is en ix",
-            "as en or ix ov",
-            "@ Spine, @ Trunk", "*a Tube, *is Lock, *o Run",
-        ),
-        speech(
-            "Al Er G H Il K Kh L M Or P Ph S T Th",
-            "a e i o u",
-            "l m n r s th lk rg ph nt",
-            "ades eia opolis ene oros akis ea ydon otis aia",
-            "e os is ia on",
-            "akis ides ou as eos",
-            "@ Ring, @ Axis", "*e Passage, *a Hatch, *os Way",
-        ),
-    ],
+    moon: outposts,
+    ice: outposts,
+    volcanic: outposts,
+    gas: [],
 };

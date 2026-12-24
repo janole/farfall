@@ -1,5 +1,5 @@
 import type { Terrain } from "../terrain.ts";
-import { fieldAt, smoothstep } from "../terrain.ts";
+import { fieldAt, riftAt, smoothstep } from "../terrain.ts";
 import type { ScatterLayer, Spot } from "./layers.ts";
 
 // Where rocks lie: thick under steep and high ground, in the cold and in the dry, thin in grass and
@@ -28,9 +28,19 @@ function cover(terrain: Terrain, at: Spot["at"]): number
     return Math.min(1, 0.12 + 1.1 * smoothstep(-0.25, 0.4, fieldAt(terrain, ...at, terrain.radius / fieldSize, fieldSalt)));
 }
 
+// On ground without a climate, by how steep it is; few stick out of the ice, and none swim on lava.
+function bareDensity(terrain: Terrain, { at, steepness }: Spot): number
+{
+    if (terrain.kind === "moon") {return 0.4;}
+    const steep = smoothstep(0.15, 0.45, steepness);
+    if (terrain.kind === "ice") {return 0.06 + 0.5 * steep;}
+    if (terrain.kind === "volcanic" && riftAt(terrain, ...at) > 0.5) {return 0;}
+    return 0.35 + 0.6 * steep;
+}
+
 function density(terrain: Terrain, spot: Spot): number
 {
-    const bare = terrain.kind === "earth" ? homeDensity(spot) : terrain.kind === "moon" ? 0.4 : 0.35 + 0.6 * smoothstep(0.15, 0.45, spot.steepness);
+    const bare = terrain.kind === "earth" ? homeDensity(spot) : bareDensity(terrain, spot);
     return Math.min(1, bare) * (1 - spot.cleared) * cover(terrain, spot.at) * (1 - smoothstep(0.8, 1.2, spot.steepness));
 }
 
@@ -52,11 +62,11 @@ export const rocks: ScatterLayer = {
     foundOn: () => true,
     cover,
     density,
-    place: (_terrain, { steepness, biome }, roll) => ({
+    place: ({ kind }, { steepness, biome }, roll) => ({
         shape: Math.floor(roll * shapes),
         size: 1,
         sunk: 0.45 + 0.35 * Math.min(1, steepness),
         lean: 1,
-        frost: biome ? 1 - smoothstep(0.05, 0.16, biome.temperature) : 0,
+        frost: biome ? 1 - smoothstep(0.05, 0.16, biome.temperature) : kind === "ice" ? 0.8 : 0,
     }),
 };

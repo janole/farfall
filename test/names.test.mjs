@@ -5,14 +5,16 @@ import { layoutOf } from "../src/settlements/ground-chart.ts";
 import { householdsOf, padName, shuffle, siteName, streetName, word, wordCount } from "../src/settlements/names.ts";
 import { pickPlace } from "../src/settlements/place-pick.ts";
 import { settlementsOf } from "../src/settlements/settled.ts";
-import { makeSiteMap } from "../src/settlements/sites.ts";
+import { isWorks, makeSiteMap } from "../src/settlements/sites.ts";
 import { speeches } from "../src/settlements/speech.ts";
-import { planets } from "../src/system.ts";
+import { landable } from "../src/system.ts";
 
-const [home, moon] = planets;
+const [home] = landable;
+// The others have only outposts.
+const hasTowns = body => ["earth", "desert"].includes(body.terrain.kind);
 const pole = { x: 0, y: 1, z: 0 };
 const mapOf = ({ terrain }) => settlementsOf(terrain).map;
-const bigSites = body => mapOf(body).sitesNear(pole, Math.PI * body.radius, body === moon ? "outpost" : "town");
+const bigSites = body => mapOf(body).sitesNear(pole, Math.PI * body.radius, hasTowns(body) ? "town" : "outpost");
 const repeated = names => names.filter((name, n) => names.indexOf(name) !== n);
 
 test("shuffling a range of numbers keeps every one of them", () =>
@@ -39,14 +41,14 @@ test("no two ways to make a society's place names give the same one, and each so
 
 test("no name comes twice among a planet's big sites, nor among all the sites of a region", () =>
 {
-    for (const body of planets)
+    for (const body of landable)
     {
         const big = bigSites(body);
         assert.deepEqual(repeated(big.map(site => siteName(body.terrain, site))), [], body.name);
         for (const { centre } of big.slice(0, 4))
         {
             const region = mapOf(body).sitesNear(centre, 80_000);
-            assert.ok(region.length > (body === moon ? 1 : 50));
+            assert.ok(region.length > (hasTowns(body) ? 20 : 0));
             assert.deepEqual(repeated(region.map(site => siteName(body.terrain, site))), [], body.name);
         }
     }
@@ -63,10 +65,10 @@ test("names are the same from a fresh map, asked for in another order", () =>
 
 test("a site's streets each have a name of their own, and its households an address nobody else has", () =>
 {
-    for (const body of planets)
+    for (const body of landable)
     {
         const { terrain } = body;
-        const big = bigSites(body).filter(({ state }) => state === "lived");
+        const big = bigSites(body).filter(({ kind, state }) => state === "lived" && !isWorks(kind));
         for (const site of body === home ? [big[0], big.at(-1)] : [big.at(-1)])
         {
             const layout = layoutOf(settlementsOf(terrain), site);

@@ -3,17 +3,19 @@ import { test } from "node:test";
 
 import { lightLayout, lightsOf, lightStride, silentFrom, worksFrom } from "../src/settlements/light-map.ts";
 import { inset, isWorks, makeSiteMap } from "../src/settlements/sites.ts";
-import { planets } from "../src/system.ts";
+import { landable } from "../src/system.ts";
 import { faceDirection } from "../src/terrain.ts";
 
 const faces = [0, 1, 2, 3, 4, 5];
 
 test("every lit site has a texel of its own that leads back to it, and abandoned ones have none", () =>
 {
-    for (const { name, terrain } of planets)
+    for (const { name, terrain } of landable)
     {
         const map = makeSiteMap(terrain);
-        const sites = faces.flatMap(face => map.sitesInPatch({ face, level: 2, x: 1, y: 2 }));
+        // The bodies with only outposts have few sites, so all of them.
+        const patch = ["earth", "desert"].includes(terrain.kind) ? { level: 2, x: 1, y: 2 } : { level: 0, x: 0, y: 0 };
+        const sites = faces.flatMap(face => map.sitesInPatch({ face, ...patch }));
         const lit = sites.filter(({ state }) => state !== "abandoned");
         assert.ok(lit.length > 0 && lit.length < sites.length, name);
         const lights = lightsOf(terrain.kind, sites);

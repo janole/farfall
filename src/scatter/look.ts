@@ -24,7 +24,7 @@ type Vec3 = Node<"vec3">;
 type Vec4 = Node<"vec4">;
 
 /** Stone by kind of planet. */
-const stones: Record<SurfaceKind, Role> = { earth: "rock", moon: "moonRock", desert: "desertRock" };
+const stones: Record<SurfaceKind, Role> = { earth: "rock", moon: "moonRock", desert: "desertRock", ice: "iceRock", volcanic: "basaltPale", gas: "rock" };
 
 /** The stone of the planet the camera is at. */
 export const stone = uniform(new Color()).setGroup(renderGroup);

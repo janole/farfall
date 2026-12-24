@@ -8,7 +8,7 @@ import { fixedStep, heightAboveGround, makeShip, referenceBody, settleReference,
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stepFollow } from "../src/follow.ts";
 import { adjustOffset, guide, makeSteer, spacing, startGuide } from "../src/guidance.ts";
 import { makeMotion, sampleMotion, trafficRoutes } from "../src/routes.ts";
-import { home, moon, planets } from "../src/system.ts";
+import { home, moon } from "../src/system.ts";
 import { wanderOffset, wanderSize } from "../src/wander.ts";
 
 // Locking onto traffic and flying to it: the lock's choice, cycle and loss, the routes' motion, and
@@ -369,6 +369,6 @@ test("with guidance off, manual flight is untouched, and Newtonian flight ignore
         stepShip(b, { ...idle, throttle: 0.5 }, newtonian, fixedStep, steer);
     }
     assert.deepEqual(a.position, b.position);
-    assert.ok(a.velocity.equals(b.velocity) && planets.length === 3);
+    assert.ok(a.velocity.equals(b.velocity));
     assert.ok(new Vector3().copy(a.velocity).length() > 0);
 });

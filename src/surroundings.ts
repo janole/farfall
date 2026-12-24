@@ -30,7 +30,7 @@ export const focal = uniform(1).setGroup(renderGroup);
 export function updateSurroundings(body: Planet): void
 {
     focal.value = focalLength() * canvas.width / Math.max(canvas.clientWidth, 1);
-    skyFill.value = body.terrain.kind === "moon" ? 0 : 0.06;
+    skyFill.value = body.atmosphere ? 0.06 : 0;
     const at = relative(body, eye);
     const light = relative(body, sun.position);
     upwards.value.set(at.x, at.y, at.z).normalize();

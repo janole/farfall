@@ -68,6 +68,7 @@ export const controlGroups: readonly ControlGroup[] = [
             { does: "Next ship design", keys: ["KeyK"], actions: ["ship"] },
             { does: "Jump to 50 m … 2,000 km up", keys: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"], actions: ["jump1", "jump2", "jump3", "jump4", "jump5"] },
             { does: "Jump to Home, moon, desert", keys: ["Digit6", "Digit7", "Digit8"], actions: ["planet1", "planet2", "planet3"] },
+            { does: "Jump to the target planet", keys: ["Digit9"], actions: ["jumpTarget"] },
         ],
     },
 ];
