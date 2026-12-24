@@ -24,6 +24,7 @@ import type { IndustryStats } from "./industry/industry.ts";
 import { industryStats, setIndustry, updateIndustry } from "./industry/industry.ts";
 import { updateLamps } from "./lamps.ts";
 import { placeBodies, toScene } from "./origin.ts";
+import { startPause } from "./pause.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import { loadPreferences, savePreferences } from "./preferences.ts";
@@ -71,6 +72,8 @@ import { addBody } from "./world.ts";
 // above each planet's north pole, N picks the next target, T moves the sun and K swaps the ship
 // for the next design. L, J and U lock onto traffic, follow it and fly alongside (src/follow.ts);
 // each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's.
+// While the menu is open (src/pause.ts) nothing steps, and a frame is drawn only when the window
+// has changed size.
 
 /** What the checks in tools/ may touch; nothing else reads it. */
 interface CheckHandle {
@@ -82,6 +85,10 @@ interface CheckHandle {
     /** Stops or restarts the frame loop's own steps and drawing, so only the check moves and draws. */
     hold: (on: boolean) => void;
     setClock: (time: Partial<SceneClock>) => void;
+    /** The scene clock now, in seconds. */
+    time: () => number;
+    /** The pause menu: whether it is open, and at which entry. */
+    menu: () => { open: boolean; entry: string | undefined };
     /** A copy of the ship's current state. */
     ship: () => Ship;
     /** Poses the ship; fields left out keep their value. */
@@ -453,7 +460,8 @@ const backend = await startRenderer();
 startScatter(backend);
 const debug = document.querySelector<HTMLElement>("#debug");
 const status = document.querySelector<HTMLElement>("#status");
-if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · README lists the keys";}
+if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · Esc lists the keys";}
+const pause = startPause(canvas);
 const backendName = backend === "webgpu" ? "WebGPU" : "WebGL 2";
 
 function distance(metres: number): string
@@ -542,12 +550,23 @@ function draw(dt: number, time: number): void
 let last: number | null = null;
 let accumulator = 0;
 let held = false;
+/** Until when frames are drawn behind the menu, in milliseconds. */
+let redrawUntil = 0;
+/** Long enough for the clouds' history to settle after a change of size, which wipes the canvas. */
+const settleTime = 1000;
+window.addEventListener("resize", () => { redrawUntil = performance.now() + settleTime; });
 
 function frame(now: number): void
 {
-    if (held)
+    pause.update(now, hudMode() === "off");
+    if (held || pause.paused())
     {
         last = null;
+        if (!held && now < redrawUntil)
+        {
+            placeShip(0);
+            draw(0, clock.play - fixedStep);
+        }
         requestAnimationFrame(frame);
         return;
     }
@@ -617,6 +636,8 @@ window.farfall = {
         accumulator = 0;
     },
     setClock,
+    time: () => clock.play,
+    menu: pause.state,
     ship: () =>
     {
         const copy = makeShip(ship.position);

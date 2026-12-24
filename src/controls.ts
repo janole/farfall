@@ -1,12 +1,15 @@
 import { bankTuning } from "./bank.ts";
 import type { FlightInput } from "./flight.ts";
 import type { PilotIntent } from "./follow.ts";
+import { actionKeys, padActions } from "./key-table.ts";
+import { capture } from "./stillpine/pointer-lock.ts";
 
 // Keyboard, mouse and gamepad onto one set of flight axes. The mouse, with pointer lock, deflects
 // a virtual stick that springs back to the centre when the mouse stops, so it commands a turn rate
 // like a real stick; the arrow keys stand in for it without a mouse. In the
 // plane style, pushing any of them up or forward puts the nose down; otherwise it lifts it. W and S, or the triggers, move a throttle lever that stays where it is left; Shift or a click of the left stick boosts while held. Toggles come
-// out as a queue of actions, read once per frame. What the pilot deliberately touched in a frame
+// out as a queue of actions, read once per frame; src/key-table.ts says which key asks for which.
+// What the pilot deliberately touched in a frame
 // (stick, keys, fresh mouse movement, throttle, slide) is kept apart from the axes, so automatic
 // flight can hand back: stick noise, a lever left where it was and a mouse stick springing back
 // don't count.
@@ -14,38 +17,13 @@ import type { PilotIntent } from "./follow.ts";
 /** A one-shot action from a key or a gamepad button. */
 export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
 
-const actionKeys: Partial<Record<string, Action>> = {
-    KeyM: "mode",
-    KeyZ: "drive",
-    KeyG: "gravity",
-    KeyB: "air",
-    KeyC: "view",
-    KeyX: "zeroThrottle",
-    KeyT: "sun",
-    KeyN: "target",
-    KeyP: "pitch",
-    KeyV: "steering",
-    KeyK: "ship",
-    KeyL: "lock",
-    KeyJ: "follow",
-    KeyU: "formation",
-    Digit1: "jump1",
-    Digit2: "jump2",
-    Digit3: "jump3",
-    Digit4: "jump4",
-    Digit5: "jump5",
-    Digit6: "planet1",
-    Digit7: "planet2",
-    Digit8: "planet3",
-};
 const steerKeys = ["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const translateKeys = ["KeyA", "KeyD", "KeyR", "KeyF"];
 const boostKeys = ["ShiftLeft", "ShiftRight"];
 const flightKeys = new Set([...steerKeys, ...translateKeys, ...boostKeys]);
 
-// Standard-mapping gamepad buttons: A, Y, B, X, LB, RB, LT, RT, Back, right stick click, D-pad up, down, left, right.
-const padButtonActions: Partial<Record<number, Action>> = { 0: "mode", 3: "view", 2: "zeroThrottle", 8: "gravity", 1: "air", 11: "drive", 12: "follow", 13: "formation", 14: "lock", 15: "target" };
-/** The left stick's click, held to boost. */
+// Standard-mapping gamepad buttons that act while held.
+/** The left stick's click. */
 const padBoost = 10;
 const padLB = 4;
 const padRB = 5;
@@ -86,7 +64,8 @@ function padAxis(v: number | undefined): number
     return Math.sign(v) * (Math.abs(v) - deadZone) / (1 - deadZone);
 }
 
-function firstPad(): Gamepad | null
+/** The connected gamepad, or null when there is none. */
+export function firstPad(): Gamepad | null
 {
     return navigator.getGamepads().find(pad => pad?.connected) ?? null;
 }
@@ -96,13 +75,16 @@ export function startControls(canvas: HTMLCanvasElement): void
 {
     window.addEventListener("keydown", event =>
     {
-        const action = actionKeys[event.code];
+        const action = actionKeys.get(event.code);
         if (action && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {actions.push(action);}
-        if (flightKeys.has(event.code)) {held.add(event.code); event.preventDefault();}
+        if (!flightKeys.has(event.code)) {return;}
+        event.preventDefault();
+        // A key still down from before the menu or another window counts again only once pressed anew.
+        if (!event.repeat) {held.add(event.code);}
     });
     window.addEventListener("keyup", event => held.delete(event.code));
     window.addEventListener("blur", () => { held.clear(); });
-    canvas.addEventListener("click", () => { void canvas.requestPointerLock(); });
+    canvas.addEventListener("click", () => { void capture(canvas); });
     document.addEventListener("mousemove", event =>
     {
         if (document.pointerLockElement !== canvas) {return;}
@@ -149,6 +131,16 @@ export function centreMouse(): void
     mouseStick.y = 0;
 }
 
+/** Lets go of everything, as after the menu: held keys, waiting actions and the mouse stick; one-shot gamepad buttons held now count once pressed anew. The throttle lever stays. */
+export function releaseControls(): void
+{
+    held.clear();
+    actions.length = 0;
+    centreMouse();
+    mouseMoved = 0;
+    padPressed = firstPad()?.buttons.map(b => b.pressed) ?? [];
+}
+
 /** What the pilot deliberately touched in the last read. */
 export function pilotIntent(): PilotIntent
 {
@@ -176,10 +168,9 @@ export function readInput(dt: number, banking: number, planePitch: boolean): Fli
     const buttons = pad?.buttons ?? [];
     const button = (i: number): number => buttons[i]?.value ?? 0;
     const pressed = buttons.map(b => b.pressed);
-    for (const [index, action] of Object.entries(padButtonActions))
+    for (const [i, action] of padActions)
     {
-        const i = Number(index);
-        if (action && pressed[i] && !padPressed[i]) {actions.push(action);}
+        if (pressed[i] && !padPressed[i]) {actions.push(action);}
     }
     padPressed = pressed;
 

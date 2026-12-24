@@ -23,6 +23,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/preferences.ts` - the pilot's pitch and steering settings, remembered in the browser.
+- `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it and the menu lists it.
 - `src/view.ts` - the chase and cockpit camera.
 
 ### HUD
@@ -42,6 +43,15 @@ Grouped by feature, so each feature's modules sit together.
 - `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
 - `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
+
+### Pause menu
+
+A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours. While it is open the frame loop steps nothing and draws only after the window has changed size; `farfall.hold`, for the checks, is separate.
+
+- `src/pause.ts` - the menu's entries, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
+- `src/menu-pages.ts` - the controls and the credits.
+- `src/menu-pad.ts` - the gamepad's buttons as presses in the menu, repeating while a direction is held. No DOM, so it runs in Node.
+- `src/stillpine/menu.ts`, `src/stillpine/menu-rows.ts` - the shell (entries, panels, focus, keys) and the rows a page of settings is made of: slider, choice, switch and buttons.
 
 ### Ships
 
@@ -78,7 +88,7 @@ Grouped by feature, so each feature's modules sit together.
 
 ### From Stillpine
 
-- `src/stillpine/` - trees, forest floor and water made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
+- `src/stillpine/` - trees, forest floor, water and the pause menu's shell made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
 
 ### Scatter (the `scatter` feature)
 
@@ -173,7 +183,7 @@ Works are sites of their own kinds (plant, mine, geothermal) in a last grid of t
 
 ## Frame
 
-Each animation frame: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 

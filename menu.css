@@ -1,0 +1,453 @@
+/* The pause menu (src/stillpine/menu.ts) and the button that opens it, from Stillpine. Colours and
+   the typeface come from the HUD as custom properties on <main> (src/pause.ts). Lengths are in
+   --u, a CSS pixel in a window of 1280 x 720 that grows with the window, as the HUD does. */
+main {
+    --u: max(0.8px, min(100vw / 1280, 100vh / 720));
+}
+.open-menu,
+.menu {
+    font: var(--plain) calc(15 * var(--u)) / 1.35 var(--face);
+    color: var(--ink);
+}
+.menu button,
+.menu input {
+    font: inherit;
+    color: inherit;
+}
+.menu button,
+.open-menu {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+.menu kbd,
+.open-menu kbd {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: 1.75em;
+    padding: 0.1em 0.45em;
+    border: max(1px, calc(1.2 * var(--u))) solid currentColor;
+    border-radius: calc(4 * var(--u));
+    font: inherit;
+    font-size: 0.87em;
+    line-height: 1.3;
+    text-align: center;
+    white-space: nowrap;
+}
+.open-menu {
+    position: fixed;
+    top: calc(16 * var(--u));
+    left: calc(20 * var(--u));
+    font-size: calc(13 * var(--u));
+    color: var(--main);
+    text-shadow:
+        0 0 4px var(--plate),
+        0 1px 2px var(--plate);
+    transition: opacity 0.25s;
+}
+.open-menu:hover {
+    color: var(--ink);
+}
+.open-menu kbd {
+    margin-right: calc(5 * var(--u));
+    background: color-mix(in srgb, var(--plate) 45%, transparent);
+}
+.open-menu.hidden,
+.paused .open-menu {
+    visibility: hidden;
+}
+.clear-view .open-menu.away:not(:focus-visible) {
+    opacity: 0;
+}
+.open-menu:focus-visible,
+.menu :focus-visible,
+.menu[data-by="pad"] .panel :focus {
+    outline: calc(2 * var(--u)) solid var(--main);
+    outline-offset: calc(3 * var(--u));
+}
+/* Behind the menu only the picture stays; the HUD returns while the menu makes way. */
+.paused :is(#debug, .instructions),
+.paused:not(:has(.menu.clear)) #hud {
+    visibility: hidden;
+}
+
+.menu {
+    --dim: color-mix(in srgb, var(--ink) 72%, transparent);
+    --rule: color-mix(in srgb, var(--main) 30%, transparent);
+    --board: color-mix(in srgb, var(--plate) 72%, transparent);
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0 4vw 0 0;
+    border: 0;
+    outline: none;
+    overflow: hidden;
+    background: none;
+    user-select: none;
+}
+.menu[open] {
+    display: grid;
+    grid-template-columns: minmax(calc(270 * var(--u)), 30%) minmax(0, 1fr);
+}
+.menu::backdrop {
+    background: none;
+}
+.menu::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--plate) 84%, transparent), color-mix(in srgb, var(--plate) 46%, transparent));
+    backdrop-filter: blur(calc(7 * var(--u))) saturate(0.8);
+}
+
+.menu .entries {
+    position: relative;
+    align-self: center;
+    display: grid;
+    justify-items: start;
+    padding-left: calc(58 * var(--u));
+}
+.menu .entries button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: calc(58 * var(--u));
+    padding: 0 calc(16 * var(--u));
+    font-size: calc(26 * var(--u));
+    font-weight: var(--strong);
+    color: var(--dim);
+    white-space: nowrap;
+    transform: translateX(calc((var(--x, 0) + 46) * var(--u)));
+}
+.menu .entries button:hover {
+    color: var(--ink);
+}
+.menu .entries button[aria-current="true"] {
+    color: var(--main);
+}
+.menu .arc {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: calc(110 * var(--u));
+    overflow: visible;
+    fill: none;
+    transform: translateY(-50%);
+    pointer-events: none;
+    filter: drop-shadow(0 0 2px var(--plate));
+}
+.menu .arc .scale {
+    stroke: var(--main);
+    stroke-width: 1.6;
+    opacity: 0.6;
+}
+.menu .arc .mark {
+    stroke: var(--main);
+    stroke-width: 9;
+}
+.menu .arc .needle {
+    stroke: var(--main);
+    stroke-width: 3.5;
+    stroke-linecap: round;
+}
+.menu .arc g {
+    filter: drop-shadow(0 0 7px var(--glow));
+    transition: transform 0.2s ease-out;
+}
+
+.menu .panel {
+    align-self: center;
+    box-sizing: border-box;
+    width: min(100%, calc(780 * var(--u)));
+    height: min(calc(590 * var(--u)), calc(100vh - 90 * var(--u)));
+    padding: calc(26 * var(--u)) calc(30 * var(--u));
+    border: 1px solid var(--rule);
+    border-left: calc(3 * var(--u)) solid var(--main);
+    background: var(--board);
+}
+.menu .panel[hidden] {
+    display: none;
+}
+.menu .panel > div {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+.menu header {
+    display: flex;
+    align-items: baseline;
+    gap: calc(16 * var(--u));
+}
+.menu h2 {
+    margin: 0 0 calc(14 * var(--u));
+    font-size: calc(26 * var(--u));
+    font-weight: var(--strong);
+    line-height: 1.1;
+}
+.menu header .status {
+    flex: 1;
+    margin: 0;
+    color: var(--main);
+}
+.menu header button {
+    margin-left: auto;
+    color: var(--dim);
+}
+.menu header button:hover {
+    color: var(--ink);
+}
+.menu .panel p {
+    max-width: 62ch;
+    margin: 0 0 calc(12 * var(--u));
+}
+.menu a {
+    color: var(--main);
+    text-underline-offset: calc(3 * var(--u));
+}
+
+.menu .tabs {
+    display: flex;
+    gap: calc(24 * var(--u));
+    margin-bottom: calc(8 * var(--u));
+    border-bottom: 1px solid var(--rule);
+}
+.menu .tabs button {
+    margin-bottom: -1px;
+    padding: calc(6 * var(--u)) 0 calc(9 * var(--u));
+    border-bottom: calc(3 * var(--u)) solid transparent;
+    color: var(--dim);
+}
+.menu .tabs button:hover,
+.menu .tabs button[aria-selected="true"] {
+    color: var(--ink);
+}
+.menu .tabs button[aria-selected="true"] {
+    border-color: var(--main);
+}
+.menu .sheet,
+.menu .lists {
+    flex: 1;
+    min-height: 0;
+    margin: 0 calc(-14 * var(--u));
+    padding: calc(4 * var(--u)) calc(14 * var(--u));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+}
+.menu .sheet[hidden] {
+    display: none;
+}
+.menu .sheet h3 {
+    margin: calc(14 * var(--u)) 0 calc(2 * var(--u));
+    font-size: calc(14 * var(--u));
+    font-weight: var(--strong);
+    color: var(--main);
+}
+.menu .sheet .note {
+    margin-top: calc(14 * var(--u));
+    color: var(--dim);
+}
+.menu .row {
+    display: grid;
+    grid-template-columns: calc(200 * var(--u)) 1fr calc(62 * var(--u));
+    align-items: center;
+    gap: calc(16 * var(--u));
+    min-height: calc(47 * var(--u));
+    margin: 0 calc(-10 * var(--u));
+    padding: 0 calc(10 * var(--u));
+}
+.menu .row:focus-within,
+.menu .row:hover {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.menu .row output {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.menu .choices {
+    grid-column: 2 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: calc(4 * var(--u)) calc(6 * var(--u));
+}
+.menu .choices label {
+    position: relative;
+    cursor: pointer;
+}
+.menu .choices input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+.menu .choices span,
+.menu .choices button {
+    display: block;
+    padding: calc(4 * var(--u)) calc(13 * var(--u));
+    color: var(--dim);
+}
+.menu .choices button {
+    box-shadow: inset 0 0 0 1px var(--rule);
+}
+.menu .choices label:hover span,
+.menu .choices button:hover {
+    color: var(--ink);
+}
+.menu .choices button[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: default;
+}
+.menu .choices input:checked + span {
+    background: var(--main);
+    color: var(--plate);
+    font-weight: var(--strong);
+}
+.menu .choices input:focus-visible + span,
+.menu[data-by="pad"] .choices input:focus + span {
+    outline: calc(2 * var(--u)) solid var(--ink);
+    outline-offset: calc(2 * var(--u));
+}
+.menu input[type="range"] {
+    appearance: none;
+    width: 100%;
+    height: calc(30 * var(--u));
+    margin: 0;
+    cursor: pointer;
+    background:
+        repeating-linear-gradient(90deg, var(--dim) 0 1.5px, transparent 1.5px calc((100% - 1.5px) / 10)) 0 50% / 100% calc(11 * var(--u)) no-repeat,
+        linear-gradient(90deg, var(--ink) var(--at), var(--rule) var(--at)) 0 70% / 100% calc(2.5 * var(--u)) no-repeat;
+}
+.menu input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: calc(5 * var(--u));
+    height: calc(26 * var(--u));
+    background: var(--main);
+}
+.menu input[type="range"]::-moz-range-thumb {
+    width: calc(5 * var(--u));
+    height: calc(26 * var(--u));
+    border: 0;
+    border-radius: 0;
+    background: var(--main);
+}
+
+.menu table {
+    width: 100%;
+    border-collapse: collapse;
+    line-height: 1.2;
+}
+.menu table :is(th, td) {
+    height: calc(28 * var(--u));
+    padding: 0;
+    font-weight: inherit;
+    text-align: left;
+}
+.menu table td:nth-child(2) {
+    width: 32%;
+}
+.menu table td:nth-child(3) {
+    width: 25%;
+}
+.menu table kbd {
+    margin-right: calc(4 * var(--u));
+}
+.menu thead td {
+    color: var(--dim);
+}
+.menu table .group {
+    height: calc(38 * var(--u));
+    padding-bottom: calc(3 * var(--u));
+    font-weight: var(--strong);
+    color: var(--main);
+    vertical-align: bottom;
+}
+.menu table tbody:nth-of-type(1) .group {
+    height: calc(24 * var(--u));
+}
+/* The list fades out at the bottom, so it reads as going on. */
+.menu .lists {
+    padding-bottom: calc(34 * var(--u));
+    mask-image: linear-gradient(#000 calc(100% - 38 * var(--u)), transparent);
+}
+.menu .hint {
+    position: absolute;
+    bottom: calc(26 * var(--u));
+    left: calc(30 * var(--u));
+    margin: 0;
+    font-size: calc(12.5 * var(--u));
+    color: var(--dim);
+}
+.menu[data-by="pad"] .by-key,
+.menu:not([data-by="pad"]) .by-pad {
+    display: none;
+}
+
+/* While a setting changes the picture, everything but its row makes way. */
+.menu .entries,
+.menu .hint,
+.menu header,
+.menu .tabs,
+.menu .sheet > *,
+.menu::before {
+    transition: opacity 0.18s;
+}
+.menu .panel {
+    transition:
+        background-color 0.18s,
+        border-color 0.18s;
+}
+.menu.clear::before,
+.menu.clear :is(.entries, .hint, header, .tabs),
+.menu.clear .sheet > :not(.live) {
+    opacity: 0;
+}
+.menu.clear .panel {
+    border-color: transparent;
+    background: transparent;
+}
+.menu.clear .row.live {
+    background: var(--board);
+}
+
+@media (max-width: 860px) {
+    .menu[open] {
+        grid-template-columns: calc(190 * var(--u)) minmax(0, 1fr);
+        padding-right: 12px;
+    }
+    .menu .arc,
+    .menu .hint {
+        display: none;
+    }
+    .menu .entries {
+        padding-left: 4px;
+    }
+    .menu .entries button {
+        height: calc(46 * var(--u));
+        font-size: calc(21 * var(--u));
+        transform: none;
+    }
+    .menu .panel {
+        padding: calc(16 * var(--u));
+    }
+    .menu .row {
+        grid-template-columns: calc(120 * var(--u)) 1fr calc(54 * var(--u));
+        gap: calc(8 * var(--u));
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .menu,
+    .menu *,
+    .menu::before,
+    .open-menu {
+        transition: none;
+    }
+}

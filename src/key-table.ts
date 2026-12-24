@@ -1,0 +1,98 @@
+import type { Action } from "./controls.ts";
+
+// Every key and gamepad button in one table: src/controls.ts takes its actions from here and the
+// menu lists it, so the two can't drift apart. Keys are `KeyboardEvent.code`s and gamepad buttons
+// are indexes in the standard mapping; anything else is written out as it should read.
+
+/** One line of the table: something the pilot can do and what does it. */
+export interface Control {
+    does: string;
+    keys: readonly string[];
+    pad?: readonly (number | string)[];
+    /** What each key asks for, in the keys' order, and each gamepad button in theirs; left out for what is held or belongs to the HUD or the menu. */
+    actions?: readonly Action[];
+}
+
+/** Controls that belong together. */
+export interface ControlGroup {
+    title: string;
+    controls: readonly Control[];
+}
+
+/** The gamepad button that opens and closes the menu. */
+export const padStart = 9;
+
+/** Every control, in the order the menu lists them. */
+export const controlGroups: readonly ControlGroup[] = [
+    {
+        title: "Flying",
+        controls: [
+            { does: "Steer with the mouse", keys: ["Click"] },
+            { does: "Pitch and turn", keys: ["Mouse", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], pad: ["Right stick"] },
+            { does: "Roll left / right", keys: ["KeyQ", "KeyE"], pad: [4, 5] },
+            { does: "Throttle up / down", keys: ["KeyW", "KeyS"], pad: [7, 6] },
+            { does: "Throttle to zero", keys: ["KeyX"], pad: [2], actions: ["zeroThrottle"] },
+            { does: "Slide left / right", keys: ["KeyA", "KeyD"], pad: ["Left stick ↔"] },
+            { does: "Rise / sink", keys: ["KeyR", "KeyF"], pad: ["Left stick ↕"] },
+            { does: "Flight assist on / off", keys: ["KeyM"], pad: [0], actions: ["mode"] },
+            { does: "Cruise / combat drive", keys: ["KeyZ"], pad: [11], actions: ["drive"] },
+            { does: "Boost in the combat drive, hold", keys: ["Shift"], pad: [10] },
+            { does: "Pitch: plane / direct", keys: ["KeyP"], actions: ["pitch"] },
+            { does: "Steering: plane / classic", keys: ["KeyV"], actions: ["steering"] },
+        ],
+    },
+    {
+        title: "Traffic and targets",
+        controls: [
+            { does: "Lock traffic, next, clear", keys: ["KeyL"], pad: [14], actions: ["lock"] },
+            { does: "Follow the lock / hand back", keys: ["KeyJ"], pad: [12], actions: ["follow"] },
+            { does: "Trail behind / fly alongside", keys: ["KeyU"], pad: [13], actions: ["formation"] },
+            { does: "Next target planet", keys: ["KeyN"], pad: [15], actions: ["target"] },
+        ],
+    },
+    {
+        title: "View",
+        controls: [
+            { does: "Menu and pause", keys: ["Escape"], pad: [padStart] },
+            { does: "Chase / cockpit view", keys: ["KeyC"], pad: [3], actions: ["view"] },
+            { does: "HUD: full, minimal, off", keys: ["KeyH"] },
+            { does: "Debug numbers", keys: ["KeyI"] },
+        ],
+    },
+    {
+        title: "Trying things out",
+        controls: [
+            { does: "Gravity on / off", keys: ["KeyG"], pad: [8], actions: ["gravity"] },
+            { does: "Air on / off", keys: ["KeyB"], pad: [1], actions: ["air"] },
+            { does: "Move the sun on", keys: ["KeyT"], actions: ["sun"] },
+            { does: "Next ship design", keys: ["KeyK"], actions: ["ship"] },
+            { does: "Jump to 50 m … 2,000 km up", keys: ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"], actions: ["jump1", "jump2", "jump3", "jump4", "jump5"] },
+            { does: "Jump to Home, moon, desert", keys: ["Digit6", "Digit7", "Digit8"], actions: ["planet1", "planet2", "planet3"] },
+        ],
+    },
+];
+
+const keyNames: Partial<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc" };
+const padNames = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Left stick click", "Right stick click", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →"];
+
+/** What is printed on a key, or the text itself for anything that is no key code. */
+export function keyName(code: string): string
+{
+    return keyNames[code] ?? code.replace(/^(Key|Digit)(?=.$)/, "");
+}
+
+/** What a gamepad button is called, or the text itself for a stick. */
+export function padName(button: number | string): string
+{
+    return typeof button === "string" ? button : padNames[button] ?? String(button);
+}
+
+const controls = controlGroups.flatMap(group => group.controls);
+
+/** The action of each key that has one. */
+export const actionKeys: ReadonlyMap<string, Action> = new Map(controls.flatMap(({ keys, actions = [] }) =>
+    keys.flatMap((code, i) => actions[i] ? [[code, actions[i]] as const] : [])));
+
+/** The action of each gamepad button that has one. */
+export const padActions: ReadonlyMap<number, Action> = new Map(controls.flatMap(({ pad = [], actions = [] }) =>
+    pad.flatMap((button, i) => typeof button === "number" && actions[i] ? [[button, actions[i]] as const] : [])));
