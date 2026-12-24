@@ -4,7 +4,7 @@ import type { WorldVec } from "../world.ts";
 import type { Direction } from "./habitability.ts";
 import { easeGrade } from "./roadbed.ts";
 import type { Site, SiteMap } from "./sites.ts";
-import { angleBetween, hashCell, smallestAfar, unit } from "./sites.ts";
+import { angleBetween, hashCell, isWorks, smallestAfar, unit } from "./sites.ts";
 
 // The roads between a planet's settlements. Each site is joined to its nearest larger neighbours:
 // the big ones by highways, the small ones by lanes. A road takes the cheapest way by length and
@@ -184,16 +184,16 @@ export function makeRoadNet(prepared: Terrain, map: SiteMap): RoadNet
 
     function rankOf(site: Site): RoadRank
     {
-        return site.kind === "hamlet" || site.kind === "farm" ? "lane" : "highway";
+        return site.kind === "hamlet" || site.kind === "farm" || isWorks(site.kind) ? "lane" : "highway";
     }
 
-    // The larger sites a site is joined to, nearest first.
+    // The larger sites a site is joined to, nearest first. Works join any settlement, and none joins them.
     function linksOf(site: Site): Site[]
     {
         const rank = rankOf(site);
         const at = unit(site.centre);
         const larger = map.sitesNear(site.centre, linkReach[rank], rank === "highway" ? afar : undefined)
-            .filter(other => other.radius > site.radius)
+            .filter(other => !isWorks(other.kind) && (isWorks(site.kind) || other.radius > site.radius))
             .map(other => ({ other, away: metres(at, unit(other.centre)) }))
             .sort((a, b) => a.away - b.away || a.other.id - b.other.id);
         const nearest = larger[0]?.other;

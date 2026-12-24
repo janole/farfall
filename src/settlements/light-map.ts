@@ -1,7 +1,7 @@
 import type { SurfaceKind } from "../terrain.ts";
 import { faceCount } from "../terrain.ts";
 import type { Site } from "./sites.ts";
-import { siteCells } from "./sites.ts";
+import { isWorks, siteCells } from "./sites.ts";
 
 // How a planet's lit sites lie in the texture the ground shader reads (src/settlements/night-lights.ts):
 // one texel per cell of the site map, so a pixel finds the one site of each size that can light it
@@ -41,11 +41,13 @@ export function lightLayout(kind: SurfaceKind): LightLayout
 export const lightStride = 6;
 /** What a silent site's society is raised by in its texel. */
 export const silentFrom = 8;
+/** And what that of works is, whose single lights are lamps and windows of their own (src/industry/). */
+export const worksFrom = 16;
 
 /**
  * The sites that are lit, `lightStride` numbers each: the texel's column and row, the site's place
  * from the middle of its cell (-0.5 to 0.5 each way), its radius in metres, and its society, raised
- * by `silentFrom` where everything runs and nobody is home. Abandoned sites are dark and left out.
+ * by `silentFrom` where everything runs and nobody is home and by `worksFrom` for works. Abandoned sites are dark and left out.
  */
 export function lightsOf(kind: SurfaceKind, sites: readonly Site[]): Float32Array
 {
@@ -56,6 +58,6 @@ export function lightsOf(kind: SurfaceKind, sites: readonly Site[]): Float32Arra
         const { perFace, row } = grids[cells.findIndex(({ kinds }) => kinds.includes(site.kind))] as LightGrid;
         const [s, t] = [site.across[0] * perFace, site.across[1] * perFace];
         const [i, j] = [Math.floor(s), Math.floor(t)];
-        return [site.face * perFace + i, row + j, s - i - 0.5, t - j - 0.5, site.radius, site.society + (site.state === "silent" ? silentFrom : 0)];
+        return [site.face * perFace + i, row + j, s - i - 0.5, t - j - 0.5, site.radius, site.society + (site.state === "silent" ? silentFrom : 0) + (isWorks(site.kind) ? worksFrom : 0)];
     }));
 }

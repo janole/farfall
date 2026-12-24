@@ -12,7 +12,7 @@ import type { Planet } from "../system.ts";
 import { planets, relative, surfaceDistance } from "../system.ts";
 import { faceCount, faceDirection } from "../terrain.ts";
 import type { LightGrid } from "./light-map.ts";
-import { lightLayout, lightStride, silentFrom } from "./light-map.ts";
+import { lightLayout, lightStride, silentFrom, worksFrom } from "./light-map.ts";
 import type { LightAnswer, LightQuery } from "./site-worker.ts";
 import SiteWorker from "./site-worker.ts?worker";
 import { siteCells, siteRoom, smallestAfar } from "./sites.ts";
@@ -187,8 +187,10 @@ function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, lit: LitR
         If(nearest.lessThan(1).and(shown.greaterThan(0)), () =>
         {
             const size = texel.z;
-            const silent = texel.w.greaterThanEqual(silentFrom).select(float(1), float(0)).toVar();
-            const society = texel.w.sub(silent.mul(silentFrom));
+            const works = texel.w.greaterThanEqual(worksFrom).select(float(1), float(0)).toVar();
+            const kept = texel.w.sub(works.mul(worksFrom)).toVar();
+            const silent = kept.greaterThanEqual(silentFrom).select(float(1), float(0)).toVar();
+            const society = kept.sub(silent.mul(silentFrom));
             const tint = (uniformArray(tints.map(role => new Color(color(role))), "color").element(int(society)) as unknown as Vec3).toVar();
 
             // Metres from the site's middle along the ground, turned by the site.
@@ -209,6 +211,8 @@ function shine({ up, footprint, sunHeight, colour, sea }: GroundPixel, lit: LitR
                 seen.assign(pattern(p, size, silent, footprint, lit));
                 seen.x.mulAssign(smoothstep(20, 400, footprint).mul(7).add(1.2).mul(smoothstep(0, 0.35, edge)));
             });
+            // Close up, works have lamps that stand there.
+            seen.mulAssign(mix(float(1), smoothstep(5, 25, footprint), works));
             // On the ground it is only the light the lamps throw, not the lamps.
             seen.x.mulAssign(smoothstep(0, 1.2, footprint).mul(0.75).add(0.25));
             const strength = mix(seen.x, point.mul(3.4), far).mul(silent.mul(0.35).add(1)).toVar();
@@ -260,7 +264,7 @@ function ask(query: LightQuery): void
 {
     if (!worker)
     {
-        worker = new SiteWorker();
+        worker = new SiteWorker({ name: location.search });
         worker.addEventListener("message", (event: MessageEvent<LightAnswer>) => { store(event.data); });
     }
     stats.waiting = true;

@@ -14,10 +14,10 @@ import { addBody, removeBody } from "../world.ts";
 import type { SiteAnswer, SiteQuery } from "./site-worker.ts";
 import SiteWorker from "./site-worker.ts?worker";
 import type { Site, SiteKind } from "./sites.ts";
-import { smallestAfar } from "./sites.ts";
+import { isWorks, smallestAfar } from "./sites.ts";
 
 // A debug view of the site map: a dot per site on the reference body, coloured and sized by kind.
-// The cities, towns and outposts of the whole planet show from anywhere, the hamlets and farms only
+// The cities, towns and outposts of the whole planet show from anywhere, the hamlets, farms and works only
 // round the camera once it is low. `window.farfall.setSites` turns it on; until then it costs
 // nothing, not even its worker.
 
@@ -41,6 +41,9 @@ const looks: Record<SiteKind, { role: Role; width: number }> = {
     outpost: { role: "siteOutpost", width: 7 },
     hamlet: { role: "siteHamlet", width: 5 },
     farm: { role: "siteFarm", width: 4 },
+    plant: { role: "siteWorks", width: 6 },
+    mine: { role: "siteWorks", width: 6 },
+    geothermal: { role: "siteWorks", width: 6 },
 };
 /** Small places show within this distance of the camera's ground point, in metres, once it is no higher than that. */
 const nearDistance = 100_000;
@@ -133,14 +136,14 @@ function show(layer: Layer, planet: Planet, sites: Site[]): void
 
 function startWorker(): Worker
 {
-    const started = new SiteWorker();
+    const started = new SiteWorker({ name: location.search });
     started.addEventListener("message", (event: MessageEvent<SiteAnswer>) =>
     {
         const { id, sites, milliseconds } = event.data;
         const layer = id === asked.planet ? "planet" : id === asked.near ? "near" : null;
         if (!layer || !body) {return;}
         took[layer] = milliseconds;
-        show(layer, body, layer === "near" ? sites.filter(({ kind }) => kind === "hamlet" || kind === "farm") : sites);
+        show(layer, body, layer === "near" ? sites.filter(({ kind }) => kind === "hamlet" || kind === "farm" || isWorks(kind)) : sites);
     });
     return started;
 }

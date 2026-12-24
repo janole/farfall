@@ -17,7 +17,7 @@ export interface PickCandidate {
 /** Only places this near the nose are picked over the one before, in radians. */
 const aside = 0.5;
 /** How much further off the nose a kind may be than a farm and still win. */
-const weights: Record<SiteKind, number> = { city: 3, town: 2, outpost: 2, hamlet: 1.2, farm: 1 };
+const weights: Record<SiteKind, number> = { city: 3, town: 2, outpost: 2, hamlet: 1.2, farm: 1, plant: 1.8, mine: 1.8, geothermal: 1.8 };
 /** Angles are compared with this added, in radians, so places close to the nose don't take turns. */
 const jitter = 0.02;
 /** Another place has to be this share of the way off the nose to take over. */

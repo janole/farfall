@@ -20,6 +20,9 @@ import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLo
 import type { HudMode } from "./hud.ts";
 import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
+import type { IndustryStats } from "./industry/industry.ts";
+import { industryStats, setIndustry, updateIndustry } from "./industry/industry.ts";
+import { updateLamps } from "./lamps.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { PlanetStats } from "./planet.ts";
 import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
@@ -42,6 +45,7 @@ import { findPlace, listHouseholds, listPlaces, updatePlaces } from "./settlemen
 import type { SiteStats } from "./settlements/site-overlay.ts";
 import { setSites, siteStats, updateSites } from "./settlements/site-overlay.ts";
 import type { SiteKind } from "./settlements/sites.ts";
+import { updateShadows } from "./shadows.ts";
 import { headlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
@@ -49,6 +53,7 @@ import { updateSite } from "./site-frame.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
+import { updateSurroundings } from "./surroundings.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
 import { cycleTarget, setTarget, targetBody, targetRange } from "./target.ts";
@@ -119,6 +124,10 @@ interface CheckHandle {
     scatter: () => Promise<ScatterStats>;
     /** Shows or hides what is scattered on the ground. */
     setScatter: (on: boolean) => void;
+    /** The works near the camera: loaded, and what the last frame could draw of them. */
+    industry: () => IndustryStats;
+    /** Shows or hides everything built on works. */
+    setIndustry: (on: boolean) => void;
     /** Lists the settlements within a distance of the ship along the ground, in metres, nearest first; only the given kinds, or all. */
     places: (distance: number, kinds?: readonly SiteKind[]) => Promise<PlaceInfo[]>;
     /** Puts the ship at rest a distance in metres from a listed settlement's middle, or from its landing pad, 15° above it (or another angle), nose on it. */
@@ -518,8 +527,12 @@ function draw(dt: number, time: number): void
     updateNightLights();
     updateGroundCover();
     updatePadLights();
+    updateLamps();
     updateSite(referenceBody());
+    updateSurroundings(referenceBody());
     updateScatter();
+    updateIndustry();
+    updateShadows();
     updateSites();
     updateSky();
     placeBodies();
@@ -648,6 +661,8 @@ window.farfall = {
     roads: coverStats,
     scatter: scatterStats,
     setScatter,
+    industry: industryStats,
+    setIndustry,
     places: (within, kinds) => listPlaces(ship.position, within, kinds),
     goToPlace,
     households: listHouseholds,

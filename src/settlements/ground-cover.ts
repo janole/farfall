@@ -223,6 +223,9 @@ function chance(p: Vec2): Float
 /** The colours of crops, and what a field's number picks from them. */
 const crops: readonly Role[] = ["cropGreen", "cropGold", "cropPale", "cropSoil"];
 
+/** The width of a slab of concrete on an industrial plot, in metres. */
+const slab = 12;
+
 // The blocks at a place, over the ground's own colour: paved centres, plots with a shade each,
 // fields in rows, and the pad with its marks and, at night, the light on it.
 function layBlocks(sheet: Sheet, head: Vec4, { at, footprint, dark }: Look, ground: Vec3, isEarth: boolean): { colour: Vec3; smooth: Float; flood: Float }
@@ -305,6 +308,18 @@ function layBlocks(sheet: Sheet, head: Vec4, { at, footprint, dark }: Look, grou
             const fence = smoothstep(footprint.add(0.35), 0.2, wall).mul(smoothstep(1.6, 0.5, footprint)).mul(0.35);
             colour.assign(mix(ground, base.mul(own.sub(0.5).mul(0.4).add(1)).mul(fence.oneMinus()), share.mul(kept)));
             smooth.assign(kept.mul(0.6));
+            If(is(2), () =>
+            {
+                // Works stand on concrete slabs, stained by what is driven and stored there and crumbling into the ground at the edge.
+                const on = vec2(sides.w, sides.x).add(look.z.mul(331)).toVar();
+                const stains = noise(on.div(17)).mul(0.6).add(noise(on.div(4.3)).mul(0.4)).toVar();
+                const joints = abs(fract(on.div(slab)).sub(0.5)).oneMinus().sub(0.5).mul(slab).toVar();
+                const seams = smoothstep(footprint.add(0.16), 0.06, joints.x.min(joints.y)).mul(smoothstep(1.4, 0.4, footprint));
+                const shade = chance(floor(on.div(slab))).sub(0.5).mul(0.12).mul(smoothstep(6, 2, footprint));
+                const worked = colour.mul(shade.add(1)).mul(seams.mul(0.24).oneMinus()).mul(smoothstep(0.52, 0.8, stains).mul(0.32).oneMinus());
+                const whole = smoothstep(0, 1, inner.div(4).add(stains.mul(1.6)).sub(0.75));
+                colour.assign(mix(ground, worked, whole.mul(smoothstep(0.42, 0.2, stains).mul(0.4).oneMinus())));
+            });
         });
         colour.assign(mix(ground, colour, covers));
         smooth.mulAssign(covers);

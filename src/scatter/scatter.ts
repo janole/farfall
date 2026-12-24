@@ -1,4 +1,4 @@
-import { BufferGeometry, Frustum, Mesh, Vector3 } from "three/webgpu";
+import { BufferGeometry, Frustum, Mesh } from "three/webgpu";
 
 import { features } from "../features.ts";
 import { referenceBody } from "../flight.ts";
@@ -6,11 +6,11 @@ import { onTile, requestTile } from "../ground-worker.ts";
 import { eye } from "../origin.ts";
 import type { Backend } from "../renderer.ts";
 import { scene, viewFrustum } from "../renderer.ts";
-import { shadowLayer, updateShadows } from "../shadows.ts";
+import { askForShadows, shadowLayer } from "../shadows.ts";
 import type { Planet } from "../system.ts";
-import { groundHeight, relative, sun } from "../system.ts";
+import { groundHeight, relative } from "../system.ts";
 import type { WorldVec } from "../world.ts";
-import { setSurroundings } from "./look.ts";
+import { setStone } from "./look.ts";
 import { makeCpuPicker } from "./pick-cpu.ts";
 import { makeGpuPicker } from "./pick-gpu.ts";
 import type { Picker } from "./picker.ts";
@@ -71,7 +71,6 @@ const freePages = Array.from({ length: pageCount }, (_, n) => pageCount - 1 - n)
 const pages = new Float32Array(pageCount * 4);
 const reach = new Float32Array(pageCount);
 const frustum = new Frustum();
-const [up, sunwards] = [new Vector3(), new Vector3()];
 const built = { count: 0, mean: 0, worst: 0 };
 let picker: Picker | null = null;
 let frame = 0;
@@ -193,11 +192,9 @@ export function updateScatter(): void
         used = Math.max(used, page + 1);
         nearest = Math.min(nearest, Math.hypot(x, y, z) - (reach[page] ?? 0));
     }
-    const light = relative(body, sun.position);
-    up.set(at.x, at.y, at.z).normalize();
-    setSurroundings(body.terrain.kind, up, sunwards.set(light.x, light.y, light.z).normalize());
+    setStone(body.terrain.kind);
     const shadows = features.groundShadows && shown && nearest < castsWithin;
-    updateShadows(shadows);
+    if (shadows) {askForShadows();}
     picker.pick({ pages, used, frustum: viewFrustum(frustum), reach, shadows });
     for (const mesh of meshes) {mesh.visible = shown && used > 0;}
 }

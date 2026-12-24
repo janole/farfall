@@ -1,3 +1,4 @@
+import { layOutWorks } from "../industry/compound.ts";
 import type { Terrain } from "../terrain.ts";
 import { random } from "../terrain.ts";
 import type { Direction } from "./habitability.ts";
@@ -9,7 +10,7 @@ import { roadPoint } from "./road-net.ts";
 import { roadWidths } from "./road-works.ts";
 import type { Settled } from "./settled.ts";
 import type { Site, SiteKind } from "./sites.ts";
-import { siteCells, siteRoom, smallestAfar, unit } from "./sites.ts";
+import { isWorks, siteCells, siteRoom, smallestAfar, unit } from "./sites.ts";
 
 // Roads, streets, blocks and whole sites round a place, as the ground shader reads them
 // (src/settlements/ground-cover.ts): a square window of cells on the plane that touches the planet
@@ -72,7 +73,8 @@ export function layoutOf(settled: Settled, site: Site): Layout
     {
         const { prepared, roads } = settled;
         const { perFace = 1 } = siteCells(prepared.kind).find(({ kinds }) => kinds.includes(site.kind)) ?? {};
-        layout = layOut(prepared, site, roads?.net.roadsNear(unit(site.centre), 1.5 * site.radius) ?? [], siteRoom(prepared.radius, perFace));
+        const through = roads?.net.roadsNear(unit(site.centre), 1.5 * site.radius) ?? [];
+        layout = isWorks(site.kind) ? layOutWorks(prepared, site, through) : layOut(prepared, site, through, siteRoom(prepared.radius, perFace));
         if (known.size >= layoutsKept) {known.clear();}
         known.set(site.id, layout);
     }
@@ -197,7 +199,7 @@ export function drawChart(settled: Settled, terrain: Terrain, level: number, mid
     return { level, middle, ...sheet.texels() };
 }
 
-const kindIndex: Record<SiteKind, number> = { city: 0, town: 1, hamlet: 2, farm: 3, outpost: 4 };
+const kindIndex: Record<SiteKind, number> = { city: 0, town: 1, hamlet: 2, farm: 3, outpost: 4, plant: 5, mine: 6, geothermal: 7 };
 
 type Strip = (from: Point, to: Point, width: number, look: number, along: number, light: number) => void;
 

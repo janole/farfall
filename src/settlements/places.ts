@@ -7,10 +7,10 @@ import { toScene } from "../origin.ts";
 import type { Planet } from "../system.ts";
 import { relative } from "../system.ts";
 import type { WorldVec } from "../world.ts";
+import { ask } from "./ask.ts";
 import type { Household } from "./names.ts";
 import { pickPlace } from "./place-pick.ts";
-import type { Pad, Place, PlaceAnswers, PlaceQuery, PlaceQuestion } from "./place-worker.ts";
-import PlaceWorker from "./place-worker.ts?worker";
+import type { Pad, Place } from "./place-worker.ts";
 import type { SiteKind, SiteState } from "./sites.ts";
 
 // The named settlements round the ship, the `placeNames` feature: which are near enough to show,
@@ -49,7 +49,7 @@ export interface PlaceInfo {
 }
 
 /** How far away each kind is shown, in metres; big ones first. */
-const shownWithin: Record<SiteKind, number> = { city: 300_000, town: 40_000, outpost: 60_000, hamlet: 12_000, farm: 8000 };
+const shownWithin: Record<SiteKind, number> = { city: 300_000, town: 40_000, outpost: 60_000, plant: 30_000, mine: 30_000, geothermal: 30_000, hamlet: 12_000, farm: 8000 };
 const kinds = Object.keys(shownWithin) as SiteKind[];
 /** Places are asked for this much further out, in metres, and again once the ship has moved most of that. */
 const ahead = { margin: 5000, step: 4000 } as const;
@@ -58,27 +58,6 @@ const padAsked = 15_000;
 const padShown = 3000;
 /** Ground above the radius hides places a little beyond the sphere's horizon only, in metres. */
 const beyondHorizon = 2000;
-
-let worker: Worker | null = null;
-let nextId = 0;
-const open = new Map<number, (answer: unknown) => void>();
-
-function ask<Q extends PlaceQuestion>(question: Q): Promise<PlaceAnswers[Q["ask"]]>
-{
-    if (!worker)
-    {
-        worker = new PlaceWorker({ name: location.search });
-        worker.addEventListener("message", ({ data }: MessageEvent<{ id: number; answer: unknown }>) =>
-        {
-            open.get(data.id)?.(data.answer);
-            open.delete(data.id);
-        });
-    }
-    const id = nextId++;
-    const answered = new Promise<PlaceAnswers[Q["ask"]]>(resolve => { open.set(id, resolve as (answer: unknown) => void); });
-    worker.postMessage({ ...question, id } satisfies PlaceQuery);
-    return answered;
-}
 
 /** The places last asked for: round where, on which body. */
 let around: { body: Planet; at: WorldVec; places: Place[] } | null = null;

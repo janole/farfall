@@ -1,3 +1,4 @@
+import type { Compound } from "../industry/compound.ts";
 import type { Terrain } from "../terrain.ts";
 import { lakeDistance, random, smoothstep, surfaceAt } from "../terrain.ts";
 import type { Direction } from "./habitability.ts";
@@ -5,8 +6,8 @@ import { tangents } from "./habitability.ts";
 import type { Road } from "./road-net.ts";
 import { roadPoint } from "./road-net.ts";
 import { roadWidths } from "./road-works.ts";
-import type { Site, SiteKind } from "./sites.ts";
-import { hashCell, unit } from "./sites.ts";
+import type { Site, SiteKind, WorksKind } from "./sites.ts";
+import { hashCell, isWorks, unit } from "./sites.ts";
 
 // The streets and plots inside a site. A net of streets starts as a grid lined up with the site's
 // main road and is then bent to the land: where the ground slopes, streets turn along and straight
@@ -70,6 +71,8 @@ export interface Layout {
     margin: number;
     /** The roads through the site, as lines on its plane, with their widths. */
     roads: readonly { line: readonly Point[]; width: number }[];
+    /** What stands where in works; null for places people live in. */
+    compound: Compound | null;
 }
 
 /** How one kind of site is laid out. */
@@ -90,13 +93,16 @@ interface Plan {
     padRadius: number;
 }
 
-const plans: Record<SiteKind, Plan> = {
+const plans: Record<Exclude<SiteKind, WorksKind>, Plan> = {
     city: { block: [105, 170], mainEvery: 6, width: 11, mainWidth: 24, fields: 1.3, fieldSize: 2.2, wander: 0.1, lot: 30, padRadius: 40 },
     town: { block: [80, 135], mainEvery: 5, width: 8, mainWidth: 15, fields: 1.6, fieldSize: 2, wander: 0.2, lot: 24, padRadius: 32 },
     hamlet: { block: [60, 95], mainEvery: 4, width: 6, mainWidth: 8, fields: 2, fieldSize: 1.9, wander: 0.45, lot: 24, padRadius: 22 },
     farm: { block: [65, 100], mainEvery: 4, width: 5, mainWidth: 6, fields: 2.4, fieldSize: 1.8, wander: 0.35, lot: 40, padRadius: 20 },
     outpost: { block: [60, 90], mainEvery: 3, width: 7, mainWidth: 12, fields: 1, fieldSize: 1, wander: 0.05, lot: 34, padRadius: 26 },
 };
+
+/** How far round works the ground is kept clear, in their radii. */
+const worksClear = 1.05;
 
 /** The share of field meshes that are farmed, by the kind of planet. */
 const farmed = { earth: 0.86, desert: 0.3, moon: 0 } as const;
@@ -220,12 +226,13 @@ function meshes(plan: Plan, reach: number, extent: number, next: () => number): 
 /** How far from its middle a site's fields reach, in metres, given the most its cell has room for. */
 export function fieldReach({ kind, radius }: Site, room: number): number
 {
-    return Math.min(plans[kind].fields * radius, room);
+    return Math.min((isWorks(kind) ? worksClear : plans[kind].fields) * radius, room);
 }
 
 /** Lays a site out on a planet's prepared ground, with the roads that come near it; it reaches at most `room` metres from its middle. */
 export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], room: number): Layout
 {
+    if (isWorks(site.kind)) {throw new Error("Works are laid out by src/industry/compound.ts.");}
     const plan = plans[site.kind];
     const { radius } = site;
     const seed = site.id % 2 ** 31;
@@ -321,11 +328,11 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
     }
     const byLake = ([x, y]: Point): boolean => lakeDistance(terrain, ...onPlanet(frame, [x, y], terrain.radius)) < padShore;
     const pad = placePad(blocks, { land, plan, radius, base, through, byLake });
-    return { streets, blocks, pad, margin: plan.mainWidth / 2 + pavement, roads: through };
+    return { streets, blocks, pad, margin: plan.mainWidth / 2 + pavement, roads: through, compound: null };
 }
 
-// The roads that come into a site, on its plane, the busiest and longest first.
-function roadsThrough(frame: SiteFrame, roads: readonly Road[], extent: number, planet: number): Layout["roads"]
+/** The roads that come into a site, on its plane, the busiest and longest first. */
+export function roadsThrough(frame: SiteFrame, roads: readonly Road[], extent: number, planet: number): Layout["roads"]
 {
     const lines = roads.flatMap(road =>
     {
@@ -343,8 +350,8 @@ function roadsThrough(frame: SiteFrame, roads: readonly Road[], extent: number, 
     return lines.sort((a, b) => b.width - a.width || b.line.length - a.line.length);
 }
 
-// The bearing of a road where it leaves a site's middle.
-function leaving(line: readonly Point[], radius: number): number
+/** The bearing of a road where it leaves a site's middle. */
+export function leaving(line: readonly Point[], radius: number): number
 {
     const [first, last] = [line[0] ?? [0, 0], line.at(-1) ?? [0, 0]];
     const outward = Math.hypot(...first) < Math.hypot(...last) ? line : [...line].reverse();
@@ -453,7 +460,7 @@ function placePad(blocks: Block[], { land, plan, radius, base, through, byLake }
 }
 
 /** How far a place is from a line, in metres. */
-function distanceTo(line: readonly Point[], x: number, y: number): number
+export function distanceTo(line: readonly Point[], x: number, y: number): number
 {
     let least = Infinity;
     for (let n = 1; n < line.length; n++)

@@ -3,10 +3,11 @@ import type { Node } from "three/webgpu";
 import { FrontSide, MeshBasicNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 
 import { valueNoise } from "../pixel-noise.ts";
+import { daylight, focal, skyFill, sunless, upwards } from "../surroundings.ts";
 import type { Atlas } from "./cards.ts";
 import { bakeAtlas, cardCorner, readCard } from "./cards.ts";
 import type { LayerLook } from "./look.ts";
-import { cardSquare, daylight, focal, keepRing, skyFill, snow, standing, stone, sunless, turned, turnedBack, upwards } from "./look.ts";
+import { cardSquare, keepRing, snow, standing, stone, turned, turnedBack } from "./look.ts";
 import type { ObjectNodes } from "./picker.ts";
 import { rockShapes } from "./rock-shapes.ts";
 import { rocks } from "./rocks.ts";
