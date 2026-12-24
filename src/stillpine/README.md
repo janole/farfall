@@ -1,7 +1,8 @@
 # Modules from Stillpine
 
-Trees, forest floor and water made for [Stillpine](https://github.com/janole/stillpine), a walk
-through a Finnish forest, taken at commit `fdea748` (2026-12). Same owner, same licence
+Trees, forest floor, water and the pause menu made for [Stillpine](https://github.com/janole/stillpine), a walk
+through a Finnish forest, taken at commit `fdea748` (2026-12), the menu
+at `7853cb1`. Same owner, same licence
 (FSL-1.1-ALv2).
 
 They are on their way to being a library of their own, so this folder follows two rules, which
@@ -24,6 +25,9 @@ They are on their way to being a library of their own, so this folder follows tw
 | `spectrum.ts` | `src/spectrum.ts` | Without the hand-placed waves it replaced. |
 | `ripples.ts` | `src/ripples.ts` | Takes the pixel's footprint instead of asking for derivatives, so it can run inside a branch. |
 | `water-optics.ts` | `src/water-optics.ts`, `src/water.ts` | Works on a known depth and gives back its parts, for a lit material to put together. |
+| `menu.ts` | `src/menu.ts`, styles from `menu.css` | Works from a gamepad too (`press`); keeps its keys from the page behind it; lengths are in units the styles scale with the window; without the plates of Stillpine's sign look. |
+| `menu-rows.ts` | `src/menu-rows.ts` | None. |
+| `pointer-lock.ts` | `src/pointer-lock.ts` | None. |
 | `water-surface.ts` | `spectrumNormal`, `waterColour` and `reflectedSkyWeight` in `src/lake.ts` | As `ripples.ts`; waves can be scaled up for open sea, and the bank's height is an argument. |
 
 Stillpine's lake also has a mirror pass, refraction traced through the scene, a moving mesh, reeds,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readInput, startControls, takeActions } from "../src/controls.ts";
+import { pilotIntent, readInput, releaseControls, setThrottle, startControls, takeActions } from "../src/controls.ts";
 import { loadPreferences, savePreferences } from "../src/preferences.ts";
 
 // The controls and the remembered settings, with the few browser parts they use stood in for.
@@ -52,4 +52,29 @@ test("the settings default to the plane's and are remembered", () =>
     assert.deepEqual(loadPreferences(), { planePitch: false, steering: "classic" });
     store.set("farfall.controls", "not json");
     assert.deepEqual(loadPreferences(), { planePitch: true, steering: "plane" });
+});
+
+test("nothing pressed before or in the menu goes off after it, and the throttle stays", () =>
+{
+    setThrottle(0.4);
+    press("ArrowLeft");
+    press("KeyC");
+    listeners.mousemove({ movementX: 1000, movementY: 0 });
+    stick.buttons = [{ pressed: true, value: 1 }];
+    releaseControls();
+    // The keyboard repeats a key that is still down.
+    press("ArrowLeft", { repeat: true });
+    const input = readInput(0, 1, true);
+    assert.equal(input.yaw, 0);
+    assert.equal(input.throttle, 0.4);
+    assert.deepEqual(pilotIntent(), { steer: false, translate: false });
+    assert.deepEqual(takeActions(), []);
+
+    stick.buttons = [{ pressed: false, value: 0 }];
+    readInput(0, 1, true);
+    stick.buttons = [{ pressed: true, value: 1 }];
+    readInput(0, 1, true);
+    assert.deepEqual(takeActions(), ["mode"]);
+    stick.buttons = [];
+    setThrottle(0);
 });

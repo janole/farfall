@@ -4,7 +4,9 @@ import { serveDist } from "./serve-dist.mjs";
 // Opens the built game, served locally with every other request blocked, and fails on page
 // errors, a missing handle, a canvas that doesn't fill the window, a blank frame, or a
 // `?renderer=webgl` that doesn't end up on WebGL. The canvas is read back in the same task that
-// draws it, before the browser clears it, by copying it into a 2D canvas.
+// draws it, before the browser clears it, by copying it into a 2D canvas. It also opens the pause
+// menu with Escape: the ship and the scene clock must stand still, keys pressed in the menu must
+// not reach the game, Tab must stay inside, and the game must go on once it is closed.
 const viewport = { width: 960, height: 540 };
 
 const server = await serveDist();
@@ -41,11 +43,38 @@ try {
         return result;
     };
 
+    const state = () => page.evaluate(() => {
+        const { menu, ship, settings, time } = window.farfall;
+        return { open: menu().open, still: JSON.stringify([time(), ship(), settings]), time: time(), inside: Boolean(document.activeElement.closest("dialog")) };
+    });
+    const expect = (ok, what) => { if (!ok) throw new Error(`Pause menu: ${what}.`); };
+    const pause = async () => {
+        await page.keyboard.down("KeyW");
+        await page.waitForTimeout(500);
+        await page.keyboard.press("Escape");
+        await page.keyboard.up("KeyW");
+        const before = await state();
+        expect(before.open, "Escape didn't open it");
+        for (const key of ["KeyG", "KeyM", "ArrowDown", "ArrowUp", "ArrowRight"]) await page.keyboard.press(key);
+        for (let i = 0; i < 12; i++) {
+            await page.keyboard.press("Tab");
+            expect((await state()).inside, "Tab left it");
+        }
+        await page.waitForTimeout(1500);
+        expect((await state()).still === before.still, "the game went on behind it");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => !window.farfall.menu().open);
+        // Frames are slow in software.
+        await page.waitForFunction(time => window.farfall.time() > time, before.time);
+        if (errors.length) throw errors[0];
+    };
+
     // Whichever backend this browser gives by default, then the forced WebGL 2 fallback.
     const first = await open("");
+    await pause();
     const forced = await open("?renderer=webgl");
     if (forced.backend !== "webgl") throw new Error(`?renderer=webgl opened on "${forced.backend}".`);
-    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, no page errors`);
+    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, the menu pauses, no page errors`);
 } finally {
     await browser.close();
     await server.close();
