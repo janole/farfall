@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { BufferGeometry, Frustum, Matrix4, PerspectiveCamera, Vector3 } from "three/webgpu";
+
 import { fieldReach } from "../src/settlements/layout.ts";
 import { settlementsOf } from "../src/settlements/settled.ts";
 import { angleBetween, siteCells, siteRoom, unit } from "../src/settlements/sites.ts";
 import { rocks } from "../src/scatter/rocks.ts";
 import { buildTile, layers, looksSteps, objectFloats, packLooks, tileCapacity, tilesNear } from "../src/scatter/tiles.ts";
-import { firstShapes } from "../src/scatter/rings.ts";
+import { makeCpuPicker } from "../src/scatter/pick-cpu.ts";
+import { castsWithin, farthest, firstShapes, layerRings, lists, overlap, pageCount, seenFrom, shapeLayers } from "../src/scatter/rings.ts";
+import { makeTileStore } from "../src/scatter/tile-store.ts";
 import { treeKinds, trees } from "../src/scatter/trees.ts";
 import { undergrowth, undergrowthKinds } from "../src/scatter/undergrowth.ts";
 import { biomeAt } from "../src/surface.ts";
@@ -183,4 +187,127 @@ test("only the home planet has plants", () =>
             for (const tile of tilesNear(body.radius, body.index, layer, 0, [0, 1, 0], 500)) {assert.equal(buildTile(body.terrain, tile).count, 0);}
         }
     }
+});
+
+/** Surveys a place on the ground at a unit direction and answers every request until none is left; gives the tiles asked for. */
+function surveyed(store, body, direction, tileOf)
+{
+    const at = { x: direction[0] * body.radius, y: direction[1] * body.radius, z: direction[2] * body.radius };
+    store.survey(body, at, () => 0);
+    const asked = [];
+    for (let batch = store.ask(); batch.length > 0; batch = store.ask())
+    {
+        asked.push(...batch);
+        assert.ok(asked.length < 5000, "asks for ever");
+        for (const tile of batch) {store.take(tileOf(tile), 1);}
+    }
+    return asked;
+}
+
+const tileWith = count => ({ key }) => ({ key, origin: [0, 0, 0], objects: new Float32Array(count * objectFloats), count, radius: 100, milliseconds: 1 });
+
+test("plants are only asked for on the home planet", () =>
+{
+    for (const body of planets)
+    {
+        const asked = new Set(surveyed(makeTileStore(pageCount), body, normalized([0.3, 0.8, 0.52]), tileWith(0)).map(({ layer }) => layer));
+        assert.deepEqual([...asked].sort(), body === home ? [0, 1, 2] : [0]);
+    }
+});
+
+test("a tile that finds the store full is not asked for again before the next survey", () =>
+{
+    const store = makeTileStore(20);
+    const place = normalized([0.3, 0.8, 0.52]);
+    const asked = surveyed(store, home, place, tileWith(5));
+    assert.equal(new Set(asked.map(({ key }) => key)).size, asked.length);
+    assert.equal(store.tiles.size, 20);
+    assert.equal(store.missing(), 0);
+    assert.equal(surveyed(store, home, place, tileWith(5)).length, 0);
+    // From the next place the refused ones are asked for again, and those left behind make room.
+    const across = normalized([place[0] + 20_000 / home.radius, place[1], place[2]]);
+    assert.ok(surveyed(store, home, across, tileWith(5)).length > 20);
+    const pages = [...store.tiles.values()].map(({ page }) => page);
+    assert.equal(new Set(pages).size, 20);
+});
+
+test("the store has a page for every tile that can be wanted", () =>
+{
+    for (const body of planets)
+    {
+        for (const direction of [[1, 1, 1], [1, 1.0005, 1], [1, 1.002, 0.998], [1, 1, 0], [0, 1, 0], [0.9, 1, 0.95]])
+        {
+            const wanted = layers.reduce((sum, layer, l) => sum + layer.classes.reduce((tiles, _, size) => tiles + tilesNear(body.radius, body.index, l, size, normalized(direction), seenFrom(layer, size)).length, 0), 0);
+            assert.ok(wanted <= pageCount, `${body.name}: ${wanted} tiles for ${pageCount} pages`);
+        }
+    }
+});
+
+test("tiles hold their biggest objects first", () =>
+{
+    for (const tile of some)
+    {
+        const radii = objectsOf(buildTile(home.terrain, tile)).map(({ radius }) => radius);
+        assert.ok(radii.every((radius, n) => n === 0 || radius <= radii[n - 1]));
+    }
+});
+
+test("the CPU's picker lists exactly the objects the rings call for", () =>
+{
+    const up = new Vector3(...normalized(places.taiga));
+    const seen = new Set();
+    for (const { height, pitch } of [{ height: 3, pitch: -0.4 }, { height: 1000, pitch: -0.35 }])
+    {
+        const eye = up.clone().multiplyScalar(home.radius + surfaceAt(home.terrain, ...up, home.terrain.finestSpacing).height + height);
+        // A sample of every size class's tiles, near and far, the nearest of each among them.
+        const tiles = layers.flatMap((layer, l) => layer.classes.flatMap((_, size) =>
+            tilesNear(home.radius, home.index, l, size, [...up], seenFrom(layer, size)).filter((__, n) => n < 9 || n % 4 === 0))).map(tile => buildTile(home.terrain, tile)).filter(({ count }) => count > 0);
+        const picker = makeCpuPicker();
+        const geometries = lists.map((_, list) => picker.instanced(new BufferGeometry(), list));
+        const pages = new Float32Array(tiles.length * 4);
+        tiles.forEach(({ origin, objects }, page) =>
+        {
+            pages.set([origin[0] - eye.x, origin[1] - eye.y, origin[2] - eye.z, 1], page * 4);
+            picker.load(page, objects);
+        });
+        const camera = new PerspectiveCamera(60, 16 / 9, 1, 1e13);
+        camera.up.copy(up);
+        camera.lookAt(new Vector3(0, 0, 1).cross(up).normalize().addScaledVector(up, pitch));
+        camera.updateMatrixWorld();
+        const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        picker.pick({ pages, used: tiles.length, frustum, reach: Float32Array.from(tiles, ({ radius }) => radius), shadows: true });
+
+        // Every object by the plain rules, without leaving any out early.
+        const expected = lists.map(() => []);
+        const [near, mid, card, cast] = ["near", "mid", "card", "cast"].map(way => lists.findIndex(list => list.way === way));
+        const point = new Vector3();
+        tiles.forEach(({ objects, count }, page) =>
+        {
+            for (let n = 0; n < count; n++)
+            {
+                const [x, y, z, radius, , , , looks] = objects.subarray(n * objectFloats, (n + 1) * objectFloats);
+                point.set(pages[page * 4] + x, pages[page * 4 + 1] + y, pages[page * 4 + 2] + z);
+                const shape = Math.floor(looks / looksSteps ** 2);
+                const rings = layerRings[shapeLayers[shape]];
+                const [away, radii] = [point.length(), point.length() / radius];
+                if (radii > rings.card || away > farthest) {continue;}
+                const put = list => { expected[list].push([point.x, point.y, point.z, radius, looks].map(Math.fround).join()); };
+                if (away < castsWithin && away < rings.casts.within && radii < rings.casts.radii) {put(cast + shape);}
+                if (frustum.planes.some(plane => plane.distanceToPoint(point) < -radius)) {continue;}
+                if (radii < rings.near * (1 + overlap)) {put(near + shape);}
+                if (radii > rings.near * (1 - overlap) && radii < rings.mid * (1 + overlap)) {put(mid + shape);}
+                if (radii > rings.mid * (1 - overlap)) {put(card + shapeLayers[shape]);}
+            }
+        });
+        geometries.forEach((geometry, list) =>
+        {
+            const { place, stance } = geometry.attributes;
+            const listed = Array.from({ length: geometry.instanceCount }, (_, n) => [...place.array.subarray(n * 4, n * 4 + 4), stance.array[n * 4 + 3]].join());
+            assert.deepEqual(listed.sort(), expected[list].sort());
+            assert.equal(picker.mayDraw(list), listed.length > 0);
+        });
+        assert.ok(expected.flat().length > 1000);
+        lists.forEach(({ way }, list) => { if (expected[list].length > 0) {seen.add(way);} });
+    }
+    assert.deepEqual([...seen].sort(), ["card", "cast", "mid", "near"]);
 });

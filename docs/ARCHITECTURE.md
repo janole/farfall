@@ -100,6 +100,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/scatter/undergrowth.ts` - the undergrowth's layer (`forests`): grass, bilberry under trees, straw where it is dry. No three.js.
 - `src/scatter/cleared.ts` - how far a settlement and its fields have cleared the ground at a point. No three.js.
 - `src/scatter/tiles.ts` - the tiles round a place and what stands on one: a jittered lattice of spots, each rolled from a hash of its place, kept off water, roads and levelled land, packed for the GPU. No three.js.
+- `src/scatter/tile-store.ts` - which tiles are wanted round the camera, which are asked for and which page of the store each loaded one has. No three.js.
 - `src/scatter/rings.ts` - how an object is drawn by its distance in radii (full mesh, simple mesh, card, nothing), what casts shadows, and the lists of objects to draw each way.
 - `src/scatter/picker.ts` - what a backend's picker does: load tiles, fill the lists each frame, and hand the materials their objects.
 - `src/scatter/pick-gpu.ts` - the picker on WebGPU: a compute shader culls every loaded object, picks its rings and counts it into indirect draws.
@@ -111,7 +112,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/scatter/plant-look.ts` - the same for plants, trees and undergrowth alike, which bend in the wind on every ring, let sun through their leaves and carry snow.
 - `src/scatter/tree-look.ts` - the kinds of tree as forms of Stillpine's generator, and their bark and leaves.
 - `src/scatter/undergrowth-look.ts` - the undergrowth's patches and colours.
-- `src/scatter/scatter.ts` - loads the tiles round the camera, grows new ones in, has the picker run and draws the lists.
+- `src/scatter/scatter.ts` - has the tiles round the camera built, grows new ones in, has the picker run and draws the lists.
 
 ### Settlements (the `settlements` feature)
 

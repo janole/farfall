@@ -10,8 +10,8 @@ import { makeDuff } from "./stillpine/duff.ts";
 import { detailPeriod } from "./terrain.ts";
 
 // The ground under trees, near the camera: humus with fallen needles, moss where it is damp.
-// Further off it fades into the forest's own ground colour, which stands for the trees as well: past
-// the last trees that are drawn it is lumpy, as crowns are, until they are finer than a pixel.
+// Further off it fades into the forest's own ground colour, which stands for the trees as well: from
+// where the drawn trees thin out it is lumpy, as crowns are, until they are finer than a pixel.
 
 type Float = Node<"float">;
 type Vec2 = Node<"vec2">;
@@ -71,7 +71,8 @@ export function makeForestFloor(): (pixel: FloorPixel) => { colour: Vec3; slope:
         If(far.greaterThan(0), () =>
         {
             const { value, slope: side } = valueNoise(detail.div(crownCell), detailPeriod / crownCell);
-            lumps.addAssign(value.mul(0.45).mul(far));
+            // The trees they take over from are lighter than the ground's colour, with darker gaps between.
+            lumps.addAssign(value.mul(0.55).add(0.15).mul(far));
             relief.addAssign(side.mul(far.mul(0.35)));
         });
         return { colour, slope: relief, share, lumps };

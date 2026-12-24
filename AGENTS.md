@@ -31,7 +31,8 @@ two settlements near each other, streets of one settlement or households share a
 name or an address, and every settlement has a level landing pad that ship and
 patches agree on, and scattered rocks are the same on every visit, stand in the
 ground and keep out of water and fields, each climate has its own trees and
-undergrowth, and works leave the settlements as they are, stand on level
+undergrowth, layers that grow nowhere on a planet are never asked for there, a tile that finds the store full waits for the next survey,
+and the WebGL 2 picker draws exactly the objects its rings call for, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
 from near and far, stored settings that are old, missing or broken fall back to the defaults, and the modules in `src/stillpine/` import nothing from the game.
 
