@@ -41,9 +41,10 @@ when a change touches what they cover, one at a time, once near the end
 rather than while iterating, and not in parallel with other sessions' checks:
 
 - `pnpm run test:browser` - every browser check together.
-- `boot:check` - when a change touches startup, the renderer setup, the page
-  or the build. It opens the built page, served locally with every other
-  request blocked, on the default backend and on the forced WebGL 2 fallback.
+- `boot:check` - when a change touches startup, the renderer setup, the page,
+  the pause menu or the build. It opens the built page, served locally with every other
+  request blocked, on the default backend and on the forced WebGL 2 fallback. It also
+  checks that the pause menu stops the ship and the scene clock and keeps its keys to itself.
 - `descent:check` - when a change touches the flight model, the planet, its
   worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
   down to 50 m on WebGL 2 and fails on page errors, a state that is not a
