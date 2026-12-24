@@ -5,7 +5,7 @@ import { lakeDistance, landHeight, smoothRise, smoothstep } from "../terrain.ts"
 import type { Direction } from "./habitability.ts";
 import { tangents } from "./habitability.ts";
 import type { Site, SiteMap } from "./sites.ts";
-import { siteCells, siteRoom } from "./sites.ts";
+import { isWorks, siteCells, siteRoom } from "./sites.ts";
 
 // The ground settlements stand on. A site smooths its land rather than flattening it: the broad
 // rises and dips stay, so a town on a slope is still on a slope, and everything too small to build
@@ -18,8 +18,9 @@ import { siteCells, siteRoom } from "./sites.ts";
 // exact, so nothing shows where they fade out. A site's land ends inside its own cell of the site
 // map, so a point only asks the cells it lies in. Pure, so it runs in the worker and in Node.
 
-/** How far a site's land reaches, in its own radii; bigger sites keep smaller ones further off than that. */
+/** How far a site's land reaches, in its own radii, and how far that of works does, where the forest comes up to the fence; bigger sites keep smaller ones further off than that. */
 const landReach = 2;
+const worksReach = 1.5;
 /** The spline's grid: the metres between its nodes where that gives a number of steps from the middle to the edge within these limits. */
 const grid = { step: 500, fewest: 9, most: 24 } as const;
 /** A cubic B-spline's node reaches two steps each way, so this many along the diagonal. */
@@ -32,6 +33,8 @@ const tooSteep = [0.18, 0.4] as const;
 const shore = [1.2, 1.7] as const;
 /** The level middle's radius as a share of the site's, its limits in metres, and how wide its bank down or up to the rest is: a share of its radius, but at least so many metres. */
 const middle = { share: 0.2, least: 30, most: 300, bank: 1.5, leastBank: 90 } as const;
+/** Works stand on one level nearly out to their radius, so their middle is wider and its bank a smaller share of it. */
+const worksMiddle = { ...middle, share: 0.9, most: 500, bank: 0.45 } as const;
 /** Sites' land kept worked out per size of site. */
 const landsKept = 512;
 
@@ -61,7 +64,7 @@ export function landOf(natural: Terrain, site: Site, room: number): Earthwork
     const [east, north] = tangents(centre);
     // The land is levelled before the lakes are cut into it, so it goes by the ground without them.
     const ground = landHeight(natural, ...centre, natural.finestSpacing);
-    const reach = Math.min(landReach * site.radius, room);
+    const reach = Math.min((isWorks(site.kind) ? worksReach : landReach) * site.radius, room);
     const steps = Math.min(grid.most, Math.max(grid.fewest, Math.round(reach / grid.step)));
     const step = reach / steps;
     // One more node on every side, for the points near the edge.
@@ -82,8 +85,9 @@ export function landOf(natural: Terrain, site: Site, room: number): Earthwork
         }
     }
     // Placed on a crest or in a dip the middle stands off the smooth land, so the land comes to meet it, evenly over the whole site.
-    const flat = Math.min(middle.most, Math.max(middle.least, middle.share * site.radius));
-    const flatEnd = flat + Math.max(middle.leastBank, middle.bank * flat);
+    const { share: flatShare, least, most, bank, leastBank } = isWorks(site.kind) ? worksMiddle : middle;
+    const flat = Math.min(most, Math.max(least, flatShare * site.radius));
+    const flatEnd = flat + Math.max(leastBank, bank * flat);
     const node = steps + 1;
     let smooth = 0;
     for (const [j, a] of [1, 4, 1].entries())

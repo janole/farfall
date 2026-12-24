@@ -1,11 +1,11 @@
-import { cameraViewMatrix, cross, Discard, dot, floor, fract, max, renderGroup, smoothstep, sqrt, uniform, vec3, vec4 } from "three/tsl";
+import { cross, Discard, dot, floor, fract, max, renderGroup, smoothstep, sqrt, uniform, vec3, vec4 } from "three/tsl";
 import type { Material, Node } from "three/webgpu";
-import { BufferAttribute, BufferGeometry, Color, Vector3 } from "three/webgpu";
+import { BufferAttribute, BufferGeometry, Color } from "three/webgpu";
 
 import type { Role } from "../palette.ts";
 import { color } from "../palette.ts";
 import { dissolve } from "../pixel-noise.ts";
-import { canvas, focalLength } from "../renderer.ts";
+import { sunUp, toSun, upwards } from "../surroundings.ts";
 import type { SurfaceKind } from "../terrain.ts";
 import type { Rings, ScatterLayer } from "./layers.ts";
 import type { ObjectNodes } from "./picker.ts";
@@ -30,25 +30,11 @@ const stones: Record<SurfaceKind, Role> = { earth: "rock", moon: "moonRock", des
 export const stone = uniform(new Color()).setGroup(renderGroup);
 /** What lies on things in the cold. */
 export const snow = uniform(new Color(color("snow"))).setGroup(renderGroup);
-/** Straight up at the camera; the objects are too near for it to be another there. */
-export const upwards = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
-/** The light that comes back from the ground and the sky onto a stone's shaded side, as a share of its colour; none without air. */
-export const skyFill = uniform(0).setGroup(renderGroup);
-/** The unit direction to the sun at the camera. */
-export const toSun = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
-/** How light the sky is, 0 in the night to 1 by day. */
-export const daylight = smoothstep(-0.08, 0.3, dot(upwards, toSun));
-/** The camera's focal length in device pixels. */
-export const focal = uniform(1).setGroup(renderGroup);
 
-/** Sets what every material goes by in a frame: the kind of ground, and the unit directions up and to the sun at the camera. */
-export function setSurroundings(kind: SurfaceKind, up: Vector3, sunwards: Vector3): void
+/** Sets the stone for the kind of ground the camera is at. */
+export function setStone(kind: SurfaceKind): void
 {
-    focal.value = focalLength() * canvas.width / Math.max(canvas.clientWidth, 1);
     stone.value.set(color(stones[kind]));
-    skyFill.value = kind === "moon" ? 0 : 0.06;
-    upwards.value.copy(up);
-    toSun.value.copy(sunwards);
 }
 
 /** An object in the vertex shader. */
@@ -73,7 +59,6 @@ export function standing({ place, stance, growth }: ObjectNodes, { rings, rest }
     const radii = at.xyz.length().div(at.w).toVar();
     const shown = growth.mul(smoothstep(rings.card, rings.card * shrinkFrom, radii)).toVar();
     const looks = held.w;
-    const day = smoothstep(-0.06, 0.02, dot(upwards, toSun));
     const turn = vec4(held.xyz, sqrt(max(dot(held.xyz, held.xyz).oneMinus(), 0))).toVar();
     return {
         // It sinks as it shrinks, so its foot stays on the ground.
@@ -84,7 +69,7 @@ export function standing({ place, stance, growth }: ObjectNodes, { rings, rest }
         shape: floor(looks.div(looksSteps * looksSteps)),
         tint: fract(floor(looks.div(looksSteps)).div(looksSteps)),
         frost: fract(looks.div(looksSteps)),
-        sunlit: leaning ? day.mul(smoothstep(-0.02, 0.22, dot(turned(turn, vec3(0, 1, 0)), toSun))) : day,
+        sunlit: leaning ? sunUp.mul(smoothstep(-0.02, 0.22, dot(turned(turn, vec3(0, 1, 0)), toSun))) : sunUp,
     };
 }
 
@@ -104,12 +89,6 @@ export function turnedBack(turn: Vec4, v: Vec3): Vec3
 export function past(end: number, radii: Float): Float
 {
     return smoothstep(end * (1 - overlap), end * (1 + overlap), radii);
-}
-
-/** The scatter's normal, scene space: without what faces the sun where none reaches it, for the light. */
-export function sunless(normal: Vec3, sunlit: Float): Vec3
-{
-    return cameraViewMatrix.mul(vec4(normal.sub(toSun.mul(dot(normal, toSun).max(0).mul(sunlit.oneMinus()))), 0)).xyz.normalize();
 }
 
 /** Drops a pixel of a ring that shows a neighbouring ring instead; every distance in radii belongs to one. */

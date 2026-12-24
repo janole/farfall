@@ -9,7 +9,7 @@ import { camera } from "./renderer.ts";
 // The sun's shadows near the camera, the `groundShadows` feature: three cascades of shadow maps
 // over the first few hundred metres of the view. Only what is on the shadow layer is drawn into
 // them, by casters of its own that the camera doesn't see, as things out of view cast shadows into
-// it. The ground and scattered objects receive them. With nothing near to cast any they are
+// it. The ground, scattered objects and buildings receive them. With nothing near to cast any they are
 // neither drawn nor shown.
 
 /** The layer of the objects that only cast shadows. */
@@ -58,11 +58,12 @@ class WorldCascades extends CSMShadowNode
 
 let cascades: WorldCascades | null = null;
 let aspect = 0;
+let asked = false;
 
 /** Gives the sun's light its shadows; call once, before anything is drawn. */
 export function castShadows(light: DirectionalLight): void
 {
-    if (!features.scatter || !features.groundShadows) {return;}
+    if (!features.scatter && !features.industry || !features.groundShadows) {return;}
     light.castShadow = true;
     const { shadow } = light;
     shadow.mapSize.set(mapSize, mapSize);
@@ -77,9 +78,17 @@ export function castShadows(light: DirectionalLight): void
     Object.assign(shadow, { shadowNode: cascades });
 }
 
-/** Turns the shadows on or off for the frame to come, and fits them to the window. */
-export function updateShadows(on: boolean): void
+/** Has the frame to come drawn with shadows; whatever has a caster near the camera calls it each frame. */
+export function askForShadows(): void
 {
+    asked = true;
+}
+
+/** Turns the shadows on or off for the frame to come, as was asked, and fits them to the window; call once per frame after everything that casts any. */
+export function updateShadows(): void
+{
+    const on = asked;
+    asked = false;
     if (!cascades || cascades.lights.length === 0) {return;}
     if (aspect !== camera.aspect)
     {

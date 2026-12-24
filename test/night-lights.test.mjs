@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { lightLayout, lightsOf, lightStride, silentFrom } from "../src/settlements/light-map.ts";
-import { inset, makeSiteMap } from "../src/settlements/sites.ts";
+import { lightLayout, lightsOf, lightStride, silentFrom, worksFrom } from "../src/settlements/light-map.ts";
+import { inset, isWorks, makeSiteMap } from "../src/settlements/sites.ts";
 import { planets } from "../src/system.ts";
 import { faceDirection } from "../src/terrain.ts";
 
@@ -35,7 +35,7 @@ test("every lit site has a texel of its own that leads back to it, and abandoned
             assert.ok(Math.hypot(at[0] * r - site.centre.x, at[1] * r - site.centre.y, at[2] * r - site.centre.z) < 1, `${name} ${site.kind} ${site.id}`);
             assert.ok(Math.max(Math.abs(x), Math.abs(y)) <= 0.5 - inset + 1e-6);
             assert.ok(Math.abs(radius - site.radius) < 0.01);
-            assert.equal(look, site.society + (site.state === "silent" ? silentFrom : 0));
+            assert.equal(look, site.society + (site.state === "silent" ? silentFrom : 0) + (isWorks(site.kind) ? worksFrom : 0));
         }
         assert.equal(texels.size, lit.length);
     }

@@ -22,7 +22,7 @@ const sites = planets.flatMap(body =>
     const big = map.sitesNear({ x: 0, y: 1, z: 0 }, Math.PI * 600_000, body.name === "Moon" ? "outpost" : "town");
     const town = big.find(({ kind }) => kind === "town");
     const all = town ? [...big, ...map.sitesNear(town.centre, 25_000)] : big;
-    return ["city", "town", "hamlet", "farm", "outpost"].flatMap(kind => all.filter(site => site.kind === kind).slice(0, 2)).map(site => ({ body, site }));
+    return ["city", "town", "hamlet", "farm", "outpost", "plant", "mine"].flatMap(kind => all.filter(site => site.kind === kind).slice(0, 2)).map(site => ({ body, site }));
 });
 
 /** The unit direction some metres east and north of another. */

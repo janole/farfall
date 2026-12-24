@@ -79,6 +79,50 @@ function climateScore(terrain: Terrain, direction: Direction, height: number): n
     return 1;
 }
 
+/** Ground this steep across a site is too steep for works, which stand on one level. */
+const worksSteepness = [0.015, 0.075] as const;
+/** The home planet's temperature below which works live off the heat below ground, and below which there is too much ice for any. */
+const cold = { geothermal: 0.58, ice: 0.14 } as const;
+
+function temperatureAt(terrain: Terrain, direction: Direction): number
+{
+    const { height } = surfaceAt(terrain, ...direction, judgedSpacing);
+    return biomeAt(terrain, ...direction, height - (terrain.seaLevel ?? 0)).temperature;
+}
+
+/** Whether a spot lies in cold country on the home planet. */
+export function isCold(terrain: Terrain, direction: Direction): boolean
+{
+    return terrain.kind === "earth" && temperatureAt(terrain, direction) < cold.geothermal;
+}
+
+/** How good a spot is for works, 0 to 1: level and dry all round, near a coast or in a valley, whatever the climate but for the ice. */
+export function workability(terrain: Terrain, direction: Direction, [edge, near, far]: Reach): number
+{
+    const { height, depth } = surfaceAt(terrain, ...direction, judgedSpacing);
+    if (depth > -dryMargin || terrain.kind === "earth" && temperatureAt(terrain, direction) < cold.ice) {return 0;}
+    let rise = 0;
+    for (const point of ring(terrain, direction, edge))
+    {
+        const sample = surfaceAt(terrain, ...point, judgedSpacing);
+        if (sample.depth > -dryMargin / 2) {return 0;}
+        rise += Math.abs(sample.height - height) / ringPoints / edge;
+    }
+    if (rise >= worksSteepness[1]) {return 0;}
+    let [water, above] = [0, 0];
+    for (const [share, distance] of [[1, near], [0.6, far]] as const)
+    {
+        for (const point of ring(terrain, direction, distance))
+        {
+            const sample = surfaceAt(terrain, ...point, judgedSpacing);
+            if (sample.depth > 0) {water = Math.max(water, share);}
+            above += (sample.height - height) / ringPoints / 2;
+        }
+    }
+    const shelter = smoothstep(-20, 250, above);
+    return (1 - smoothstep(...worksSteepness, rise)) * (terrain.kind === "earth" ? 0.2 + 0.5 * water + 0.3 * shelter : 0.4 + 0.6 * shelter);
+}
+
 /** How good a spot is to live at, 0 to 1, for a site with a reach. */
 export function habitability(terrain: Terrain, direction: Direction, reach: Reach): number
 {

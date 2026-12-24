@@ -1,8 +1,8 @@
 import type { Terrain } from "../terrain.ts";
 import type { Layout, Plot, Point, Street } from "./layout.ts";
 import { plotsOf } from "./layout.ts";
-import type { Site, SiteKind } from "./sites.ts";
-import { hashCell, siteCells } from "./sites.ts";
+import type { Site, SiteKind, WorksKind } from "./sites.ts";
+import { hashCell, isWorks, siteCells } from "./sites.ts";
 import type { Speech } from "./speech.ts";
 import { speeches } from "./speech.ts";
 
@@ -18,7 +18,9 @@ import { speeches } from "./speech.ts";
  */
 const apart = 64;
 /** What a site's landing pad is called after the site's name. */
-const padWords: Record<SiteKind, string> = { city: "Port", town: "Field", hamlet: "Landing", farm: "Strip", outpost: "Dock" };
+const padWords: Record<SiteKind, string> = { city: "Port", town: "Field", hamlet: "Landing", farm: "Strip", outpost: "Dock", plant: "Yard", mine: "Dock", geothermal: "Pad" };
+/** What works are called after their own word, so none shares its name with a settlement. */
+const worksWords: Record<WorksKind, readonly string[]> = { plant: ["Refinery", "Foundry", "Plant", "Chemicals"], mine: ["Mine", "Diggings", "Deep", "Lode"], geothermal: ["Steamfield", "Geothermal", "Springs"] };
 /** Into how many quarters round the centre a site's housing is divided; places without any are too small for districts. */
 const quarters: Partial<Record<SiteKind, number>> = { city: 9, town: 4 };
 /** The stretch of street that has one house number on each side, in metres. */
@@ -92,7 +94,8 @@ function cellNumber(terrain: Terrain, { kind, face, across }: Site): number
     {
         const wide = Math.min(perFace, apart);
         const [i, j] = [Math.floor(across[0] * perFace) % wide, Math.floor(across[1] * perFace) % wide];
-        if (kinds.includes(kind)) {return before + (face * wide + j) * wide + i;}
+        // Works have numbers of their own: the word after their name tells them from the settlements.
+        if (kinds.includes(kind)) {return (isWorks(kind) ? 0 : before) + (face * wide + j) * wide + i;}
         before += 6 * wide * wide;
     }
     throw new Error(`No ${kind} on a ${terrain.kind} planet.`);
@@ -103,7 +106,11 @@ export function siteName(terrain: Terrain, site: Site): string
 {
     const speech = speechOf(terrain, site.society);
     const count = wordCount(speech, speech.places);
-    return word(speech, speech.places, shuffle(cellNumber(terrain, site), count, hashCell(terrain.seed, 0x4e, site.society)[0]));
+    const { kind, society } = site;
+    const own = word(speech, speech.places, shuffle(cellNumber(terrain, site), count, hashCell(terrain.seed, isWorks(kind) ? 0x3b : 0x4e, society)[0]));
+    if (!isWorks(kind)) {return own;}
+    const words = worksWords[kind];
+    return `${own} ${words[site.id % words.length] ?? ""}`;
 }
 
 /** The name of a site's landing pad. */

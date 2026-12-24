@@ -1,9 +1,10 @@
+import { features } from "../features.ts";
 import type { GroundSquare } from "../groundwork.ts";
 import type { SurfaceKind, Terrain } from "../terrain.ts";
 import { faceCount, faceDirection, heightAt, random } from "../terrain.ts";
 import type { WorldVec } from "../world.ts";
 import type { Direction, Reach } from "./habitability.ts";
-import { habitability } from "./habitability.ts";
+import { habitability, isCold, workability } from "./habitability.ts";
 
 // Where a planet's settlements are. Nothing is stored: each cube face is cut into grids of cells, a
 // coarse one for cities, a finer one for towns and a fine one for hamlets and farms, and each cell
@@ -15,10 +16,20 @@ import { habitability } from "./habitability.ts";
 // Cells are dyadic fractions of a face, like the terrain's patches, so a site lies in exactly one
 // patch of each level. Pure, so it runs in the worker and in Node.
 
-/** What a site is, biggest first; the moon has only outposts. */
-export type SiteKind = "city" | "town" | "hamlet" | "farm" | "outpost";
+/** Where people work rather than live: a plant, a desert planet's mine, or a geothermal plant in cold country. */
+export type WorksKind = "plant" | "mine" | "geothermal";
+/** What a site is, biggest first and then the works; the moon has only outposts. */
+export type SiteKind = "city" | "town" | "hamlet" | "farm" | "outpost" | WorksKind;
 /** Whether people live there, have left, or everything runs and nobody answers. */
 export type SiteState = "lived" | "abandoned" | "silent";
+
+const worksKinds: ReadonlySet<SiteKind> = new Set<SiteKind>(["plant", "mine", "geothermal"]);
+
+/** Whether a kind of site is one of the works, which src/industry/ builds. */
+export function isWorks(kind: SiteKind): kind is WorksKind
+{
+    return worksKinds.has(kind);
+}
 
 /** One settlement. */
 export interface Site {
@@ -43,7 +54,7 @@ export interface Site {
 interface Tier {
     /** Cells along a face's side, a power of two. */
     perFace: number;
-    /** The kinds it holds: a random `minorShare` of its sites are the second, smaller one. */
+    /** The kinds it holds: a random `minorShare` of its sites are the second, smaller one; works go by the climate instead, the second one where it is cold. */
     kinds: readonly [SiteKind] | readonly [major: SiteKind, minor: SiteKind];
     minorShare: number;
     /** Random spots a cell looks at. */
@@ -72,6 +83,7 @@ interface Settling {
 const cities: Tier = { perFace: 4, kinds: ["city"], minorShare: 0, spots: 16, reach: [2500, 6000, 15_000], radius: [2500, 6000], least: 0.5, share: Infinity, rivals: 0.7 };
 const towns: Tier = { perFace: 32, kinds: ["town"], minorShare: 0, spots: 3, reach: [800, 2500, 7000], radius: [500, 1600], least: 0.12, share: 1, rivals: 0 };
 const smallPlaces: Tier = { perFace: 256, kinds: ["hamlet", "farm"], minorShare: 0.6, spots: 1, reach: [200, 1000, 3000], radius: [120, 350], least: 0.08, share: 0.6, rivals: 0 };
+const works: Tier = { perFace: 64, kinds: ["plant", "geothermal"], minorShare: 0, spots: 4, reach: [420, 1500, 5000], radius: [330, 470], least: 0.15, share: 0.75, rivals: 0 };
 const outposts: Tier = { perFace: 16, kinds: ["outpost"], minorShare: 0, spots: 2, reach: [300, 1500, 5000], radius: [150, 500], least: 0.2, share: 0.1, rivals: 0 };
 
 // The home system is at peace, the desert planet a mining world that has lost some of its towns,
@@ -82,10 +94,19 @@ const settling: Record<SurfaceKind, Settling> = {
     moon: { tiers: [outposts], societies: 2, abandoned: 0.3, silent: 0.04 },
 };
 
-/** The grids a kind of body's sites lie in, biggest sites first: the cells along a face's side, the kinds they hold and the largest radius of those in metres. */
+// The works come last, so the settlements are the same with and without them.
+const worksOn: Partial<Record<SurfaceKind, Tier>> = { earth: works, desert: { ...works, kinds: ["mine"], share: 0.35 } };
+
+function tiersOf(kind: SurfaceKind): readonly Tier[]
+{
+    const extra = features.industry && features.roads ? worksOn[kind] : undefined;
+    return extra ? [...settling[kind].tiers, extra] : settling[kind].tiers;
+}
+
+/** The grids a kind of body's sites lie in, biggest sites first and the works last: the cells along a face's side, the kinds they hold and the largest radius of those in metres. */
 export function siteCells(kind: SurfaceKind): readonly { perFace: number; kinds: readonly SiteKind[]; largest: number }[]
 {
-    return settling[kind].tiers.map(({ perFace, kinds, radius }) => ({ perFace, kinds, largest: radius[1] }));
+    return tiersOf(kind).map(({ perFace, kinds, radius }) => ({ perFace, kinds, largest: radius[1] }));
 }
 
 /** The smallest kind of site a query for a whole planet should ask for. */
@@ -196,7 +217,8 @@ export function makeSiteMap(planet: Terrain): SiteMap
 {
     // Sites are chosen by the natural ground: what they level there follows from them.
     const terrain: Terrain = { ...planet, groundwork: null };
-    const { tiers, societies, abandoned, silent } = settling[terrain.kind];
+    const { societies, abandoned, silent } = settling[terrain.kind];
+    const tiers = tiersOf(terrain.kind);
     const seats = societySeats(terrain.seed, societies);
     // Each tier's cells by index: the best spot before other sites have their say, and the site that is left.
     const candidates = tiers.map(() => new Map<number, Site | null>());
@@ -223,6 +245,8 @@ export function makeSiteMap(planet: Terrain): SiteMap
         const { perFace, kinds, minorShare, spots, reach, radius, least, share } = tiers[tier] as Tier;
         const next = random(hashCell(terrain.seed, tier, face, i, j)[0]);
         const [keep, minor, size, fate] = [next(), next(), next(), next()];
+        const forWorks = isWorks(kinds[0]);
+        const judge = forWorks ? workability : habitability;
         // No spot could be good enough, so none needs looking at.
         if (keep >= share) {return null;}
         let best = 0;
@@ -232,16 +256,16 @@ export function makeSiteMap(planet: Terrain): SiteMap
         {
             const place: [number, number] = [(i + inset + (1 - 2 * inset) * next()) / perFace, (j + inset + (1 - 2 * inset) * next()) / perFace];
             const at = directionAt(face, ...place);
-            const score = habitability(terrain, at, reach);
+            const score = judge(terrain, at, reach);
             if (score > best) {[best, across, direction] = [score, place, at];}
         }
         if (best < least || keep >= share * best) {return null;}
 
-        const major = minor >= minorShare;
+        const major = forWorks ? kinds.length === 1 || !isCold(terrain, direction) : minor >= minorShare;
         const [smallest, largest] = radius;
         const middle = (smallest + largest) / 2;
         const spread = 0.5 * best + 0.5 * size;
-        const [low, high] = kinds.length === 1 ? radius : major ? [middle, largest] : [smallest, middle];
+        const [low, high] = kinds.length === 1 || forWorks ? radius : major ? [middle, largest] : [smallest, middle];
         const lost = kinds[0] === "city" ? 0 : abandoned;
         const [x, y, z] = direction;
         const r = terrain.radius + heightAt(terrain, x, y, z, terrain.finestSpacing);

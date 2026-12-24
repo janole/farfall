@@ -72,6 +72,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/ground.ts` - the planets' ground materials in TSL, one per planet: the relief and its colour, value noise below them for grain and bumps, faded by a pixel's footprint, what is laid over it and the light that gives off (`GroundCover`, the settlements' roads, fields and lamps), and water: glossy with a sun glint, sky reflection and foam from afar, `src/water.ts`'s near the camera; and a copy of each that dissolves a patch in or out during a cross-fade.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
 - `src/site-frame.ts` - a plane fixed to the ground near the camera, for what moves by its place: waves, wind and the forest floor's texture hold still under a moving camera.
+- `src/surroundings.ts` - which way is up, where the sun is and how light the sky is at the camera, in TSL, for whatever stands on the ground.
 - `src/forest-floor.ts` - the ground of a forest (the `forests` feature): humus, needles and moss near the camera, and past the last trees drawn the lumps of their crowns.
 - `src/water.ts` - open water near the camera (the `livingWater` feature): moving waves, the bed seen through it, and the sky and a lake's dark banks mirrored in it.
 
@@ -103,7 +104,7 @@ Grouped by feature, so each feature's modules sit together.
 ### Settlements (the `settlements` feature)
 
 - `src/settlements/habitability.ts` - how good a spot is to live at, 0 to 1, from the ground's slope, climate, water and shelter; water, ice and steep ground score zero. No three.js, so it runs in the worker and in Node.
-- `src/settlements/sites.ts` - the site map: cities, towns, hamlets, farms and the moon's outposts, each a pure function of the planet's seed and a cell of its face, with a society and a state; answers for a circle or a patch. No three.js.
+- `src/settlements/sites.ts` - the site map: cities, towns, hamlets, farms, the moon's outposts and works, each a pure function of the planet's seed and a cell of its face, with a society and a state; answers for a circle or a patch. No three.js.
 - `src/settlements/ground-prep.ts` - the land settlements stand on, as earthworks: smoothed over a small spline grid per site, level in the middle, natural on steep hillsides and lake shores and past the edge. No three.js.
 - `src/settlements/roadbed.ts` - the ground under a road, as earthworks: a grade within a limit, cut and filled, with banks. No three.js.
 - `src/settlements/road-net.ts` - the roads (they and all below them the `roads` feature): each site to the nearest larger one, bigger ones to a second in another direction, along the cheapest way by length, slope and turns over a jittered lattice of 900 m cells; small roads join the highways they meet. Worked out link by link when asked for. No three.js.
@@ -123,7 +124,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/settlements/speech.ts` - the word parts of each society, by kind of planet. Data only.
 - `src/settlements/names.ts` - the names of sites, landing pads, districts and streets, and the households at the plots with their addresses, all from the seed; no name comes twice near itself. No three.js.
 - `src/settlements/place-pick.ts` - which settlement near the ship the pilot means: the one ahead, bigger ones first, kept while the ship is at it. No three.js.
-- `src/settlements/place-worker.ts` - answers off the main thread which named settlements are near, where one's landing pad is and who lives there.
+- `src/settlements/place-worker.ts` - answers off the main thread which named settlements are near, where one's landing pad is, who lives there and what stands on works; `src/settlements/ask.ts` is the main thread's end of it.
 - `src/settlements/places.ts` - the settlements and the landing pad the HUD shows for the ship's place, asking the worker as it moves on.
 - `src/hud-places.ts` - draws them: brackets or an edge arrow with name, kind and distance for the one picked or its pad, names on stalks for the others.
 
@@ -133,9 +134,23 @@ Grouped by feature, so each feature's modules sit together.
 - `src/settlements/landing-pads.ts` - the pads round the ship: their lights, a ring and a row that leads in with a running flash, in one mesh; and the delivery made by coming to rest on one.
 - `src/deliveries.ts` - the deliveries made, one per site id, remembered in the browser. No three.js.
 
+### Industry (the `industry` feature)
+
+Works are sites of their own kinds (plant, mine, geothermal) in a last grid of the site map, so level ground, roads, pads, names and night lights come from the settlements' modules.
+
+- `src/industry/compound.ts` - how works are laid out: a fenced rectangle lined up with its road, streets, and which unit or pad each cell holds. No three.js.
+- `src/industry/kit.ts` - the kit of shapes: boxes, halls, round bodies, pipes, beams and lattices with a colour and a finish, collected into one mesh, near or far, with its lamps and plumes. No three.js.
+- `src/industry/parts.ts` - what several works share, built from the kit: tanks, chimneys, cooling towers, halls, pipe racks, conveyors, heaps. No three.js.
+- `src/industry/units.ts` - what fills a cell: power station, refinery, tank farm, container yard, headframe, bucket-wheel excavator, wells, pools and so on. No three.js.
+- `src/industry/works.ts` - builds one site's mesh, lamps and plumes from its layout, with the fence, the pipe rack and the masts that tie it together. No three.js; runs in `src/settlements/place-worker.ts`.
+- `src/industry/look.ts` - the works' one material in TSL: the finishes, weather, windows lit at random and the floodlights' glow at night.
+- `src/industry/plumes.ts` - steam and smoke as puffs that are a function of the scene's time.
+- `src/industry/industry.ts` - loads the works within 40 km of the camera and shows them near or far, with their shadows, lamps and plumes.
+
 ### Scenery
 
 - `src/scenery.ts` - the stars.
+- `src/lamps.ts` - points of light, many in one mesh, never smaller than a few pixels: the landing pads' and the works'.
 - `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
 
 ### Air and sky
