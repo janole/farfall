@@ -14,7 +14,7 @@ pnpm run ok  # => build + size:check + typecheck + lint:fix + test
 tests in `test/` without a browser: every planet's heights follow from its
 seed alone, patches of different planets never share a key, the reference
 body hands over once each way just past the halfway point, neighbouring
-patches meet on their shared edge, a point keeps its colour from level to
+patches meet on their shared edge, no site stands in a crevasse or a lava channel, a point keeps its colour from level to
 level close up, its normals follow the ground, the ground never dips below
 the sea, the quadtree's levels stay within the patch budget near every planet, the speed limit brings
 the trip between planets to about two minutes, and assisted flight banks to

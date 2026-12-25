@@ -1,13 +1,13 @@
 import { biomeAt } from "../surface.ts";
 import type { Terrain } from "../terrain.ts";
-import { smoothstep, surfaceAt } from "../terrain.ts";
+import { riftAt, smoothstep, surfaceAt } from "../terrain.ts";
 
 // Where people would live: a score from 0 to 1 for a spot, from the ground itself. It is worked out
 // from the same heights and climate as the patches, so it needs no map and is the same on every
 // machine. Each kind of body has its own rules: the home planet wants a mild climate and water near
-// by, the desert planet shelter from the wind (its canyon floors and basins), the moon only level
-// ground. Water, ice and steep ground score zero everywhere. Pure, so it runs in the worker and in
-// Node.
+// by, the desert planet shelter from the wind (its canyon floors and basins), the others only level
+// ground. Water, frozen or not, lava, crevasses and steep ground score zero everywhere. Pure, so it
+// runs in the worker and in Node.
 
 /** A unit vector from a planet's centre. */
 export type Direction = readonly [number, number, number];
@@ -79,6 +79,13 @@ function climateScore(terrain: Terrain, direction: Direction, height: number): n
     return 1;
 }
 
+// Whether a crevasse or a lava channel runs through a site: the desert's canyons are broad enough to live in.
+function split(terrain: Terrain, direction: Direction, edge: number): boolean
+{
+    if (terrain.kind === "desert") {return false;}
+    return riftAt(terrain, ...direction) > 0 || [...ring(terrain, direction, edge / 2), ...ring(terrain, direction, edge)].some(point => riftAt(terrain, ...point) > 0);
+}
+
 /** Ground this steep across a site is too steep for works, which stand on one level. */
 const worksSteepness = [0.015, 0.075] as const;
 /** The home planet's temperature below which works live off the heat below ground, and below which there is too much ice for any. */
@@ -108,7 +115,7 @@ export function workability(terrain: Terrain, direction: Direction, [edge, near,
         if (sample.depth > -dryMargin / 2) {return 0;}
         rise += Math.abs(sample.height - height) / ringPoints / edge;
     }
-    if (rise >= worksSteepness[1]) {return 0;}
+    if (rise >= worksSteepness[1] || split(terrain, direction, edge)) {return 0;}
     let [water, above] = [0, 0];
     for (const [share, distance] of [[1, near], [0.6, far]] as const)
     {
@@ -151,6 +158,7 @@ export function habitability(terrain: Terrain, direction: Direction, reach: Reac
         if (wet / ringPoints > wettestEdge || rise / ringPoints / distance >= steepness[1]) {return 0;}
         water = wet > 0 ? 1 : 0;
     }
+    if (split(terrain, direction, reach[0])) {return 0;}
     const level = 1 - smoothstep(...steepness, rise / ringPoints / reach[0]);
     // Ground lower than what surrounds it: a valley, a canyon's floor or a basin.
     const shelter = smoothstep(-20, 250, above / ringPoints / 2);

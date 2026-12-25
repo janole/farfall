@@ -13,7 +13,7 @@ import { climateAt, colourLevel } from "./surface.ts";
 // a shared edge vertex from identical numbers, across faces too. Heights are seeded fractal noise
 // on the unit sphere: broad continents, ridged mountains masked by them, and fine detail down to a
 // few metres. On top of that each kind of body has its own shapes: craters on the moon, canyons
-// and dunes on the desert planet. A patch leaves out the octaves too fine for its vertex spacing,
+// and dunes on the desert planet, crevasses in the ice, lava channels in the basalt. A patch leaves out the octaves too fine for its vertex spacing,
 // so the deepest level is exactly the ground the ship stands on. A body with a sea stands the ship
 // on the water: the ground is never below sea level, and the sea floor only colours the water.
 //
@@ -33,7 +33,7 @@ export const patchVertices = side * side + 4 * side;
 export const patchTriangles = 2 * patchQuads * patchQuads + 4 * 2 * patchQuads;
 
 /** Which shapes and colours a body's ground gets. */
-export type SurfaceKind = "earth" | "moon" | "desert";
+export type SurfaceKind = "earth" | "moon" | "desert" | "ice" | "volcanic" | "gas";
 
 /** What makes one planet's ground: its radius in metres, its seed, how much its heights are scaled, its kind and look. */
 export interface TerrainParams {
@@ -41,7 +41,7 @@ export interface TerrainParams {
     seed: number;
     relief: number;
     kind: SurfaceKind;
-    /** The sea's height above the radius in metres, or null for a body without one. */
+    /** The height above the radius in metres of the sea, of ice or lava where the kind has those for water, or null for a body without one. */
     seaLevel: number | null;
     /** The unit spin axis, from which latitude and so the climate are measured. */
     axis: readonly [number, number, number];
@@ -161,8 +161,8 @@ export function makeTerrain(params: TerrainParams): Terrain
     }
     for (let i = 0; i < 512; i++) {perm[i] = order[i & 255] ?? 0;}
     const offsets = Array.from({ length: 100 }, () => 1000 * next());
-    const low = params.kind === "moon" ? -5000 : params.kind === "desert" ? -4500 : -2500;
-    const heightRange = { min: Math.max(low * params.relief, params.seaLevel ?? -Infinity), max: 9500 * params.relief };
+    const low = params.kind === "moon" ? -5000 : -2700 - (rifts[params.kind]?.depth ?? 0);
+    const heightRange = params.kind === "gas" ? { min: 0, max: 0 } : { min: Math.max(low * params.relief, params.seaLevel ?? -Infinity), max: 9500 * params.relief };
     return { ...params, heightRange, finestSpacing: levelSpacing(params.radius, maxLevel), perm, offsets, groundwork: null };
 }
 
@@ -286,11 +286,8 @@ export function carriedSpacings({ kind }: Terrain, ridged: boolean): number
 export const broadOctaves = 3;
 /** Where on the continent band the finer ridges come in: wholly before the mountains do. */
 export const ridgeLand = [-0.03, 0.02] as const;
-/**
- * A crater octave or the canyons are shaded by the vertices from this many spacings to a cell or
- * this level on, where even a rim spans several vertices, and per pixel before that.
- */
-export const carriedShapes = { craterSpacings: 50, canyonLevel: 6 } as const;
+/** A crater octave is shaded by the vertices from this many spacings to a cell on, where even a rim spans several vertices, and per pixel before that. */
+export const craterSpacings = 50;
 
 /** The mean of a ridged octave, (1 - |noise|)², measured over many samples. */
 export const ridgedMean = 0.6316;
@@ -443,7 +440,7 @@ function craters(terrain: Terrain, x: number, y: number, z: number, spacing: num
         const dy = py - cy - 0.35 - 0.3 * cellHash(terrain.perm, cx, cy, cz, o + 120);
         const dz = pz - cz - 0.35 - 0.3 * cellHash(terrain.perm, cx, cy, cz, o + 160);
         const d = Math.hypot(dx, dy, dz) / r;
-        if (shade && terrain.radius / frequency >= carriedShapes.craterSpacings * spacing) {shadeCrater(terrain, shade, o, roll, r, [dx, dy, dz], [cx, cy, cz]);}
+        if (shade && terrain.radius / frequency >= craterSpacings * spacing) {shadeCrater(terrain, shade, o, roll, r, [dx, dy, dz], [cx, cy, cz]);}
         if (d >= 1.8) {continue;}
         const shape = d < 1 ? 1.25 * smoothstep(0, 1, d) ** 2 - 1 : 0.25 * (1 - smoothstep(1, 1.8, d));
         height += weight * shape * 0.2 * r * terrain.radius / frequency;
@@ -481,29 +478,47 @@ function shadeCrater(terrain: Terrain, shade: Shade, octave: number, roll: numbe
     if (Math.abs(mark) > Math.abs(shade.shape)) {shade.shape = mark;}
 }
 
-// Canyons where a noise band crosses zero, cut into the highlands with stepped walls, and dunes in
-// the low basins: crests across a wind direction, bent by noise, at two sizes. The ground shader
-// shades and colours the same shapes per pixel.
-function desertShapes(terrain: Terrain, x: number, y: number, z: number, spacing: number, land: number, shade: Shade | undefined): number
+// Rifts where a noise band crosses zero, cut into the ground the band of continents allows: a flat
+// floor between two walls. Leaves how deep in one the point is, 0 to 1, in riftCut and returns the
+// height in metres before the relief; the ground shader shades and colours the same shapes per pixel.
+function cutRift(terrain: Terrain, { band, floor, rim, depth, land: [none, full], weight, mean, level }: Rift, x: number, y: number, z: number, spacing: number, land: number, shade: Shade | undefined): number
 {
-    const canyonWeight = octaveWeight(terrain.radius, 40 * 4, spacing);
-    const carried = shade && spacing <= levelSpacing(terrain.radius, carriedShapes.canyonLevel);
-    const n = bandSum(terrain, canyonBand, x, y, z, spacing, false, carried ? { spacing: 0, octaves: Infinity, fine: 1, out: rift } : undefined);
-    const cut = 1 - smoothstep(0.02, 0.08, Math.abs(n));
-    const plateau = smoothstep(-0.05, 0.15, land);
-    if (shade) {shade.shape = carried ? plateau * cut : 0;}
+    const shown = octaveWeight(terrain.radius, weight, spacing);
+    const carried = shade && spacing <= levelSpacing(terrain.radius, level);
+    const n = bandSum(terrain, band, x, y, z, spacing, false, carried ? { spacing: 0, octaves: Infinity, fine: 1, out: rift } : undefined);
+    const cut = 1 - smoothstep(floor, rim, Math.abs(n));
+    const share = smoothstep(none, full, land);
+    riftCut = share * cut;
+    if (shade) {shade.shape = carried ? riftCut : 0;}
     if (carried)
     {
-        const t = Math.min(1, Math.max(0, (Math.abs(n) - 0.02) / 0.06));
-        const wall = 1800 * terrain.relief / terrain.radius * plateau * 6 / 0.06 * t * (1 - t) * Math.sign(n);
+        const wall = depth * terrain.relief / terrain.radius * share * smoothRise(floor, rim, Math.abs(n)) * Math.sign(n);
         for (let c = 0; c < 3; c++) {shade.shapeSlope[c] = wall * (rift.slope[c] ?? 0);}
     }
-    const canyon = plateau * (canyonWeight * cut + (1 - canyonWeight) * 0.1);
+    return -depth * share * (shown * cut + (1 - shown) * mean);
+}
+
+/** How deep in a rift the last point cutRift was asked for is. */
+let riftCut = 0;
+
+/** How deep in a canyon, a crevasse or a lava channel a unit direction is, 0 to 1. */
+export function riftAt(terrain: Terrain, x: number, y: number, z: number): number
+{
+    const cuts = rifts[terrain.kind];
+    if (!cuts) {return 0;}
+    cutRift(terrain, cuts, x, y, z, terrain.finestSpacing, bandSum(terrain, continents, x, y, z, terrain.finestSpacing, false), undefined);
+    return riftCut;
+}
+
+// Dunes in the low basins, in metres before the relief: crests across a wind direction, bent by
+// noise, at two sizes.
+function duneHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, land: number): number
+{
     let lowland = 1 - smoothstep(-0.15, 0.05, land);
     const warp = noise(terrain.perm, x * 30, y * 30, z * 30);
     const along = (x * wind[0] + y * wind[1] + z * wind[2]) * terrain.radius;
     // Dunes stay out of the canyons, and their sharp crests fade in a level early so they don't alias.
-    lowland *= 1 - cut * plateau;
+    lowland *= 1 - riftCut;
     let dunes = 0;
     for (const [wavelength, amplitude] of duneSizes)
     {
@@ -512,12 +527,35 @@ function desertShapes(terrain: Terrain, x: number, y: number, z: number, spacing
         const crest = (1 - Math.abs(Math.sin(Math.PI * along / wavelength + 4 * warp))) ** 1.5;
         dunes += weight * amplitude * (crest - 0.45);
     }
-    return terrain.relief * (lowland * dunes - 1800 * canyon);
+    return lowland * dunes;
 }
 
 const rift: BandShade = { sum: 0, slope: new Float64Array(3), fine: new Float64Array(3) };
-/** Where this band crosses zero, the desert planet's canyons run. */
-export const canyonBand: Band = { frequency: 9, octaves: 4, gain: 0.45, seed: 48 };
+
+/** How a kind of body is cut open where a noise band crosses zero. */
+export interface Rift {
+    band: Band;
+    /** How far from zero the band is at the edge of the floor and at the rim. */
+    floor: number;
+    rim: number;
+    /** Metres from the rim to the floor, before the relief. */
+    depth: number;
+    /** The continent band where the rifts begin and where they have their whole depth. */
+    land: readonly [number, number];
+    /** The frequency whose waves are as broad as a rift, which a vertex spacing shows as it would an octave, and the mean cut where it can't. */
+    weight: number;
+    mean: number;
+    /** The level from which the vertices carry the walls' shading, as they are several vertices across. */
+    level: number;
+}
+
+const riftBand: Band = { frequency: 9, octaves: 4, gain: 0.45, seed: 48 };
+/** The desert planet's canyons in the highlands, the ice's narrow crevasses and the basalt's lava channels. */
+export const rifts: Partial<Record<SurfaceKind, Rift>> = {
+    desert: { band: riftBand, floor: 0.02, rim: 0.08, depth: 1800, land: [-0.05, 0.15], weight: 160, mean: 0.1, level: 6 },
+    ice: { band: { ...riftBand, frequency: 15 }, floor: 0.002, rim: 0.013, depth: 900, land: [0.02, 0.2], weight: 1200, mean: 0.02, level: 9 },
+    volcanic: { band: riftBand, floor: 0.012, rim: 0.032, depth: 420, land: [-0.12, 0.1], weight: 400, mean: 0.04, level: 8 },
+};
 /** The direction across the dunes' crests. */
 export const wind = [0.48, 0.6, 0.64] as const;
 /** Each size of dune: wavelength and height in metres. */
@@ -578,7 +616,7 @@ function unwarp(slope: Float64Array): void
 }
 
 /**
- * Lakes in basins above the sea, on a body that has one: at most one in a cell of a grid laid
+ * Lakes in basins above the sea, on a body with one of water: at most one in a cell of a grid laid
  * over each cube face, `perFace` cells along its side, in `share` of the cells.
  */
 export const lakeCells = { perFace: 64, share: 0.6, seed: 75 } as const;
@@ -651,7 +689,7 @@ function findNearLake(terrain: Terrain, x: number, y: number, z: number, spacing
 {
     nearLake.lake = null;
     nearLake.level = terrain.seaLevel ?? 0;
-    if (terrain.seaLevel === null) {return;}
+    if (terrain.kind !== "earth" || terrain.seaLevel === null) {return;}
     // The face the point lies on, and its flat coordinates there.
     const face = faceOf(x, y, z);
     const [n, a, b] = faces[face] ?? faces[0];
@@ -737,6 +775,7 @@ let naturalHeight = 0;
  */
 export function terrainHeight(terrain: Terrain, x: number, y: number, z: number, spacing: number, shade?: Shade, works?: readonly Earthwork[]): number
 {
+    if (terrain.kind === "gas") {return 0;}
     // Both first, as working out new earthworks or a new lake asks for other heights.
     works ??= terrain.groundwork?.worksIn(squareAt(x, y, z, maxLevel), spacing) ?? untouched;
     findNearLake(terrain, x, y, z, spacing, shade !== undefined);
@@ -764,7 +803,9 @@ export function landHeight(terrain: Terrain, x: number, y: number, z: number, sp
     let height = bandHeight(terrain, land, ridge, rough);
     shade?.shapeSlope.fill(0);
     if (terrain.kind === "moon") {height += craters(terrain, x, y, z, spacing, shade);}
-    else if (terrain.kind === "desert") {height += desertShapes(terrain, x, y, z, spacing, land, shade);}
+    const cuts = rifts[terrain.kind];
+    if (cuts) {height += terrain.relief * cutRift(terrain, cuts, x, y, z, spacing, land, shade);}
+    if (terrain.kind === "desert") {height += terrain.relief * duneHeight(terrain, x, y, z, spacing, land);}
     return height;
 }
 
@@ -819,7 +860,7 @@ export interface PatchData {
     tilts: Float32Array | null;
     /** What the shader colours a vertex from: the continent band, the ridge band and a climate field. */
     colours: Float32Array;
-    /** A second climate field on the home planet, elsewhere what the vertices carry of the craters or canyons; then the share of the natural ground that earthworks left, 1 where there are none. */
+    /** A second climate field on the home planet, elsewhere what the vertices carry of the craters or rifts; then the share of the natural ground that earthworks left, 1 where there are none. */
     climate: Float32Array;
     /** Each vertex's place in the ground shader's detail noise, which repeats every detailPeriod metres. */
     details: Float32Array;

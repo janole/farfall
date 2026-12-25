@@ -1,5 +1,5 @@
 import type { Terrain } from "../terrain.ts";
-import { faceDirection, heightAt, lakeDistance, random, squareAt, surfaceAt } from "../terrain.ts";
+import { faceDirection, heightAt, lakeDistance, random, riftAt, squareAt, surfaceAt } from "../terrain.ts";
 import type { WorldVec } from "../world.ts";
 import type { Direction } from "./habitability.ts";
 import { easeGrade } from "./roadbed.ts";
@@ -114,7 +114,7 @@ export function makeRoadNet(prepared: Terrain, map: SiteMap): RoadNet
         const [s, t] = [(i + 0.2 + 0.6 * next()) / perFace, (j + 0.2 + 0.6 * next()) / perFace];
         const [x = 0, y = 0, z = 0] = faceDirection(face, 2 * s - 1, 2 * t - 1, [0, 0, 0]);
         const { height, depth } = surfaceAt(natural, x, y, z, spacing);
-        const open = depth < -dry.height && lakeDistance(natural, x, y, z) > dry.lake;
+        const open = depth < -dry.height && lakeDistance(natural, x, y, z) > dry.lake && (prepared.kind === "desert" || riftAt(natural, x, y, z) < 0.5);
         const spot = { cell, at: [x, y, z] as const, height, open };
         if (spots.size >= kept.spots) {spots.clear();}
         spots.set(cell, spot);

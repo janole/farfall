@@ -28,11 +28,13 @@ export interface Features {
     forests: boolean;
     /** Lakes and seas with moving waves, see-through shallows and the sky's own light in them (src/water.ts). Off, water is tinted by its depth alone. */
     livingWater: boolean;
+    /** The worlds beyond the desert planet: ice, volcanic and ocean ones and a ringed gas giant with two moons (src/system.ts, src/giant.ts, src/ash.ts). */
+    outerWorlds: boolean;
     /** Shadows on the ground near the camera (src/shadows.ts), cast by what `scatter` and `industry` put there. */
     groundShadows: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, industry: true, scatter: true, forests: true, livingWater: true, groundShadows: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, industry: true, scatter: true, forests: true, livingWater: true, outerWorlds: true, groundShadows: true };
 
 function fromPage(): Features
 {
