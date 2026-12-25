@@ -1,5 +1,5 @@
 // Every colour in the game under a role name: drawing code and materials ask for a role, never a
-// literal colour.
+// literal colour. The HUD has a set of its own roles for each of its looks.
 const roles = {
     space: 0x05060c,
     star: 0xdfe8ff,
@@ -127,7 +127,6 @@ const roles = {
     smoke: 0x8b8781,
     flame: 0xff8126,
     solarCell: 0x2858aa,
-    hudTraffic: 0x80eaff,
     shipSky: 0x528bd8,
     shipCore: 0xe7f7ff,
     shipInk: 0xf6faff,
@@ -150,20 +149,72 @@ const roles = {
     navLeft: 0xff3030,
     navRight: 0x30ff6a,
     navStrobe: 0xffffff,
-    hud: 0x6dffa4,
-    hudTarget: 0xffc861,
-    hudShield: 0x59baff,
-    hudCaution: 0xffc861,
-    hudDanger: 0xff5264,
-    hudBright: 0xeafff2,
-    hudEdge: 0x02100a,
 } as const;
+
+/** The HUD's colours in each of its looks (src/looks.ts). */
+const hudRoles = {
+    hologram: {
+        hud: 0x74e8ff,
+        hudInk: 0xe9fbff,
+        hudBright: 0xffffff,
+        hudTarget: 0xffd95c,
+        hudTraffic: 0x8df58a,
+        hudShield: 0x7f9dff,
+        hudCaution: 0xff9a3d,
+        hudDanger: 0xff4d5e,
+        hudEdge: 0x031419,
+        hudDisc: 0x04222e,
+        hudGlow: 0x3cd2ff,
+    },
+    blend: {
+        hud: 0xffbc42,
+        hudInk: 0xf8f5e8,
+        hudBright: 0xffffff,
+        hudTarget: 0xff9ae6,
+        hudTraffic: 0x6fe6f2,
+        hudShield: 0x7d9cff,
+        hudCaution: 0xff7a2b,
+        hudDanger: 0xff3d55,
+        hudEdge: 0x0a0c08,
+        hudDisc: 0x0e120e,
+        hudGlow: 0xffaa28,
+    },
+    rally: {
+        hud: 0xf4b52c,
+        hudInk: 0xf5efdc,
+        hudBright: 0xffffff,
+        hudTarget: 0xff9ae6,
+        hudTraffic: 0x6fe6f2,
+        hudShield: 0x7d9cff,
+        hudCaution: 0xff7a2b,
+        hudDanger: 0xff3d55,
+        hudEdge: 0x17150f,
+        hudDisc: 0x1b1e1c,
+        hudGlow: 0xf4b52c,
+    },
+    green: {
+        hud: 0x6dffa4,
+        hudInk: 0x6dffa4,
+        hudBright: 0xeafff2,
+        hudTarget: 0xffc861,
+        hudTraffic: 0x80eaff,
+        hudShield: 0x59baff,
+        hudCaution: 0xffc861,
+        hudDanger: 0xff5264,
+        hudEdge: 0x02100a,
+        hudDisc: 0x02100a,
+        hudGlow: 0x6dffa4,
+    },
+} as const;
+
+/** A look of the HUD by its name in the address and the settings. */
+export type LookName = keyof typeof hudRoles;
+
+/** What a colour on the HUD is for: `hud` is the look's own colour, `hudInk` its plain text and figures, `hudBright` the one thing that matters now. */
+export type HudRole = keyof typeof hudRoles[LookName];
 
 /** A colour's role name. */
 export type Role = keyof typeof roles;
-
-/** The roles the HUD draws with, which a look of the HUD gives values. */
-export type HudRole = Extract<Role, `hud${string}`>;
 
 /** The colour for a role, as a 0xRRGGBB number. */
 export function color(role: Role): number
@@ -171,8 +222,19 @@ export function color(role: Role): number
     return roles[role];
 }
 
+function css(colour: number): string
+{
+    return `#${colour.toString(16).padStart(6, "0")}`;
+}
+
 /** The colour for a role as CSS, for drawing on a 2D canvas. */
 export function cssColor(role: Role): string
 {
-    return `#${roles[role].toString(16).padStart(6, "0")}`;
+    return css(roles[role]);
+}
+
+/** A look's colours for the HUD as CSS. */
+export function hudColours(look: LookName): Record<HudRole, string>
+{
+    return Object.fromEntries(Object.entries(hudRoles[look]).map(([role, colour]) => [role, css(colour)])) as Record<HudRole, string>;
 }

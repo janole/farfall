@@ -4,20 +4,16 @@ import { test } from "node:test";
 import { Quaternion, Vector3 } from "three/webgpu";
 
 import { createFrameTimes } from "../src/frame-times.ts";
-import { radarPart, throttlePart } from "../src/hud-columns.ts";
-import { headingPart } from "../src/hud-heading.ts";
+import { instruments } from "../src/hud-instruments.ts";
 import { createHudLayer } from "../src/hud-layer.ts";
 import { hudModes } from "../src/hud-modes.ts";
 import { noticePart } from "../src/hud-notice.ts";
-import { readoutsPart } from "../src/hud-readouts.ts";
-import { scannerPart } from "../src/hud-scanner.ts";
-import { climbPart, statePart } from "../src/hud-state.ts";
 import { statusPart } from "../src/hud-status.ts";
-import { altitudePart, speedPart } from "../src/hud-tapes.ts";
-import { arcBottom, tripPart, tripWordPart } from "../src/hud-trip.ts";
-import { green } from "../src/looks.ts";
+import { arcAtTop, arcDepth, tripPart, tripWordPart } from "../src/hud-trip.ts";
+import { lookNames, looks } from "../src/looks.ts";
 import { hudSizeRange } from "../src/preferences.ts";
 import { hudSize } from "../src/stillpine/hud-canvas.ts";
+import { readTypeface } from "./typeface.mjs";
 
 // The HUD's instruments on their canvas: how big they are in a window, what each mode shows, and
 // that a frame which changes nothing draws nothing.
@@ -26,16 +22,26 @@ import { hudSize } from "../src/stillpine/hud-canvas.ts";
 function fakeContext()
 {
     const calls = [];
-    const own = { calls, canvas: { width: 0, height: 0 }, measureText: text => ({ width: text.length * 16 }) };
+    const own = {
+        calls, canvas: { width: 0, height: 0 }, measureText: text => ({ width: text.length * 16 }),
+        getTransform: () => ({ a: 1, e: 0, f: 0 }), createRadialGradient: () => ({ addColorStop: () => {} }),
+    };
     return new Proxy(own, {
         get: (target, key) => key in target ? target[key] : (...args) => { calls.push([key, ...args]); },
         set: (target, key, value) => Reflect.set(target, key, value),
     });
 }
 
+/** Where the pen paints its pictures of figures. */
+globalThis.OffscreenCanvas = class
+{
+    getContext = fakeContext;
+    transferToImageBitmap = () => ({});
+};
+
 const vitals = { shield: 1, hull: 1, heat: 0.12 };
 const flight = {
-    speed: 312.4, limit: 1600, climb: -12, altitude: 1240, height: 900, heading: 357.3, near: 1, throttle: 0.6,
+    speed: 312.6, limit: 1600, climb: -12, altitude: 1240, height: 900, heading: 357.3, near: 1, throttle: 0.6,
     body: "Home", states: ["FA ON", "COMBAT", "LANDED"], boost: { charge: 0.4, cooling: false, active: true },
 };
 const contact = (id, x, y, z) => ({ route: { id }, position: new Vector3(x, y, z), distance: Math.hypot(x, y, z) });
@@ -50,14 +56,18 @@ const homeWay = { space: 150_000, air: 60_000, clouds: 2200 };
 const climbing = height => ({ kind: "climb", shown: 1, height, way: homeWay, steps: [["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000], ["Space", 150_000]].map(([name, at]) => tripStep(name, at, height >= at, 0.1)) });
 const landing = height => ({ kind: "landing", shown: 1, height, way: homeWay, steps: [["Approach", 1500], ["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000]].map(([name, at]) => tripStep(name, at, height <= at, 0.1)) });
 const moonClimb = height => ({ kind: "climb", shown: 1, height, way: { space: 42_500, air: null, clouds: null }, steps: [tripStep("Space", 42_500, height >= 42_500)] });
-const quiet = { mode: "full", now: 10_000, flight, scanner, trip: noTrip, calm: false, vitals, notice: { text: "", at: -Infinity } };
-const instruments = [headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, readoutsPart, scannerPart, statusPart, tripPart, tripWordPart];
+const quiet = { mode: "full", now: 10_000, flight, scanner, trip: noTrip, calm: false, sweep: 1, vitals, notice: { text: "", at: -Infinity } };
+const { green } = looks;
+const notices = noticePart(arcAtTop);
+const arc = tripPart(arcAtTop);
+/** Every look but the first one, which came before the rest and keeps its sizes. */
+const newLooks = lookNames.filter(name => name !== "green");
 const window = hudSize(1280, 720, 2);
 
-function setUp(parts = [noticePart, statusPart])
+function setUp(parts = [notices, statusPart], look = green)
 {
     const context = fakeContext();
-    const layer = createHudLayer(context, parts, green);
+    const layer = createHudLayer(context, parts, look);
     const show = (changes = {}, size = window) =>
     {
         context.calls.length = 0;
@@ -116,56 +126,133 @@ test("a part is wiped where it was before it is drawn again, and once when it go
     assert.equal(show({ mode: "off" }).length, 0);
 });
 
-test("the full HUD shows every instrument, the minimal one two numbers, the scanner and the ship's state", () =>
+/** The names of the parts that show. */
+const visibleIn = layer => Object.entries(layer.state()).filter(([, part]) => part.visible).map(([name]) => name);
+
+test("in every look the full HUD shows every instrument, the minimal one two numbers, the scanner and the ship's state", () =>
 {
-    const { layer, show } = setUp(instruments);
-    const visible = changes =>
+    for (const name of lookNames)
     {
-        show(changes);
-        return Object.entries(layer.state()).filter(([, part]) => part.visible).map(([name]) => name);
+        const { layer, show } = setUp(instruments[name].parts, looks[name]);
+        const visible = changes =>
+        {
+            show(changes);
+            return visibleIn(layer);
+        };
+        const columns = { green: ["throttle", "radar"], hologram: ["throttle"] }[name] ?? [];
+        assert.deepEqual(visible({}), ["heading", "speed", "altitude", ...columns, "state", "climb", "scanner", "status"], name);
+        assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status"], name);
+        assert.deepEqual(visible({ mode: "off" }), [], name);
+        const space = visible({ flight: { ...flight, near: 0, height: 2e6 } });
+        assert.ok(!space.includes("heading") && !space.includes("radar"), name);
+    }
+});
+
+test("flying straight and level draws nothing again in any look, and a climb only what shows it", () =>
+{
+    const climbs = { green: ["altitude", "radar", "climb"], hologram: ["altitude", "climb"], blend: ["altitude"], rally: ["altitude"] };
+    for (const name of lookNames)
+    {
+        const { layer, show } = setUp(instruments[name].parts, looks[name]);
+        show();
+        assert.equal(show({ now: quiet.now + 5000, flight: { ...flight, speed: 312.601, heading: 357.3001 } }).length, 0, name);
+        layer.resetCounts();
+        show({ flight: { ...flight, altitude: 1250, height: 910 } });
+        assert.deepEqual(Object.entries(layer.state()).filter(([, part]) => part.draws > 0).map(([part]) => part), climbs[name], name);
+    }
+});
+
+test("the backdrop is not drawn again while flying, sweeping in or taking hits", () =>
+{
+    for (const name of newLooks)
+    {
+        const { layer, show } = setUp(instruments[name].backdrop, looks[name]);
+        show();
+        assert.ok(visibleIn(layer).length > 0, name);
+        for (const change of [{ sweep: 0.3 }, { vitals: { shield: 0, hull: 0.2, heat: 0.95 } }, { flight: { ...flight, speed: 1200, throttle: 1, climb: 90, altitude: 1900, height: 1200, heading: 20 } }])
+        {
+            assert.equal(show(change).length, 0, `${name} ${Object.keys(change).join()}`);
+        }
+    }
+});
+
+/** How wide a text is in a look, from its own typeface; the green one's is as wide as most monospaced ones. */
+const widthIn = Object.fromEntries(lookNames.map(name =>
+{
+    const { typeface, strong, plain } = looks[name];
+    if (!typeface) {return [name, (text, size) => text.length * size * 0.62];}
+    const files = Object.fromEntries(Object.entries(typeface.files).map(([weight, url]) => [weight, readTypeface(url)]));
+    return [name, (text, size, bold = false) => files[bold ? strong : plain].width(text) * size];
+}));
+
+/** A pen that hands over the corners of what it would draw, and each text with its size. */
+function probePen(name, touch, written = () => {})
+{
+    const measure = widthIn[name];
+    const span = (value, x, y, size, align, width, high) =>
+    {
+        const left = align === "right" ? x - width : align === "left" ? x : x - width / 2;
+        touch(left, y - high);
+        touch(left + width, y + high);
+        written(value, size);
+        return width;
     };
-    assert.deepEqual(visible({}), ["heading", "speed", "altitude", "throttle", "radar", "state", "climb", "scanner", "status"]);
-    assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status"]);
-    assert.deepEqual(visible({ mode: "off" }), []);
-    const space = visible({ flight: { ...flight, near: 0, height: 2e6 } });
-    assert.ok(!space.includes("heading") && !space.includes("radar"));
-});
+    let margin = 0;
+    const at = (x, y) =>
+    {
+        touch(x - margin, y - margin);
+        touch(x + margin, y + margin);
+    };
+    const curve = (x, y, w, h, from, to, back = false) =>
+    {
+        const turn = back ? -((from - to) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) : to - from;
+        for (let i = 0; i <= 24; i++) {at(x + w * Math.cos(from + turn * i / 24), y + h * Math.sin(from + turn * i / 24));}
+    };
+    const path = {
+        moveTo: at, lineTo: at, closePath: () => {},
+        rect: (x, y, width, height) => { at(x, y); at(x + width, y + height); },
+        arc: (x, y, r, from, to, back) => { curve(x, y, r, r, from, to, back); },
+        ellipse: (x, y, w, h, _turn, from, to) => { curve(x, y, w, h, from, to); },
+    };
+    const build = (add, width) =>
+    {
+        // Half the line and its dark edge; the green look's boxes were measured without.
+        margin = name === "green" ? 0 : width / 2 + 1;
+        add(path);
+    };
+    return {
+        style: () => looks[name], measure,
+        text: (value, x, y, size, _role, { align = "center", strong } = {}) => { span(value, x, y, size, align, name === "green" ? 0 : measure(value, size, strong), name === "green" ? 6 : size * 0.4); },
+        digits: (value, x, y, size, _role, { align = "center" } = {}) =>
+        {
+            const cell = Math.max(...Array.from("0123456789", digit => measure(digit, size, true)));
+            return span(value, x, y, size, align, Array.from(value).reduce((sum, sign) => sum + (/\d/.test(sign) ? cell : measure(sign, size, true)), 0), size * 0.4);
+        },
+        plate: (value, x, y, size, _role, { align = "center" } = {}) => span(value, x, y, size, align, measure(value, size, true) + size * 0.9, size * 0.93),
+        line: (add, _role, width) => { build(add, width); }, light: () => {}, shade: () => {},
+        fill: add => { build(add, 0); },
+    };
+}
 
-test("flying straight and level draws nothing again, and a climb only what shows it", () =>
-{
-    const { layer, show } = setUp(instruments);
-    show();
-    assert.equal(show({ now: quiet.now + 5000, flight: { ...flight, speed: 312.401, heading: 357.3001 } }).length, 0);
-    layer.resetCounts();
-    show({ flight: { ...flight, altitude: 1250, height: 910 } });
-    const drawn = Object.entries(layer.state()).filter(([, part]) => part.draws > 0).map(([name]) => name);
-    assert.deepEqual(drawn, ["altitude", "radar", "climb"]);
-});
+const trips = [0, 2300, 20_000, 150_000].flatMap(height => [climbing(height), landing(height), moonClimb(height)]);
+/** The frames that make the instruments show the most. */
+const extremes = [
+    ...[
+        {}, { throttle: 1 }, { throttle: -1 }, { height: 0 }, { altitude: -900 }, { heading: 0 }, { heading: 90 }, { speed: 98_765, altitude: 987_654, climb: -98_765 },
+        { states: ["FA OFF", "GRAVITY OFF", "COMBAT", "SETTLED", "FLYING TO"], boost: { charge: 1, cooling: true, active: false } },
+    ].map(change => ({ flight: { ...flight, ...change } })),
+    ...trips.map(trip => ({ trip: { trip, word: { text: "Touchdown", age: 1 } } })),
+    ...[{ shield: 0, hull: 0.2, heat: 0.95 }, { shield: 0.2, hull: 0.4, heat: 0.8 }].map(low => ({ vitals: low })),
+    { sweep: 0.5 },
+];
 
-test("every instrument stays in its box, and the boxes clear of each other", () =>
+/** Draws every extreme of a look's parts; `penFor` makes the pen for one drawing. */
+function drawExtremes(name, penFor)
 {
-    const trips = [0, 2300, 20_000, 150_000].flatMap(height => [climbing(height), landing(height), moonClimb(height)]);
-    const extremes = [
-        ...[{}, { throttle: 1 }, { throttle: -1 }, { height: 0 }, { altitude: -900 }].map(change => ({ flight: { ...flight, ...change } })),
-        ...trips.map(trip => ({ trip: { trip, word: { text: "Touchdown", age: 1 } } })),
-    ];
-    for (const { name, create } of instruments)
+    for (const { name: part, create } of [...instruments[name].backdrop, ...instruments[name].parts])
     {
         const drawing = create();
-        const [left, top, right, bottom] = drawing.box;
-        const inside = (x, y) => { assert.ok(x >= left && x <= right && y >= top && y <= bottom, `${name} at ${x}, ${y}`); };
-        const pen = {
-            measure: (value, size) => value.length * size * 0.62,
-            text: (value, x, y) => { inside(x, y - 6); inside(x, y + 6); },
-            line: build => { build(path); },
-            fill: build => { build(path); },
-        };
-        const path = {
-            moveTo: inside, lineTo: inside, closePath: () => {},
-            rect: (x, y, width, height) => { inside(x, y); inside(x + width, y + height); },
-            arc: (x, y, r) => { inside(x - r, y - r); inside(x + r, y + r); },
-            ellipse: (x, y, w, h) => { inside(x - w, y - h); inside(x + w, y + h); },
-        };
+        const pen = penFor(part, drawing);
         for (const mode of ["full", "minimal"])
         {
             for (const change of extremes)
@@ -174,20 +261,68 @@ test("every instrument stays in its box, and the boxes clear of each other", () 
             }
         }
     }
-    // The state's lines reach towards the scanner, which the pilot rarely sees full; the others never meet.
-    for (const scale of [hudSizeRange.min, 100, hudSizeRange.max])
+}
+
+test("every instrument of every look stays in its box", () =>
+{
+    for (const name of lookNames)
     {
-        const { layer, show } = setUp(instruments);
-        show({ trip: { trip: climbing(5000), word: { text: "Liftoff", age: 1 } } }, hudSize(1280, 720, 2, scale / 100));
-        const boxes = Object.entries(layer.boxes(2)).filter(([name]) => name !== "state");
-        for (const [name, a] of boxes)
+        drawExtremes(name, (part, { box: [left, top, right, bottom] }) => probePen(name, (x, y) =>
         {
-            for (const [other, b] of boxes)
+            assert.ok(x >= left && x <= right && y >= top && y <= bottom, `${name} ${part} at ${x.toFixed(1)}, ${y.toFixed(1)}`);
+        }));
+    }
+});
+
+test("the new looks write nothing smaller than 14 HUD units, and only characters their typefaces have", () =>
+{
+    for (const name of newLooks)
+    {
+        const files = Object.values(looks[name].typeface.files).map(readTypeface);
+        const { first, rest, other } = looks[name].marks.text;
+        assert.ok(Math.min(first, rest, other) >= 14, name);
+        const written = (text, size) =>
+        {
+            assert.ok(size >= 14, `${name}: ${text} at ${String(size)}`);
+            for (const sign of text) {assert.ok(files.every(file => file.has(sign)), `${name} lacks ${sign} for ${text}`);}
+        };
+        drawExtremes(name, () => probePen(name, () => {}, written));
+        // What the names, the notices and the menu add.
+        for (const sign of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;/?!%()+-'·°…−") {assert.ok(files.every(file => file.has(sign)), `${name} lacks ${sign}`);}
+    }
+});
+
+test("the boxes of every look are clear of each other", () =>
+{
+    // The state's lines reach towards the scanner, which the pilot rarely sees full; the others never meet.
+    for (const name of lookNames)
+    {
+        const windows = [[1280, 720, hudSizeRange.min], [1280, 720, 100], [1280, 720, hudSizeRange.max], [1024, 768, 100], [2560, 1080, 100]];
+        for (const [width, height, scale] of windows)
+        {
+            const { layer, show } = setUp(instruments[name].parts, looks[name]);
+            show({ trip: { trip: climbing(5000), word: { text: "Liftoff", age: 1 } } }, hudSize(width, height, 2, scale / 100));
+            const boxes = Object.entries(layer.boxes(2)).filter(([part]) => part !== "state");
+            for (const [part, a] of boxes)
             {
-                if (name !== other) {assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${name} and ${other} at ${scale} %`);}
+                for (const [other, b] of boxes)
+                {
+                    if (part !== other) {assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${name}: ${part} and ${other} in ${width} x ${height} at ${scale} %`);}
+                }
             }
         }
     }
+});
+
+test("another look takes the canvas over with its own parts", () =>
+{
+    const { layer, show } = setUp(instruments.green.parts);
+    show();
+    layer.restyle(looks.rally, instruments.rally.parts);
+    const calls = show();
+    assert.deepEqual(calls.filter(([name]) => name === "clearRect"), [["clearRect", 0, 0, window.width * window.unit * 2, window.height * window.unit * 2]]);
+    assert.ok(!visibleIn(layer).includes("radar"));
+    assert.equal(show().length, 0);
 });
 
 test("a part that reaches into another's box is drawn again with it", () =>
@@ -236,7 +371,7 @@ test("a notice holds, fades and goes", () =>
 
 test("the arc is for the full HUD, the word also for the minimal one, and a notice makes way", () =>
 {
-    const { layer, show } = setUp([tripPart, tripWordPart, noticePart]);
+    const { layer, show } = setUp([arc, tripWordPart, notices]);
     const trip = { trip: climbing(5000), word: { text: "Liftoff", age: 1 } };
     const notice = { text: "CRUISE DRIVE", at: quiet.now };
     const seen = hudModes.map(mode =>
@@ -246,15 +381,15 @@ test("the arc is for the full HUD, the word also for the minimal one, and a noti
     });
     assert.deepEqual(seen, ["trip tripWord notice", "tripWord notice", "notice"]);
     show({ trip, notice });
-    const { unit } = window;
-    assert.ok(layer.boxes(2).notice.top >= Math.floor(arcBottom * unit) - 1);
+    const bottom = (arcAtTop(window) + arcDepth) * window.unit;
+    assert.ok(layer.boxes(2).notice.top >= Math.floor(bottom) - 1);
     show({ notice });
-    assert.ok(layer.boxes(2).notice.top < arcBottom * unit);
+    assert.ok(layer.boxes(2).notice.top < bottom);
 });
 
 test("the arc draws again only when the ship has moved along it, and its rings stay away with less motion", () =>
 {
-    const { layer, show } = setUp([tripPart]);
+    const { layer, show } = setUp([arc]);
     const at = (height, calm = false, age = Infinity) =>
     {
         const trip = climbing(height);

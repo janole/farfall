@@ -1,8 +1,8 @@
 import type { Quaternion } from "three/webgpu";
 import { Vector3 } from "three/webgpu";
 
-import type { HudPart } from "./hud-part.ts";
-import type { HudPen } from "./looks.ts";
+import type { HudDrawing, HudPart } from "./hud-part.ts";
+import type { HudPen, Look, ScannerStyle } from "./looks.ts";
 import { scannerRange } from "./readings.ts";
 import type { Contact } from "./traffic.ts";
 
@@ -14,14 +14,14 @@ import type { Contact } from "./traffic.ts";
 // the nearest contact or place, well inside the rim, and only steps back in once it is clearly nearer, so marks don't
 // jump to and fro. Contacts past the rim sit on it, dimmed.
 
-/** The disc's centre from the window's left and bottom edges, and its half width and half depth. */
+// Looks with a backdrop keep the disc there; how it is drawn is in src/looks.ts.
+
+/** The disc's centre from the window's left and bottom edges, and its half width; how flat it lies is the look's. */
 export const scannerCentre = { left: 235, bottom: 100 };
 const halfWidth = 150;
-const halfDepth = 48;
-/** A stalk's length for a contact as far above the level as the rim is away, and the longest stalk. */
+/** A stalk's length for a contact as far above the level as the rim is away, and how far the longest stalk reaches from the disc's middle at its near and far rims. */
 const stalkScale = 62;
-const stalkReach = 44;
-const markSize = 7;
+const reach = 92;
 /** Marks move in steps of a twentieth of a HUD unit, too fine to see. */
 const round = (v: number): number => Math.round(v * 20) / 20;
 
@@ -40,10 +40,11 @@ export interface ScannerView {
     place: { position: Vector3; distance: number; caption: string } | null;
 }
 
-function drawDisc(pen: HudPen, scale: number, full: boolean): void
+function drawDisc(pen: HudPen, full: boolean): void
 {
-    const [w, d] = [halfWidth, halfDepth];
-    pen.fill(path => { path.ellipse(0, 0, w, d, 0, 0, 2 * Math.PI); }, "hudEdge", 0.6);
+    const { depth, rim, lit, disc } = pen.style().scanner;
+    const [w, d] = [halfWidth, depth];
+    pen.fill(path => { path.ellipse(0, 0, w, d, 0, 0, 2 * Math.PI); }, "hudDisc", disc);
     pen.line(path =>
     {
         path.ellipse(0, 0, w, d, 0, 0, 2 * Math.PI);
@@ -51,7 +52,8 @@ function drawDisc(pen: HudPen, scale: number, full: boolean): void
         path.moveTo(-6, -d - 6);
         path.lineTo(0, -d);
         path.lineTo(6, -d - 6);
-    }, "hud", 1.4, { alpha: 0.6 });
+    }, rim.role, rim.width, { alpha: rim.alpha });
+    if (lit > 0) {pen.line(path => { path.ellipse(0, 0, w, d, 0, -Math.PI * 0.75, -Math.PI * 0.25); }, "hud", lit, { glow: 1 });}
     if (!full) {return;}
     pen.line(path =>
     {
@@ -60,7 +62,7 @@ function drawDisc(pen: HudPen, scale: number, full: boolean): void
         path.lineTo(w, 0);
         path.moveTo(0, -d);
         path.lineTo(0, d);
-    }, "hud", 1, { alpha: 0.35 });
+    }, rim.role, 1, { alpha: 0.35 });
     // The forward quarter's edges, out to the rim.
     pen.line(path =>
     {
@@ -69,8 +71,13 @@ function drawDisc(pen: HudPen, scale: number, full: boolean): void
             path.moveTo(0, 0);
             path.lineTo(side * w * Math.SQRT1_2, -d * Math.SQRT1_2);
         }
-    }, "hud", 1, { alpha: 0.6 });
-    pen.text(`${String(scale / 1000)} km`, -w * 0.86, -d - 8, 12, "hud", { align: "left", alpha: 0.8 });
+    }, rim.role, 1, { alpha: 0.6 });
+}
+
+function drawRange(pen: HudPen, scale: number): void
+{
+    const { depth, range } = pen.style().scanner;
+    pen.text(`${String(scale / 1000)} km`, -halfWidth * 0.86, -depth - 8, range, "hudInk", { align: "left", alpha: 0.8 });
 }
 
 function drawOwnMark(pen: HudPen): void
@@ -81,13 +88,13 @@ function drawOwnMark(pen: HudPen): void
         path.lineTo(4, 3);
         path.lineTo(-4, 3);
         path.closePath();
-    }, "hud", 0.9);
+    }, "hudInk", 0.9);
 }
 
 function drawContact(pen: HudPen, x: number, y: number, rise: number, locked: boolean, alpha: number): void
 {
     const top = y - rise;
-    const half = markSize / 2;
+    const half = pen.style().scanner.mark / 2;
     const role = "hudTraffic";
     pen.line(path =>
     {
@@ -136,58 +143,97 @@ interface Spot {
     alpha: number;
 }
 
-/** The scanner; the minimal HUD leaves out its rings and range. */
-export const scannerPart: HudPart = {
-    name: "scanner",
+/** Puts a part round the disc's centre. */
+const origin: HudDrawing["origin"] = ({ height }) => [scannerCentre.left, height - scannerCentre.bottom];
+
+/** The scanner of a look; the minimal HUD leaves out its rings and range. */
+function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudPart
+{
+    const stalkReach = reach - depth;
+    return {
+        name: "scanner",
+        create: () =>
+        {
+            let scale = 2000;
+            let full = true;
+            let found: Spot & { caption: string } | null = null;
+            let marks: (Spot & { locked: boolean })[] = [];
+            const place = (position: Vector3, ship: Vector3): Spot =>
+            {
+                offset.subVectors(position, ship).divideScalar(scale);
+                const [across, along, above] = [offset.dot(right), offset.dot(ahead), offset.dot(up)];
+                const flat = Math.hypot(across, along);
+                const shrinkTo = flat > 1 ? 1 / flat : 1;
+                return {
+                    x: round(across * shrinkTo * halfWidth),
+                    y: round(-along * shrinkTo * depth),
+                    rise: round(Math.max(-stalkReach, Math.min(stalkReach, above * shrinkTo * stalkScale))),
+                    alpha: flat > 1 ? 0.45 : 1,
+                };
+            };
+            return {
+                origin,
+                box: [-halfWidth - 12, -reach - 12, halfWidth + 12, reach + 12],
+                read: ({ mode, scanner: { contacts, ship, orientation, locked, place: ground } }) =>
+                {
+                    if (mode === "off") {return undefined;}
+                    full = mode === "full";
+                    const lockedContact = contacts.find(contact => contact.route.id === locked);
+                    const nearest = Math.min(...contacts.map(contact => contact.distance));
+                    const focus = lockedContact?.distance ?? Math.min(nearest, ground?.distance ?? Infinity);
+                    if (Number.isFinite(focus)) {scale = scannerRange(scale, focus);}
+                    right.set(1, 0, 0).applyQuaternion(orientation);
+                    ahead.set(0, 0, -1).applyQuaternion(orientation);
+                    up.set(0, 1, 0).applyQuaternion(orientation);
+                    found = ground && { ...place(ground.position, ship), caption: ground.caption };
+                    // Behind first, so marks nearer the viewer cover those further off.
+                    marks = contacts.map(contact => ({ ...place(contact.position, ship), locked: contact === lockedContact })).sort((a, b) => a.y - b.y);
+                    return JSON.stringify([full, scale, found, marks]);
+                },
+                draw: pen =>
+                {
+                    if (!discBelow) {drawDisc(pen, full);}
+                    if (full) {drawRange(pen, scale);}
+                    if (found)
+                    {
+                        drawPlace(pen, found.x, found.y, found.rise, found.alpha);
+                        const under = depth + 24;
+                        if (pen.style().plates) {pen.plate(found.caption, 0, under, caption, "hudTarget");}
+                        else {pen.text(found.caption, 0, under, caption, "hudTarget");}
+                    }
+                    drawOwnMark(pen);
+                    for (const mark of marks) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha);}
+                },
+            };
+        },
+    };
+}
+
+/** The disc on the backdrop, over a soft shade. */
+const discPart: HudPart = {
+    name: "scannerDisc",
     create: () =>
     {
-        let scale = 2000;
         let full = true;
-        let found: Spot & { caption: string } | null = null;
-        let marks: (Spot & { locked: boolean })[] = [];
-        const place = (position: Vector3, ship: Vector3): Spot =>
-        {
-            offset.subVectors(position, ship).divideScalar(scale);
-            const [across, along, above] = [offset.dot(right), offset.dot(ahead), offset.dot(up)];
-            const flat = Math.hypot(across, along);
-            const shrinkTo = flat > 1 ? 1 / flat : 1;
-            return {
-                x: round(across * shrinkTo * halfWidth),
-                y: round(-along * shrinkTo * halfDepth),
-                rise: round(Math.max(-stalkReach, Math.min(stalkReach, above * shrinkTo * stalkScale))),
-                alpha: flat > 1 ? 0.45 : 1,
-            };
-        };
         return {
-            origin: ({ height }) => [scannerCentre.left, height - scannerCentre.bottom],
-            box: [-halfWidth - 12, -halfDepth - stalkReach - 12, halfWidth + 12, halfDepth + stalkReach + 12],
-            read: ({ mode, scanner: { contacts, ship, orientation, locked, place: ground } }) =>
+            origin,
+            box: [-220, -110, 220, 110],
+            read: ({ mode }) =>
             {
-                if (mode === "off") {return undefined;}
                 full = mode === "full";
-                const lockedContact = contacts.find(contact => contact.route.id === locked);
-                const nearest = Math.min(...contacts.map(contact => contact.distance));
-                const focus = lockedContact?.distance ?? Math.min(nearest, ground?.distance ?? Infinity);
-                if (Number.isFinite(focus)) {scale = scannerRange(scale, focus);}
-                right.set(1, 0, 0).applyQuaternion(orientation);
-                ahead.set(0, 0, -1).applyQuaternion(orientation);
-                up.set(0, 1, 0).applyQuaternion(orientation);
-                found = ground && { ...place(ground.position, ship), caption: ground.caption };
-                // Behind first, so marks nearer the viewer cover those further off.
-                marks = contacts.map(contact => ({ ...place(contact.position, ship), locked: contact === lockedContact })).sort((a, b) => a.y - b.y);
-                return JSON.stringify([full, scale, found, marks]);
+                return mode === "off" ? undefined : mode;
             },
             draw: pen =>
             {
-                drawDisc(pen, scale, full);
-                if (found)
-                {
-                    drawPlace(pen, found.x, found.y, found.rise, found.alpha);
-                    pen.text(found.caption, 0, halfDepth + 24, 13, "hudTarget");
-                }
-                drawOwnMark(pen);
-                for (const mark of marks) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha);}
+                pen.shade(0, 0, 220, 0.35, 0.5);
+                drawDisc(pen, full);
             },
         };
     },
 };
+
+/** The scanner's parts in a look: all in one, or with the disc on the backdrop. */
+export function scannerParts({ scanner }: Look, discBelow: boolean): { backdrop: HudPart[]; parts: HudPart[] }
+{
+    return { backdrop: discBelow ? [discPart] : [], parts: [scannerPart(scanner, discBelow)] };
+}

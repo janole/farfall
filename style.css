@@ -16,10 +16,14 @@ canvas:focus {
     outline: none;
 }
 .overlay,
-.overlay > canvas {
+.overlay canvas,
+#hud-instruments {
     position: absolute;
     inset: 0;
     pointer-events: none;
+}
+#hud-instruments {
+    will-change: transform;
 }
 .instructions {
     position: absolute;

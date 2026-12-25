@@ -5,10 +5,9 @@ import type { FlightSettings, Ship } from "./flight.ts";
 import { referenceBody } from "./flight.ts";
 import type { FrameTimes } from "./frame-times.ts";
 import { createFrameTimes } from "./frame-times.ts";
-import { radarPart, throttlePart } from "./hud-columns.ts";
 import type { FlightReadings } from "./hud-flight.ts";
 import { readFlight, upAt } from "./hud-flight.ts";
-import { headingPart } from "./hud-heading.ts";
+import { instruments } from "./hud-instruments.ts";
 import type { PartState } from "./hud-layer.ts";
 import { createHudLayer } from "./hud-layer.ts";
 import { drawLead } from "./hud-lead.ts";
@@ -17,20 +16,16 @@ import { drawLock } from "./hud-lock.ts";
 import { drawContact, drawHorizon, drawNose, drawVelocity } from "./hud-marks.ts";
 import type { HudMode } from "./hud-modes.ts";
 import { nextHudMode } from "./hud-modes.ts";
-import { noticePart } from "./hud-notice.ts";
-import { fitOverlay, overlayContext } from "./hud-overlay.ts";
-import type { HudPart } from "./hud-part.ts";
+import { createHudMotion } from "./hud-motion.ts";
+import { noticeName } from "./hud-notice.ts";
+import { fitOverlay, overlayContext, overlayElement } from "./hud-overlay.ts";
 import { drawPlaces, placeCaption } from "./hud-places.ts";
-import { readoutsPart } from "./hud-readouts.ts";
-import { scannerPart } from "./hud-scanner.ts";
-import { climbPart, statePart } from "./hud-state.ts";
-import { statusPart } from "./hud-status.ts";
-import { altitudePart, speedPart } from "./hud-tapes.ts";
 import type { EdgeLimits, Rect } from "./hud-target.ts";
 import { drawTarget } from "./hud-target.ts";
-import { tripPart, tripWordPart } from "./hud-trip.ts";
-import { green, loadFace } from "./looks.ts";
+import type { Look } from "./looks.ts";
+import { defaultLook, loadFace, looks } from "./looks.ts";
 import { toScene } from "./origin.ts";
+import type { HudRole, LookName } from "./palette.ts";
 import type { PlacesView } from "./settlements/places.ts";
 import { hudSize } from "./stillpine/hud-canvas.ts";
 import { createPen } from "./stillpine/hud-pen.ts";
@@ -39,38 +34,53 @@ import type { Contact } from "./traffic.ts";
 import { createTripWatch } from "./trip.ts";
 import { ownVitals } from "./vitals.ts";
 
-// The flight HUD, on two 2D canvases over the picture, so the page never lays anything out for it.
+// The flight HUD, on three 2D canvases over the picture, so the page never lays anything out for it.
 // Marks tied to the world are drawn afresh each frame, exactly where they are in the picture: the
 // horizon and pitch ladder, nose and velocity (src/hud-marks.ts), the target, the settlements, the
-// lock and its lead. The instruments listed in `parts` have the second canvas, each redrawn only
-// when it changes (src/hud-part.ts has the contract), and the marks' names keep off the boxes they
-// report. This module puts the two together and draws nothing itself. H cycles full, minimal and
-// off, I shows the debug numbers.
+// lock and its lead. The instruments, listed per look in src/hud-instruments.ts, are on a canvas over
+// a backdrop, each redrawn only when it changes (src/hud-part.ts has the contract), and the marks'
+// names keep off the boxes they report. Both sway with the ship by a transform, which draws nothing
+// again. This module puts it all together and draws nothing itself. H cycles full, minimal and off,
+// I shows the debug numbers.
 
 /** How far the target's edge arrow stays above the window's lower edge, clear of the hint, in HUD units. */
 const edgeInset = 100;
 /** The room edge arrows keep to the instruments in the lower left corner, beside and above them, in HUD units. */
 const cornerRoom = { beside: 44, above: 16 };
 
-/** Every instrument, from back to front. */
-const parts: readonly HudPart[] = [
-    headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, readoutsPart,
-    ...features.combatHud ? [scannerPart, statusPart] : [],
-    tripPart, tripWordPart,
-    noticePart,
-];
-
-const look = green;
+let look: Look = looks[defaultLook];
 const marks = overlayContext("#hud-marks");
-const pen = createPen(marks, look);
-const layer = createHudLayer(overlayContext("#hud-parts"), parts, look);
-loadFace(look).then(loaded =>
+const pen = createPen<HudRole, Look>(marks, look);
+/** Holds the canvases of the instruments, which sway together. */
+const mount = overlayElement("#hud-instruments");
+const backdrop = createHudLayer(overlayContext("#hud-backdrop"), instruments[look.name].backdrop, look);
+const layer = createHudLayer(overlayContext("#hud-parts"), instruments[look.name].parts, look);
+
+function restyle(): void
 {
-    // Until it arrives the system's typeface stands in.
-    if (!loaded) {return;}
     pen.restyle(look);
-    layer.restyle(look);
-}).catch((error: unknown) => { console.warn("Drawing the HUD without its typeface", error); });
+    backdrop.restyle(look, instruments[look.name].backdrop);
+    layer.restyle(look, instruments[look.name].parts);
+}
+
+/** The look the HUD is drawn in. */
+export function hudLook(): LookName
+{
+    return look.name;
+}
+
+/** Changes the look at once; resolves when its typeface is in as well, or can't be had. Until then the system's stands in. */
+export async function setHudLook(name: LookName): Promise<void>
+{
+    look = looks[name];
+    restyle();
+    try
+    {
+        // By then the player may have moved on to another look.
+        if (await loadFace(looks[name]) && look.name === name) {restyle();}
+    }
+    catch (error) {console.warn(`Drawing the HUD without the typeface of ${looks[name].title}`, error);}
+}
 
 let mode: HudMode = "full";
 /** The instruments' size, on top of what the window asks for. */
@@ -80,6 +90,10 @@ let notice = { text: "", at: -Infinity };
 
 const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const watchTrip = createTripWatch();
+const motion = createHudMotion();
+/** How far the instruments are out of place now, in CSS pixels. */
+let sway = { x: 0, y: 0 };
+let opacity = 1;
 const shipAt = new Vector3();
 
 /** Shows more or less of the HUD. */
@@ -131,15 +145,16 @@ export function startHud(choose: (mode: HudMode) => void): void
 
 const times = createFrameTimes();
 
-/** For the checks: the mode, and since the last reset how often each part was drawn and the main-thread time per frame for both canvases. */
-export function hudState(): { mode: HudMode; parts: Record<string, PartState> } & FrameTimes
+/** For the checks: the mode, and since the last reset how often each part was drawn and the main-thread time per frame for all canvases. */
+export function hudState(): { mode: HudMode; look: LookName; parts: Record<string, PartState> } & FrameTimes
 {
-    return { mode, parts: layer.state(), ...times.read() };
+    return { mode, look: look.name, parts: { ...backdrop.state(), ...layer.state() }, ...times.read() };
 }
 
 /** Starts hudState's counts and times afresh. */
 export function resetHudState(): void
 {
+    backdrop.resetCounts();
     layer.resetCounts();
     times.reset();
 }
@@ -149,15 +164,40 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
 {
     const started = performance.now();
     const flight = readFlight(ship, throttle, settings);
-    const place = places && { ...places.pad ?? places.picked, caption: placeCaption(places) };
+    const place = places && { ...places.pad ?? places.picked, caption: placeCaption(places, look) };
     const scanner = { contacts, ship: toScene(ship.position, shipAt), orientation: ship.orientation, locked: lock?.route.id ?? null, place };
     const size = hudSize(innerWidth, innerHeight, devicePixelRatio, scale);
-    layer.update({ mode, now: started, flight, scanner, vitals: ownVitals(), trip: watchTrip(flight, time), calm: lessMotion.matches, notice }, size);
+    const calm = lessMotion.matches;
+    motion.step(ship, time, started, calm);
+    const sweep = look.moves && !calm ? motion.sweep() : 1;
+    const frame = { mode, now: started, flight, scanner, vitals: ownVitals(), trip: watchTrip(flight, time), calm, sweep, notice };
+    backdrop.update(frame, size);
+    layer.update(frame, size);
+    moveInstruments(size.unit, sweep);
     const plain = hudSize(innerWidth, innerHeight, devicePixelRatio);
     fitOverlay(marks, plain);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
     if (mode !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places);}
     times.add(performance.now() - started);
+}
+
+/** The steps the instruments sway in, in CSS pixels. */
+const swayStep = 0.25;
+
+// Moves both canvases of the instruments at once, and brings them in from nothing at the start.
+function moveInstruments(unit: number, sweep: number): void
+{
+    const { x, y } = look.moves ? motion.sway() : { x: 0, y: 0 };
+    const next = { x: Math.round(x * unit / swayStep) * swayStep, y: Math.round(y * unit / swayStep) * swayStep };
+    if (next.x !== sway.x || next.y !== sway.y)
+    {
+        sway = next;
+        mount.style.transform = `translate(${String(sway.x)}px, ${String(sway.y)}px)`;
+    }
+    const shown = Math.min(1, sweep * 2);
+    if (shown === opacity) {return;}
+    opacity = shown;
+    mount.style.opacity = String(shown);
 }
 
 function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null): void
@@ -185,17 +225,19 @@ function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: read
 function instrumentRects(): Record<string, Rect>
 {
     const [x, y] = [innerWidth / 2, innerHeight / 2];
-    const boxes = Object.entries(layer.boxes(Math.min(devicePixelRatio, 2))).filter(([name]) => name !== noticePart.name);
-    return Object.fromEntries(boxes.map(([name, { left, right, top, bottom }]) => [name, { left: left - x, right: right - x, top: top - y, bottom: bottom - y }]));
+    const boxes = Object.entries(layer.boxes(Math.min(devicePixelRatio, 2))).filter(([name]) => name !== noticeName);
+    return Object.fromEntries(boxes.map(([name, { left, right, top, bottom }]) => [name, { left: left - x + sway.x, right: right - x + sway.x, top: top - y + sway.y, bottom: bottom - y + sway.y }]));
 }
 
 // Where names and edge arrows may go: not over the arc of a trip, and the arrows not into the corner
 // with the scanner and the ship's state.
 function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, s: number): EdgeLimits
 {
+    // Where the ship's state is round the middle instead, the arrows stay above it.
+    const foot = status && status.left < 0 && status.right > 0 ? status : null;
     const corner = scanner && status && {
-        right: (Math.max(scanner.right, status.right) + innerWidth / 2) / s + cornerRoom.beside,
-        top: (innerHeight / 2 - Math.min(scanner.top, status.top)) / s + cornerRoom.above,
+        right: (Math.max(scanner.right, foot ? scanner.right : status.right) + innerWidth / 2) / s + cornerRoom.beside,
+        top: (innerHeight / 2 - Math.min(scanner.top, foot ? scanner.top : status.top)) / s + cornerRoom.above,
     };
-    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null };
+    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, foot };
 }

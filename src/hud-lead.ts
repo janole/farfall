@@ -48,7 +48,7 @@ function drawLink(pen: HudPen, from: { x: number; y: number }, to: { x: number; 
             path.moveTo(from.x + ux * d, from.y + uy * d);
             path.lineTo(from.x + ux * end, from.y + uy * end);
         }
-    }, "hud", 1.5 * s, { alpha: 0.65 });
+    }, "hudInk", 1.5 * s, { alpha: 0.65 });
 }
 
 /** Draws the lead pipper for a contact and the ship's orientation. */
@@ -66,7 +66,7 @@ export function drawLead(pen: HudPen, view: LeadView, orientation: Quaternion, s
         const contact = screen(view.position);
         if (contact) {drawLink(pen, contact, at, s);}
     }
-    const role = onTarget ? "hudBright" : "hud";
+    const role = onTarget ? "hudBright" : "hudInk";
     pen.line(path => { path.arc(at.x, at.y, radius * s, 0, 2 * Math.PI); }, role, (onTarget ? 2.4 : 1.8) * s);
     pen.fill(path => { path.arc(at.x, at.y, dot * s, 0, 2 * Math.PI); }, role);
 }

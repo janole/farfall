@@ -2,6 +2,7 @@ import { Vector3 } from "three/webgpu";
 
 import type { Ship } from "./flight.ts";
 import type { HudPen } from "./looks.ts";
+import { worded } from "./looks.ts";
 import type { Vec } from "./readings.ts";
 import { attitude, distanceReading } from "./readings.ts";
 import { camera, focalLength, viewBearing } from "./renderer.ts";
@@ -46,8 +47,8 @@ export function drawNose(pen: HudPen, ship: Ship, s: number): { x: number; y: nu
             path.lineTo(at.x + side * 34 * s, at.y);
             path.lineTo(at.x + side * 34 * s, at.y + 8 * s);
         }
-    }, "hud", 2.2 * s);
-    pen.fill(path => { path.arc(at.x, at.y, 1.8 * s, 0, 2 * Math.PI); }, "hud");
+    }, "hudInk", pen.style().marks.noseWidth * s);
+    pen.fill(path => { path.arc(at.x, at.y, 1.8 * s, 0, 2 * Math.PI); }, "hudInk");
     return at;
 }
 
@@ -78,7 +79,7 @@ export function drawVelocity(pen: HudPen, ship: Ship, s: number): void
         path.lineTo(at.x + d, at.y + d);
         path.moveTo(at.x + d, at.y - d);
         path.lineTo(at.x - d, at.y + d);
-    }, "hud", 2 * s);
+    }, "hud", pen.style().marks.velocityWidth * s);
 }
 
 // One rung of the ladder, its ends bent towards the horizon; dashed below it, labelled in degrees.
@@ -87,6 +88,7 @@ function drawRung(pen: HudPen, angle: number, y: number, alpha: number, s: numbe
     // Past straight up or down the ladder comes back on the other side.
     const pitch = Math.abs(angle) > 90 ? Math.sign(angle) * 180 - angle : angle;
     const major = pitch % 10 === 0;
+    const { horizon: { role, bold }, text } = pen.style().marks;
     const [inner, outer] = [70 * s, (major ? 130 : 100) * s];
     const bend = Math.sign(angle) * (Math.abs(angle) > 90 ? -1 : 1) * 8 * s;
     pen.line(path =>
@@ -110,9 +112,9 @@ function drawRung(pen: HudPen, angle: number, y: number, alpha: number, s: numbe
             path.moveTo(side * outer, y);
             path.lineTo(side * outer, y + bend);
         }
-    }, "hud", 1.5 * s, { alpha });
+    }, role, 1.5 * bold * s, { alpha });
     if (!major) {return;}
-    for (const side of [-1, 1]) {pen.text(String(pitch), side * (outer + 20 * s), y, 13 * s, "hud", { alpha });}
+    for (const side of [-1, 1]) {pen.text(String(pitch), side * (outer + 20 * s), y, text.rest * s, role, { alpha });}
 }
 
 // Every rung's middle lies straight above or below the view's centre along the local up, so its
@@ -124,6 +126,7 @@ export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rung
     right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     top.set(0, 1, 0).applyQuaternion(camera.quaternion);
     const { pitch, bank } = attitude(forward, right, top, up, up);
+    const { role, bold, ends } = pen.style().marks.horizon;
     const focal = focalLength();
     const place = (angle: number): number => -focal * Math.tan(angle * degree - pitch);
     const shown = (y: number): number => clamp((ladderReach[1] * s - Math.abs(y)) / ((ladderReach[1] - ladderReach[0]) * s), 0, 1);
@@ -138,8 +141,11 @@ export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rung
                 {
                     path.moveTo(side * 70 * s, level);
                     path.lineTo(side * 290 * s, level);
+                    if (!ends) {continue;}
+                    path.moveTo(side * 290 * s, level - 5 * s);
+                    path.lineTo(side * 290 * s, level + 5 * s);
                 }
-            }, "hud", 2 * s, { alpha: alpha * shown(level) });
+            }, role, 2 * bold * s, { alpha: alpha * shown(level) });
         }
         if (!rungs) {return;}
         const span = Math.atan(ladderReach[1] * s / focal) / degree;
@@ -159,14 +165,15 @@ export function drawContact(pen: HudPen, { position, kind, distance, span }: Con
     if (!ahead || Math.abs(x) >= 1 || Math.abs(y) >= 1) {return;}
     const px = x * innerWidth / 2;
     const py = -y * innerHeight / 2 + Math.max(12 * s, focalLength() * span * 0.55 / Math.max(distance, 1));
+    const { chevron, text } = pen.style().marks;
     const role = "hudTraffic";
     pen.line(path =>
     {
-        path.moveTo(px - 5 * s, py);
-        path.lineTo(px, py + 4 * s);
-        path.lineTo(px + 5 * s, py);
-    }, role, 1.6 * s);
+        path.moveTo(px - chevron.reach * s, py);
+        path.lineTo(px, py + (chevron.reach - 1) * s);
+        path.lineTo(px + chevron.reach * s, py);
+    }, role, chevron.width * s);
     if (!full) {return;}
     const range = distanceReading(distance);
-    pen.text(`${kind.toUpperCase()}  ${range.value} ${range.unit}`, px, py + 16 * s, 13 * s, role);
+    pen.text(`${worded(pen.style(), kind)}  ${range.value} ${range.unit}`, px, py + 16 * s, text.rest * s, role);
 }

@@ -3,7 +3,8 @@ import type { Vector3 } from "three/webgpu";
 import type { FollowState } from "./follow.ts";
 import type { EdgeLimits } from "./hud-target.ts";
 import { drawEdge, inReach, writeBeside } from "./hud-target.ts";
-import type { HudPen } from "./looks.ts";
+import type { HudPen, Look } from "./looks.ts";
+import { worded } from "./looks.ts";
 import type { HudRole } from "./palette.ts";
 import { distanceReading, signed, speedReading } from "./readings.ts";
 import { focalLength, viewBearing } from "./renderer.ts";
@@ -32,15 +33,15 @@ export interface LockView {
     vitals: Vitals | null;
 }
 
-const labels = { lock: "LOCKED", approach: "APPROACH", follow: "FOLLOW", formation: "FORMATION" } as const;
+const labels = { lock: "Locked", approach: "Approach", follow: "Follow", formation: "Formation" } as const;
 /** The diamond's smallest and largest half size, in HUD units. */
 const smallest = 16;
 const largest = 120;
 
-function lockLines(view: LockView, full: boolean): string[]
+function lockLines(view: LockView, full: boolean, look: Look): string[]
 {
     const range = distanceReading(view.distance);
-    const lines = [`${view.route.kind.toUpperCase()} · ${labels[view.state]}`, `${range.value} ${range.unit}`];
+    const lines = [`${worded(look, view.route.kind)} · ${worded(look, labels[view.state])}`, `${range.value} ${range.unit}`];
     if (!full) {return lines;}
     const closing = speedReading(view.closing);
     const relative = speedReading(view.relative);
@@ -91,7 +92,7 @@ function drawDiamond(pen: HudPen, x: number, y: number, half: number, s: number)
             path.lineTo(tx, ty);
             path.lineTo(tx + dy * tick * 0.7 - dx * tick * 0.7, ty - dx * tick * 0.7 - dy * tick * 0.7);
         }
-    }, "hudTraffic", 2 * s);
+    }, "hudTraffic", pen.style().marks.lockWidth * s);
 }
 
 /** Draws the lock where the contact is seen, its lines kept off the nose mark at `sight` and its edge arrow within the limits. */
@@ -99,7 +100,7 @@ export function drawLock(pen: HudPen, view: LockView, s: number, full: boolean, 
 {
     const { x, y, ahead } = viewBearing(view.position);
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
-    const lines = lockLines(view, full);
+    const lines = lockLines(view, full, pen.style());
     if (ahead && inReach(px, py, s, edge))
     {
         const half = Math.min(Math.max(focalLength() * view.span * 0.6 / Math.max(view.distance, 1), smallest * s), largest * s);
