@@ -1,6 +1,6 @@
 import type { Block, Layout, Point, Street } from "../settlements/layout.ts";
 import { distanceTo, leaving, roadsThrough, siteFrame } from "../settlements/layout.ts";
-import type { Road } from "../settlements/road-net.ts";
+import type { RoadLine } from "../settlements/road-net.ts";
 import type { Site, WorksKind } from "../settlements/sites.ts";
 import type { Terrain } from "../terrain.ts";
 import { random } from "../terrain.ts";
@@ -68,7 +68,7 @@ export function onSite({ turn }: Pick<Compound, "turn">, [x, y]: Point): Point
 }
 
 /** Lays works out, with the roads that come near them. */
-export function layOutWorks(terrain: Terrain, site: Site, roads: readonly Road[]): Layout
+export function layOutWorks(terrain: Terrain, site: Site, roads: readonly RoadLine[]): Layout
 {
     const { radius, kind } = site;
     const next = random(site.id % 2 ** 31);
