@@ -1,3 +1,4 @@
+import type { Mesh } from "three/webgpu";
 import { MathUtils, Matrix4, Vector3 } from "three/webgpu";
 
 import { toScene } from "./origin.ts";
@@ -7,6 +8,7 @@ import { sampleRoute, trafficRoutes, trafficSpans } from "./routes.ts";
 import type { ShipModel } from "./ship-model.ts";
 import { home, sun } from "./system.ts";
 import { beacon, trafficModel } from "./traffic-model.ts";
+import { ready } from "./warm-up.ts";
 
 /** Nearby peaceful traffic, in camera-relative metres; `listed` when close enough to show on the HUD, otherwise only near enough to lock. */
 export interface Contact {
@@ -48,7 +50,8 @@ function track(route: Route): (time: number) => void
         contact.distance = distance;
         contact.listed = distance < shown;
         if (distance < shown * lockMargin) {contacts.push(contact);}
-        if (distance > span * 300)
+        if (distance <= span * 300) {model ??= trafficModel(kind);}
+        if (!model || distance > span * 300 || !hullReady(model))
         {
             marker.position.copy(contact.position);
             marker.visible = true;
@@ -58,7 +61,6 @@ function track(route: Route): (time: number) => void
             return;
         }
 
-        model ??= trafficModel(kind);
         const { object } = model;
         if (!object.parent) {scene.add(object);}
         object.visible = true;
@@ -74,6 +76,12 @@ function track(route: Route): (time: number) => void
         if (kind === "Aircraft") {object.rotateZ(-Math.atan((route.rate ** 2 * route.a.length()) / home.gravity));}
         model.update(0.75, time + phase, distance);
     };
+}
+
+// Whether a model can be drawn without holding up the frame; its lights are drawn as the beacons are.
+function hullReady({ object }: ShipModel): boolean
+{
+    return object.children.every(part => !("isMesh" in part) || ready(part as Mesh));
 }
 
 const tracks = trafficRoutes().map(track);

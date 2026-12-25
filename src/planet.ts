@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Frustum, Mesh, Sphere } from "three/we
 
 import { features } from "./features.ts";
 import type { GroundMaterials } from "./ground.ts";
-import { makeGround, patchFade, placePatch } from "./ground.ts";
+import { makeGround, patchFade, placePatch, plainGround } from "./ground.ts";
 import { onPatch, requestPatch } from "./ground-worker.ts";
 import { eye } from "./origin.ts";
 import type { QuadNode } from "./quadtree.ts";
@@ -10,7 +10,7 @@ import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
 import { groundCover } from "./settlements/ground-cover.ts";
 import type { Planet } from "./system.ts";
-import { home, landable, relative } from "./system.ts";
+import { landable, relative } from "./system.ts";
 import type { PatchData } from "./terrain.ts";
 import { patchIndices, patchTriangles } from "./terrain.ts";
 import { ready } from "./warm-up.ts";
@@ -31,8 +31,8 @@ import { addBody, removeBody } from "./world.ts";
 // view with nothing before them show at once.
 //
 // A planet's shaders are compiled in the background once it has its first patch, those of what is in
-// view first. Until then it isn't drawn, but for the home planet, which is in view from the first
-// frame and held up for, and patches replace each other without a cross-fade.
+// view first. Until then a plain stand-in is drawn, one for all planets, and patches replace each
+// other without a cross-fade.
 
 /** What the planets drew in the last frame, and the worst so far. */
 export interface PlanetStats {
@@ -153,7 +153,8 @@ function store(data: PatchData): void
     mesh.visible = false;
     mesh.receiveShadow = features.groundShadows;
     scene.add(mesh);
-    if (planet !== home && !ready(mesh, ground.solid, "later")) {unready.add(planet);}
+    ready(mesh, plainGround(), "first");
+    if (!ready(mesh, ground.solid, "later")) {unready.add(planet);}
     ready(mesh, ground.fading, "later");
     const centre = planet.position;
     const [x, y, z] = [centre.x + data.origin[0], centre.y + data.origin[1], centre.z + data.origin[2]];
@@ -230,7 +231,7 @@ function crossFade(before: Patch[]): void
     for (const patch of drawn)
     {
         if (was.has(patch)) {continue;}
-        const replaced = !ready(patch.mesh, patch.ground.fading, "now") ? [] : gone.filter(old => overlaps(old.key, patch.key));
+        const replaced = unready.has(bodyOf(patch.key)) || !ready(patch.mesh, patch.ground.fading, "now") ? [] : gone.filter(old => overlaps(old.key, patch.key));
         patch.fadeStart = replaced.length > 0 ? frame : -Infinity;
         for (const old of replaced)
         {
@@ -293,7 +294,10 @@ export function updatePlanet(): void
     {
         const planet = bodyOf(patch.key);
         if (unready.has(planet) && ready(patch.mesh, patch.ground.solid, "now")) {unready.delete(planet);}
-        patch.mesh.visible = !unready.has(planet);
+        patch.mesh.visible = true;
+        if (!unready.has(planet)) {continue;}
+        patch.mesh.material = plainGround();
+        patch.mesh.visible = ready(patch.mesh, plainGround(), "first");
     }
 
     stats.patches = drawn.length + leaving.length;
@@ -303,6 +307,12 @@ export function updatePlanet(): void
     stats.cached = patches.size;
     stats.waiting = waiting.size + new Set(drawn.map(({ key }) => bodyOf(key)).filter(planet => unready.has(planet))).size;
     evict();
+}
+
+/** Whether the last frame had ground to draw, its own or the stand-in. */
+export function groundShown(): boolean
+{
+    return drawn.some(({ mesh }) => mesh.visible);
 }
 
 /** A copy of the planets' drawing numbers. */

@@ -1,15 +1,16 @@
 import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, fwidth, If, length, mix, positionGeometry, positionView, positionWorld, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
 import type { Mesh, Node, Object3D } from "three/webgpu";
-import { Color, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
+import { Color, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 
 import { features } from "./features.ts";
 import { makeForestFloor, underLeaves } from "./forest-floor.ts";
-import { groundColour } from "./ground-colour.ts";
+import { groundColour, tone } from "./ground-colour.ts";
+import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import { dissolve, valueNoise } from "./pixel-noise.ts";
 import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
 import { sitePlace, siteVector } from "./site-frame.ts";
-import { colourLevel } from "./surface.ts";
+import { colourLevel, earthClimate, woods } from "./surface.ts";
 import type { Planet } from "./system.ts";
 import { relative, sun } from "./system.ts";
 import type { Terrain } from "./terrain.ts";
@@ -267,6 +268,26 @@ export function makeGround(terrain: Terrain, cover: GroundCover | null): GroundM
         return colour;
     });
     return { solid: make(shade), fading };
+}
+
+/** A planet's land in the stand-in, by its kind. */
+const plainLand: Record<Terrain["kind"], Role> = { earth: "grassland", moon: "moonRock", desert: "desertRock", ice: "iceRock", volcanic: "basaltPale", gas: "rock" };
+const landColour = new Color();
+let plain: MeshLambertNodeMaterial | null = null;
+
+/** A stand-in for every planet's ground until its own shaders are compiled: small, coloured per vertex as land, woods and sea. */
+export function plainGround(): MeshLambertNodeMaterial
+{
+    if (plain) {return plain;}
+    const land = uniform(landColour).onObjectUpdate(({ object }) => landColour.set(color(plainLand[shadingOf(object).planet?.terrain.kind ?? "earth"])));
+    const watered = uniform(0).onObjectUpdate(({ object }) => shadingOf(object).planet?.terrain.kind === "earth" ? 1 : 0);
+    const { moistureSpread, moistureBase } = earthClimate;
+    const moisture = varying(attribute<"vec3">("traits", "vec3").z.mul(moistureSpread).add(moistureBase));
+    const depth = varying(attribute<"vec2">("water", "vec2").x);
+    plain = new MeshLambertNodeMaterial();
+    const grown = mix(mix(land, tone("savanna"), smoothstep(0.45, 0.35, moisture).mul(watered)), tone("forest"), smoothstep(...woods.forest, moisture).mul(watered));
+    plain.colorNode = mix(grown, tone("deepSea"), smoothstep(-10, 60, depth).mul(watered));
+    return plain;
 }
 
 /** Tells the ground materials where a patch lies: its origin relative to its planet's centre, and its level. */

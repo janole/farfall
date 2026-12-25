@@ -453,8 +453,7 @@ export function drawAir(x: number, y: number, z: number, sun: Vector3): void
     if (stale)
     {
         drawQuad(quads.sun, sunTarget);
-        drawQuad(quads.glow, glowTarget);
-        stale = false;
+        stale = !drawQuad(quads.glow, glowTarget);
     }
     drawQuad(quads.view, viewTarget);
 }
