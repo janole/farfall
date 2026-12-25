@@ -9,6 +9,7 @@ import { color } from "./palette.ts";
 import { valueNoise } from "./pixel-noise.ts";
 import type { Relief } from "./relief.ts";
 import type { SoilShares } from "./soil.ts";
+import { soilLoaded } from "./soil.ts";
 import { earthClimate, woods } from "./surface.ts";
 import type { Terrain } from "./terrain.ts";
 import { detailPeriod, wind } from "./terrain.ts";
@@ -149,19 +150,22 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     const bare = steep.max(smoothstep(2600, 4200, altitude).mul(0.8)).toVar();
     land.lay("rock", bare);
     // Bare earth shows through thin turf in patches, more of it the drier and the steeper it is, and gravel lies below the rock.
-    const near = features.scannedSoil ? smoothstep(3, 0.8, footprint).mul(bare.max(shore).oneMinus()).toVar() : float(0);
+    const near = features.scannedSoil ? smoothstep(80, 15, footprint).mul(bare.max(shore).oneMinus()).mul(soilLoaded).toVar() : float(0);
     const [worn, stony] = [float(0).toVar(), float(0).toVar()];
     if (features.scannedSoil)
     {
         If(near.greaterThan(0), () =>
         {
-            // The scans' own heights fray the patches' edges.
-            const patches = valueNoise(detail.div(patch), detailPeriod / patch).value.mul(0.75).toVar();
+            // The scans' own heights fray the patches' edges. From the air only the broad ones show.
+            const patches = relief.rough.mul(0.9).toVar();
+            const fine = smoothstep(8, 2, footprint).toVar();
+            If(fine.greaterThan(0), () => { patches.addAssign(valueNoise(detail.div(patch), detailPeriod / patch).value.mul(fine).mul(0.5)); });
             const lean = length(relief.tilt).toVar();
-            worn.assign(smoothstep(-0.12, 0.12, patches.sub(0.32).add(smoothstep(0.55, 0.3, moisture).mul(0.45)).add(lean.mul(0.7))));
-            stony.assign(smoothstep(-0.1, 0.1, patches.negate().sub(0.42).add(smoothstep(0.2, 0.42, lean).mul(0.6)).add(tundra.mul(0.25))));
-            land.lay("soil", worn.mul(near).mul(0.75));
-            land.lay("gravel", stony.mul(near).mul(0.7));
+            const grown = forest.max(taiga).toVar();
+            worn.assign(smoothstep(-0.12, 0.12, patches.sub(0.42).add(smoothstep(0.5, 0.25, moisture).mul(0.4)).add(lean.min(0.4).mul(0.6)).sub(grown.mul(0.5))));
+            stony.assign(smoothstep(-0.1, 0.1, patches.negate().sub(0.55).sub(grown.mul(0.3)).add(smoothstep(0.2, 0.42, lean).mul(0.6)).add(tundra.mul(0.25))));
+            land.lay("soil", worn.mul(near).mul(0.55));
+            land.lay("gravel", stony.mul(near).mul(0.55));
         });
     }
     const snow = smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()).toVar();

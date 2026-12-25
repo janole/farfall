@@ -37,7 +37,7 @@ const roles = {
     acaciaBark: 0x7d6a52,
     /** Bare earth and loose stones between the plants. */
     soil: 0x7d6142,
-    gravel: 0x857c6e,
+    gravel: 0x6f685c,
     humusDark: 0x40342c,
     humus: 0x6b5539,
     mossDark: 0x303b2b,

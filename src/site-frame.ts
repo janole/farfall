@@ -20,10 +20,7 @@ const reach = { calm: 4500, end: 6000 } as const;
 const settling = 2;
 
 const [east, south] = [uniform(new Vector3(1, 0, 0)).setGroup(renderGroup), uniform(new Vector3(0, 0, 1)).setGroup(renderGroup)];
-/** The plane's normal. */
-const rising = uniform(new Vector3(0, 1, 0)).setGroup(renderGroup);
 const eyePlace = uniform(new Vector2()).setGroup(renderGroup);
-const eyeRise = uniform(0).setGroup(renderGroup);
 
 /** The scene clock for shaders, in seconds. */
 export const siteClock = uniform(0).setGroup(renderGroup);
@@ -42,18 +39,6 @@ export function sitePlace(position: Node<"vec3">): Node<"vec2">
 export function siteVector(vector: Node<"vec3">): Node<"vec2">
 {
     return vec2(dot(vector, east), dot(vector, south));
-}
-
-/** The height of a scene position over the plane, in metres. */
-export function siteRise(position: Node<"vec3">): Node<"float">
-{
-    return dot(position, rising).add(eyeRise);
-}
-
-/** The scene vector for an amount across the plane. */
-export function siteUp(amount: Node<"float">): Node<"vec3">
-{
-    return rising.mul(amount);
 }
 
 /** The scene vector for components along the plane. */
@@ -76,11 +61,9 @@ export function updateSite(body: Planet): void
         const up = new Vector3(at.x, at.y, at.z).normalize();
         east.value.set(Math.abs(up.y) < 0.9 ? 0 : 1, Math.abs(up.y) < 0.9 ? 1 : 0, 0).cross(up).normalize();
         south.value.crossVectors(east.value, up);
-        rising.value.copy(up);
     }
     const [x, y, z] = [at.x - anchor.at.x, at.y - anchor.at.y, at.z - anchor.at.z];
     const along = (axis: Vector3): number => x * axis.x + y * axis.y + z * axis.z;
     eyePlace.value.set(along(east.value), along(south.value));
-    eyeRise.value = along(rising.value);
     settled.value = Math.min(1, Math.abs(clock.play - anchor.since) / settling, Math.max(0, (reach.end - away) / (reach.end - reach.calm)));
 }
