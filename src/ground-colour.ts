@@ -3,12 +3,15 @@ import type { Node } from "three/webgpu";
 import { Color } from "three/webgpu";
 
 import { iceCracks, lavaHeat } from "./crust.ts";
+import { features } from "./features.ts";
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
+import { valueNoise } from "./pixel-noise.ts";
 import type { Relief } from "./relief.ts";
+import type { SoilShares } from "./soil.ts";
 import { earthClimate, woods } from "./surface.ts";
 import type { Terrain } from "./terrain.ts";
-import { wind } from "./terrain.ts";
+import { detailPeriod, wind } from "./terrain.ts";
 
 // The colour of a body's ground in TSL, per pixel, from its relief (src/relief.ts), the latitude and
 // the worker's climate fields. Each kind of body has its own rules over its own palette roles: an
@@ -36,9 +39,14 @@ export interface GroundColour {
     bed: Vec3;
     /** How much of it lies flat whatever the ground under it does, 0 to 1: water, a frozen sea or lava. */
     flat: Float;
+    /** What it is made of close up; null where the scans don't lie. */
+    soil: SoilShares | null;
     /** The light it gives off itself; null for none. */
     glow: Vec3 | null;
 }
+
+/** The size of the patches of bare earth, in metres; it divides detailPeriod. */
+const patch = 32;
 
 /** A palette role as a colour in a shader. */
 export function tone(role: Role): Vec3
@@ -94,7 +102,7 @@ function canopy(share: Float): Float
 // field, drier in the subtropics, wetter along the creases between hills. Below sea level the colour
 // is the water's, tinted by depth over the sea floor; lakes the same at their own level. Where the
 // water is cold enough it freezes.
-function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { closed }: Pixel): GroundColour
+function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { closed, detail, footprint }: Pixel): GroundColour
 {
     const { polarPower, polarCold, warmthSpread, coolingHeight, moistureBase, moistureSpread, dryBelt, coast } = earthClimate;
     const above = relief.height.sub(relief.level).toVar();
@@ -136,23 +144,46 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     land.lay("tundra", tundra);
     // Sand in some bays and not in others; a beach narrower than a pixel only tints it.
     const sandy = smoothstep(0.02, -0.06, crease).toVar();
-    land.lay("beach", smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(clamp(float(2).div(pixel), 0, 1)).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, length(relief.tilt)).oneMinus()));
+    const shore = smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(clamp(float(2).div(pixel), 0, 1)).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, length(relief.tilt)).oneMinus()).toVar();
+    land.lay("beach", shore);
     const bare = steep.max(smoothstep(2600, 4200, altitude).mul(0.8)).toVar();
     land.lay("rock", bare);
-    land.lay("snow", smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()));
+    // Bare earth shows through thin turf in patches, more of it the drier and the steeper it is, and gravel lies below the rock.
+    const near = features.scannedSoil ? smoothstep(3, 0.8, footprint).mul(bare.max(shore).oneMinus()).toVar() : float(0);
+    const [worn, stony] = [float(0).toVar(), float(0).toVar()];
+    if (features.scannedSoil)
+    {
+        If(near.greaterThan(0), () =>
+        {
+            // The scans' own heights fray the patches' edges.
+            const patches = valueNoise(detail.div(patch), detailPeriod / patch).value.mul(0.75).toVar();
+            const lean = length(relief.tilt).toVar();
+            worn.assign(smoothstep(-0.12, 0.12, patches.sub(0.32).add(smoothstep(0.55, 0.3, moisture).mul(0.45)).add(lean.mul(0.7))));
+            stony.assign(smoothstep(-0.1, 0.1, patches.negate().sub(0.42).add(smoothstep(0.2, 0.42, lean).mul(0.6)).add(tundra.mul(0.25))));
+            land.lay("soil", worn.mul(near).mul(0.75));
+            land.lay("gravel", stony.mul(near).mul(0.7));
+        });
+    }
+    const snow = smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()).toVar();
+    land.lay("snow", snow);
+    const loose = bare.max(shore).oneMinus().toVar();
+    const soil = features.scannedSoil ? {
+        turf: loose.mul(worn.oneMinus()).mul(stony.oneMinus()), soil: loose.mul(worn).mul(stony.oneMinus()), gravel: loose.mul(stony),
+        rock: bare, sand: shore.mul(bare.oneMinus()).max(snow),
+    } : null;
     const wooded = forest.max(taiga).mul(closed).mul(tundra.oneMinus()).mul(bare.oneMinus());
 
     const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, glow: null };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, soil, glow: null };
 }
 
 // Ground on a body without water or woods.
 function dry(colour: Vec3): GroundColour
 {
-    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), glow: null };
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), soil: null, glow: null };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on

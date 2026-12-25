@@ -9,7 +9,8 @@ import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import { dissolve, valueNoise } from "./pixel-noise.ts";
 import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
-import { sitePlace, siteVector } from "./site-frame.ts";
+import { fromSite, settled, sitePlace, siteRise, siteUp, siteVector } from "./site-frame.ts";
+import { soilOn } from "./soil.ts";
 import { colourLevel, earthClimate, woods } from "./surface.ts";
 import type { Planet } from "./system.ts";
 import { relative, sun } from "./system.ts";
@@ -42,6 +43,8 @@ const waveBump = [0, 0, 0, 0, 0.025, 0.025, 0.025];
 const tintPerOctave = [0.04, 0.07, 0.12, 0.1, 0.07, 0.05, 0.04];
 /** The finest octaves fold into grain rather than smooth blobs. */
 const grainFrom = 5;
+/** The scans have their own shape from this octave on. */
+const scannedFrom = 4;
 /** The octave whose cells hold foam along the shore. */
 const foamOctave = 4;
 
@@ -149,7 +152,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, broad, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
@@ -158,6 +161,10 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), broad, tint: climate.w.sub(moisture.sub(0.75).mul(0.4)).clamp(0, 1), moisture, footprint, mean, at: positionWorld, detail, ...site });
         if (floor) {colour.assign(mix(colour.mul(floor.crowned), floor.colour, floor.share));}
 
+        const ground = soil ? soilOn({ shares: soil, open: sea.oneMinus().mul(floor ? floor.share.oneMinus() : 1).mul(climate.y).mul(settled), footprint, slope: siteVector(here.slope),
+            place: vec3(site.place, siteRise(positionWorld)), across: vec3(site.across, dFdx(siteRise(positionWorld))), down: vec3(site.down, dFdy(siteRise(positionWorld))) }) : null;
+        if (ground) {colour.mulAssign(ground.light);}
+
         const bump = vec3(0).toVar();
         const tint = float(0).toVar();
         const hue = float(0).toVar();
@@ -165,7 +172,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const foamShown = float(0).toVar();
         cells.forEach((cell, o) =>
         {
-            const shown = smoothstep(2, 8, float(cell).div(footprint)).toVar();
+            const shown = smoothstep(2, 8, float(cell).div(footprint)).mul(ground && o >= scannedFrom ? ground.share.oneMinus() : 1).toVar();
             If(shown.greaterThan(0), () =>
             {
                 const { value, slope } = valueNoise(detail.div(cell), detailPeriod / cell);
@@ -185,17 +192,20 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const sunHeight = dot(up, toSun).toVar();
         const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue))).toVar();
         surfaceGlow.assign(glow ?? vec3(0));
+        const laidOver = float(1).toVar();
         if (cover)
         {
             const laid = cover({ up, rise: direction.length(), footprint: mean, sunHeight, colour: land, sea });
             land.assign(laid.colour);
             bump.mulAssign(laid.smooth.oneMinus());
+            laidOver.assign(laid.smooth.oneMinus());
             surfaceGlow.addAssign(laid.glow);
         }
         // Open water lies flat, whatever the sea floor under it does, and so do frozen seas and lava.
         const slope = here.slope.mul(flat.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).toVar();
         if (floor) {lit.subAssign(floor.slope);}
+        if (ground) {lit.subAssign(fromSite(ground.slope.xy).add(siteUp(ground.slope.z)).mul(cover ? laidOver : 1));}
         lit.assign(lit.normalize());
         const living = alive ? livingWater({
             up, towards: positionWorld.normalize().negate(), depth: water.max(0), bed, slope: here.slope,

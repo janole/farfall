@@ -57,6 +57,7 @@ import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
 import { updateSite } from "./site-frame.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import { loadSoil } from "./soil.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
 import { updateSurroundings } from "./surroundings.ts";
@@ -719,6 +720,7 @@ async function prepare(): Promise<void>
     while (!groundShown() && performance.now() - start < groundWait);
     drawScene(0);
     startWarmUp();
+    if (features.scannedSoil) {loadSoil().catch(console.error);}
     if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · Esc lists the keys";}
 }
 await prepare();
