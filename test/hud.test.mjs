@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Quaternion, Vector3 } from "three/webgpu";
+
 import { createFrameTimes } from "../src/frame-times.ts";
+import { radarPart, throttlePart } from "../src/hud-columns.ts";
+import { headingPart } from "../src/hud-heading.ts";
 import { createHudLayer } from "../src/hud-layer.ts";
 import { hudModes } from "../src/hud-modes.ts";
 import { noticePart } from "../src/hud-notice.ts";
+import { readoutsPart } from "../src/hud-readouts.ts";
+import { scannerPart } from "../src/hud-scanner.ts";
+import { climbPart, statePart } from "../src/hud-state.ts";
 import { statusPart } from "../src/hud-status.ts";
+import { altitudePart, speedPart } from "../src/hud-tapes.ts";
 import { green } from "../src/looks.ts";
+import { hudSizeRange } from "../src/preferences.ts";
 import { hudSize } from "../src/stillpine/hud-canvas.ts";
 
 // The HUD's instruments on their canvas: how big they are in a window, what each mode shows, and
@@ -24,13 +33,23 @@ function fakeContext()
 }
 
 const vitals = { shield: 1, hull: 1, heat: 0.12 };
-const quiet = { mode: "full", now: 10_000, vitals, notice: { text: "", at: -Infinity } };
+const flight = {
+    speed: 312.4, limit: 1600, climb: -12, altitude: 1240, height: 900, heading: 357.3, near: 1, throttle: 0.6,
+    body: "Home", states: ["FA ON", "COMBAT", "LANDED"], boost: { charge: 0.4, cooling: false, active: true },
+};
+const contact = (id, x, y, z) => ({ route: { id }, position: new Vector3(x, y, z), distance: Math.hypot(x, y, z) });
+const scanner = {
+    contacts: [contact(1, 300, 4000, -800), contact(2, -9000, -9000, -20)], ship: new Vector3(), orientation: new Quaternion(), locked: 1,
+    place: { position: new Vector3(200, -500, -900), distance: 1050, caption: "SORANO · TOWN" },
+};
+const quiet = { mode: "full", now: 10_000, flight, scanner, vitals, notice: { text: "", at: -Infinity } };
+const instruments = [headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, readoutsPart, scannerPart, statusPart];
 const window = hudSize(1280, 720, 2);
 
-function setUp()
+function setUp(parts = [noticePart, statusPart])
 {
     const context = fakeContext();
-    const layer = createHudLayer(context, [noticePart, statusPart], green);
+    const layer = createHudLayer(context, parts, green);
     const show = (changes = {}, size = window) =>
     {
         context.calls.length = 0;
@@ -47,6 +66,7 @@ test("HUD units scale with the window, within limits", () =>
     assert.equal(hudSize(1600, 720, 1).unit, 0.8);
     assert.equal(hudSize(320, 240, 1).unit, 0.6);
     assert.equal(hudSize(6400, 3600, 1).unit, 2);
+    assert.deepEqual(hudSize(1600, 900, 1, 1.25), { width: 1280, height: 720, unit: 1.25, ratio: 1 });
 });
 
 test("each mode shows its parts, and notices show even with the HUD off", () =>
@@ -86,6 +106,84 @@ test("a part is wiped where it was before it is drawn again, and once when it go
     assert.deepEqual(wipes(show({ vitals: { ...vitals, hull: 0.4 } })), [box]);
     assert.deepEqual(show({ mode: "off" }).map(([name]) => name), ["resetTransform", "clearRect"]);
     assert.equal(show({ mode: "off" }).length, 0);
+});
+
+test("the full HUD shows every instrument, the minimal one two numbers, the scanner and the ship's state", () =>
+{
+    const { layer, show } = setUp(instruments);
+    const visible = changes =>
+    {
+        show(changes);
+        return Object.entries(layer.state()).filter(([, part]) => part.visible).map(([name]) => name);
+    };
+    assert.deepEqual(visible({}), ["heading", "speed", "altitude", "throttle", "radar", "state", "climb", "scanner", "status"]);
+    assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status"]);
+    assert.deepEqual(visible({ mode: "off" }), []);
+    const space = visible({ flight: { ...flight, near: 0, height: 2e6 } });
+    assert.ok(!space.includes("heading") && !space.includes("radar"));
+});
+
+test("flying straight and level draws nothing again, and a climb only what shows it", () =>
+{
+    const { layer, show } = setUp(instruments);
+    show();
+    assert.equal(show({ now: quiet.now + 5000, flight: { ...flight, speed: 312.401, heading: 357.3001 } }).length, 0);
+    layer.resetCounts();
+    show({ flight: { ...flight, altitude: 1250, height: 910 } });
+    const drawn = Object.entries(layer.state()).filter(([, part]) => part.draws > 0).map(([name]) => name);
+    assert.deepEqual(drawn, ["altitude", "radar", "climb"]);
+});
+
+test("every instrument stays in its box, and the boxes clear of each other", () =>
+{
+    const extremes = [{}, { throttle: 1 }, { throttle: -1 }, { height: 0 }, { altitude: -900 }];
+    for (const { name, create } of instruments)
+    {
+        const drawing = create();
+        const [left, top, right, bottom] = drawing.box;
+        const inside = (x, y) => { assert.ok(x >= left && x <= right && y >= top && y <= bottom, `${name} at ${x}, ${y}`); };
+        const pen = {
+            text: (value, x, y) => { inside(x, y - 6); inside(x, y + 6); },
+            line: build => { build(path); },
+            fill: build => { build(path); },
+        };
+        const path = {
+            moveTo: inside, lineTo: inside, closePath: () => {},
+            rect: (x, y, width, height) => { inside(x, y); inside(x + width, y + height); },
+            arc: (x, y, r) => { inside(x - r, y - r); inside(x + r, y + r); },
+            ellipse: (x, y, w, h) => { inside(x - w, y - h); inside(x + w, y + h); },
+        };
+        for (const mode of ["full", "minimal"])
+        {
+            for (const change of extremes)
+            {
+                if (drawing.read({ ...quiet, mode, flight: { ...flight, ...change } }) !== undefined) {drawing.draw(pen);}
+            }
+        }
+    }
+    // The state's lines reach towards the scanner, which the pilot rarely sees full; the others never meet.
+    for (const scale of [hudSizeRange.min, 100, hudSizeRange.max])
+    {
+        const { layer, show } = setUp(instruments);
+        show({}, hudSize(1280, 720, 2, scale / 100));
+        const boxes = Object.entries(layer.boxes(2)).filter(([name]) => name !== "state");
+        for (const [name, a] of boxes)
+        {
+            for (const [other, b] of boxes)
+            {
+                if (name !== other) {assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${name} and ${other} at ${scale} %`);}
+            }
+        }
+    }
+});
+
+test("a part that reaches into another's box is drawn again with it", () =>
+{
+    const at = (name, left) => ({ name, create: () => ({ origin: () => [left, 100], box: [0, 0, 50, 50], read: frame => String(frame[name]), draw: () => {} }) });
+    const { layer, show } = setUp([at("a", 0), at("b", 40), at("c", 200)]);
+    show({ a: 1, b: 1, c: 1 });
+    show({ a: 1, b: 2, c: 1 });
+    assert.deepEqual(Object.values(layer.state()).map(part => part.draws), [2, 2, 1]);
 });
 
 test("a new window size or look draws every part again", () =>

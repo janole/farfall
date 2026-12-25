@@ -4,11 +4,11 @@ import { test } from "node:test";
 import { hudModes, nextHudMode } from "../src/hud-modes.ts";
 import { loadPreferences, readPreferences, readVisit, savePreferences } from "../src/preferences.ts";
 
-const defaults = { planePitch: true, steering: "plane", hud: "full", pixels: 2 };
+const defaults = { planePitch: true, steering: "plane", hud: "full", hudSize: 100, pixels: 2 };
 
 test("stored settings come back as they were", () =>
 {
-    const chosen = { planePitch: false, steering: "classic", hud: "minimal", pixels: 1.5 };
+    const chosen = { planePitch: false, steering: "classic", hud: "minimal", hudSize: 110, pixels: 1.5 };
     assert.deepEqual(readPreferences(JSON.stringify(chosen)), chosen);
 });
 
@@ -22,13 +22,14 @@ test("missing or broken settings give the defaults, each on its own", () =>
     for (const text of [null, "", "null", "{", "5", "[]", "\"off\"", "{}"]) {assert.deepEqual(readPreferences(text), defaults, String(text));}
     assert.deepEqual(readPreferences("{\"planePitch\":\"no\",\"steering\":7,\"hud\":\"huge\",\"pixels\":\"1.5\"}"), defaults);
     for (const pixels of [0, -1, 0.4, 3, null, {}]) {assert.equal(readPreferences(JSON.stringify({ pixels })).pixels, 2);}
+    for (const hudSize of [0, 79, 500, "90"]) {assert.equal(readPreferences(JSON.stringify({ hudSize })).hudSize, 100);}
     assert.deepEqual(readPreferences("{\"hud\":\"off\",\"pixels\":99}"), { ...defaults, hud: "off" });
 });
 
-test("the address sets the HUD and the resolution limit, and nothing it can't read", () =>
+test("the address sets the HUD, its size and the resolution limit, and nothing it can't read", () =>
 {
-    assert.deepEqual(readVisit("?hud=off&pixels=1.25&renderer=webgl"), { hud: "off", pixels: 1.25 });
-    for (const search of ["", "?hud=&pixels=", "?hud=big&pixels=many", "?pixels=0", "?pixels=9"]) {assert.deepEqual(readVisit(search), {}, search);}
+    assert.deepEqual(readVisit("?hud=off&hudsize=90&pixels=1.25&renderer=webgl"), { hud: "off", hudSize: 90, pixels: 1.25 });
+    for (const search of ["", "?hud=&pixels=", "?hud=big&pixels=many", "?hudsize=200", "?pixels=0", "?pixels=9"]) {assert.deepEqual(readVisit(search), {}, search);}
 });
 
 /** Runs something with a stand-in for the browser's storage. */

@@ -19,7 +19,7 @@ import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, inter
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import { updateGiant } from "./giant.ts";
-import { announce, debugShown, drawHud, hudMode, hudState, resetHudState, setHud, startHud } from "./hud.ts";
+import { announce, debugShown, drawHud, hudMode, hudScale, hudState, resetHudState, setHud, setHudScale, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
 import type { IndustryStats } from "./industry/industry.ts";
@@ -495,6 +495,7 @@ startControls(canvas);
 const visit = readVisit(location.search);
 startHud(chooseHud);
 setHud(visit.hud ?? preferences.hud);
+setHudScale((visit.hudSize ?? preferences.hudSize) / 100);
 const backend = await startRenderer();
 setPixelLimit(visit.pixels ?? preferences.pixels);
 startScatter(backend);
@@ -520,6 +521,11 @@ const pause = startPause(canvas, createSettingsPanel({
     steering: { get: () => settings.steering, set: chooseSteering },
     view: shown(viewMode, chooseView),
     hud: shown(hudMode, chooseHud),
+    hudSize: shown(() => Math.round(hudScale() * 100), hudSize =>
+    {
+        setHudScale(hudSize / 100);
+        remember({ hudSize });
+    }),
     sun: shown(sunAngleNow, setSunAngle),
     pixels: shown(pixelLimit, pixels =>
     {

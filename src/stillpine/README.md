@@ -28,7 +28,7 @@ They are on their way to being a library of their own, so this folder follows tw
 | `menu.ts` | `src/menu.ts`, styles from `menu.css` | Works from a gamepad too (`press`); keeps its keys from the page behind it; lengths are in units the styles scale with the window; without the plates of Stillpine's sign look. |
 | `menu-rows.ts` | `src/menu-rows.ts` | None. |
 | `hud-pen.ts` | `src/hud-pen.ts` | The colours' roles, the dark edge's colour and the line ends come with the style, and the typeface is a list; fills have an edge as well; the edge keeps its thickness at any scale; text is centred on its height; can draw turned; without the fade and the patch behind instruments. |
-| `hud-canvas.ts` | `src/hud-canvas.ts` | Other limits on the scale, and no size chosen by the player. |
+| `hud-canvas.ts` | `src/hud-canvas.ts` | Other limits on the scale. |
 | `pointer-lock.ts` | `src/pointer-lock.ts` | None. |
 | `water-surface.ts` | `spectrumNormal`, `waterColour` and `reflectedSkyWeight` in `src/lake.ts` | As `ripples.ts`; waves can be scaled up for open sea, and the bank's height is an argument. |
 

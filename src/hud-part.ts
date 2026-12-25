@@ -1,12 +1,14 @@
+import type { FlightReadings } from "./hud-flight.ts";
 import type { HudMode } from "./hud-modes.ts";
+import type { ScannerView } from "./hud-scanner.ts";
 import type { HudPen } from "./looks.ts";
 import type { HudSize } from "./stillpine/hud-canvas.ts";
 import type { OwnVitals } from "./vitals.ts";
 
 // The one seam instruments with a fixed place on the HUD enter through. A part lives in its own
 // module, exports a `HudPart` and is listed once in src/hud.ts; src/hud-layer.ts places it and
-// redraws it only when what it shows has changed. Parts must not overlap: each one wipes its own
-// box before drawing. Marks that follow something in the world are not parts. Adapted from
+// redraws it only when what it shows has changed. Parts should not overlap: each one wipes its own
+// box before drawing, and whatever reaches into it is drawn again as well. Marks that follow something in the world are not parts. Adapted from
 // Stillpine's src/hud-part.ts (7853cb1) by the same author.
 
 /** What a part sees each frame. */
@@ -14,6 +16,9 @@ export interface HudFrame {
     mode: HudMode;
     /** The time in milliseconds, for what blinks or fades. */
     now: number;
+    flight: FlightReadings;
+    /** What the scanner has in view. */
+    scanner: ScannerView;
     vitals: Readonly<OwnVitals>;
     /** The latest notice and when it was given, on the same clock as `now`. */
     notice: { text: string; at: number };

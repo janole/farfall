@@ -1,7 +1,7 @@
 import type { Steering } from "./flight.ts";
 import type { HudMode } from "./hud-modes.ts";
 import { hudModes, readHudMode } from "./hud-modes.ts";
-import { limitedPixels, pixelsRange } from "./preferences.ts";
+import { hudSizeRange, limitedPixels, pixelsRange } from "./preferences.ts";
 import type { Row } from "./stillpine/menu-rows.ts";
 import { button, choiceRow, element, sliderRow, switchRow } from "./stillpine/menu-rows.ts";
 import type { ViewMode } from "./view.ts";
@@ -22,6 +22,8 @@ export interface GameSettings {
     steering: Setting<Steering>;
     view: Setting<ViewMode>;
     hud: Setting<HudMode>;
+    /** The instruments' size in percent. */
+    hudSize: Setting<number>;
     /** The sun's angle from overhead at the home planet's north pole, in degrees. */
     sun: Setting<number>;
     /** The most device pixels the picture is drawn with per CSS pixel. */
@@ -38,7 +40,7 @@ function note(text: string): HTMLElement
 }
 
 /** Builds the page; `refresh` shows the values again after the game or a key changed them. */
-export function createSettingsPanel({ planePitch, steering, view, hud, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
+export function createSettingsPanel({ planePitch, steering, view, hud, hudSize, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
 {
     const limitNote = note("");
     const pages: Record<string, (Row | HTMLElement)[]> = {
@@ -67,6 +69,7 @@ export function createSettingsPanel({ planePitch, steering, view, hud, sun, pixe
                 set: value => { hud.set(readHudMode(value) ?? "full"); },
                 picture: always,
             }),
+            sliderRow({ name: "hudsize", title: "Size", ...hudSizeRange, step: 5, text: value => `${value.toFixed(0)} %`, ...hudSize, picture: (): boolean => hud.get() !== "off" }),
         ],
         Picture: [
             sliderRow({ name: "sun", title: "Sun's angle", min: 0, max: 355, step: 5, text: value => `${value.toFixed(0)}°`, ...sun, picture: always }),
