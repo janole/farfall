@@ -165,7 +165,7 @@ export function heightAboveGround(position: WorldVec): number
 }
 
 /** The air's density relative to the ground's at a height, zero at the atmosphere's top. */
-function airDensity(height: number): number
+export function airDensity(height: number): number
 {
     if (height >= atmosphereTop) {return 0;}
     const top = Math.exp(-atmosphereTop / scaleHeight);

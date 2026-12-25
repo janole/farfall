@@ -14,6 +14,7 @@ import { scannerPart } from "../src/hud-scanner.ts";
 import { climbPart, statePart } from "../src/hud-state.ts";
 import { statusPart } from "../src/hud-status.ts";
 import { altitudePart, speedPart } from "../src/hud-tapes.ts";
+import { arcBottom, tripPart, tripWordPart } from "../src/hud-trip.ts";
 import { green } from "../src/looks.ts";
 import { hudSizeRange } from "../src/preferences.ts";
 import { hudSize } from "../src/stillpine/hud-canvas.ts";
@@ -25,7 +26,7 @@ import { hudSize } from "../src/stillpine/hud-canvas.ts";
 function fakeContext()
 {
     const calls = [];
-    const own = { calls, canvas: { width: 0, height: 0 } };
+    const own = { calls, canvas: { width: 0, height: 0 }, measureText: text => ({ width: text.length * 16 }) };
     return new Proxy(own, {
         get: (target, key) => key in target ? target[key] : (...args) => { calls.push([key, ...args]); },
         set: (target, key, value) => Reflect.set(target, key, value),
@@ -42,8 +43,15 @@ const scanner = {
     contacts: [contact(1, 300, 4000, -800), contact(2, -9000, -9000, -20)], ship: new Vector3(), orientation: new Quaternion(), locked: 1,
     place: { position: new Vector3(200, -500, -900), distance: 1050, caption: "SORANO · TOWN" },
 };
-const quiet = { mode: "full", now: 10_000, flight, scanner, vitals, notice: { text: "", at: -Infinity } };
-const instruments = [headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, readoutsPart, scannerPart, statusPart];
+const noTrip = { trip: null, word: null };
+const tripStep = (name, at, reached, age = Infinity) => ({ name, at, reached, age });
+const homeWay = { space: 150_000, air: 60_000, clouds: 2200 };
+/** Home's climb and landing and the Moon's, at a height. */
+const climbing = height => ({ kind: "climb", shown: 1, height, way: homeWay, steps: [["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000], ["Space", 150_000]].map(([name, at]) => tripStep(name, at, height >= at, 0.1)) });
+const landing = height => ({ kind: "landing", shown: 1, height, way: homeWay, steps: [["Approach", 1500], ["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000]].map(([name, at]) => tripStep(name, at, height <= at, 0.1)) });
+const moonClimb = height => ({ kind: "climb", shown: 1, height, way: { space: 42_500, air: null, clouds: null }, steps: [tripStep("Space", 42_500, height >= 42_500)] });
+const quiet = { mode: "full", now: 10_000, flight, scanner, trip: noTrip, calm: false, vitals, notice: { text: "", at: -Infinity } };
+const instruments = [headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, readoutsPart, scannerPart, statusPart, tripPart, tripWordPart];
 const window = hudSize(1280, 720, 2);
 
 function setUp(parts = [noticePart, statusPart])
@@ -136,13 +144,18 @@ test("flying straight and level draws nothing again, and a climb only what shows
 
 test("every instrument stays in its box, and the boxes clear of each other", () =>
 {
-    const extremes = [{}, { throttle: 1 }, { throttle: -1 }, { height: 0 }, { altitude: -900 }];
+    const trips = [0, 2300, 20_000, 150_000].flatMap(height => [climbing(height), landing(height), moonClimb(height)]);
+    const extremes = [
+        ...[{}, { throttle: 1 }, { throttle: -1 }, { height: 0 }, { altitude: -900 }].map(change => ({ flight: { ...flight, ...change } })),
+        ...trips.map(trip => ({ trip: { trip, word: { text: "Touchdown", age: 1 } } })),
+    ];
     for (const { name, create } of instruments)
     {
         const drawing = create();
         const [left, top, right, bottom] = drawing.box;
         const inside = (x, y) => { assert.ok(x >= left && x <= right && y >= top && y <= bottom, `${name} at ${x}, ${y}`); };
         const pen = {
+            measure: (value, size) => value.length * size * 0.62,
             text: (value, x, y) => { inside(x, y - 6); inside(x, y + 6); },
             line: build => { build(path); },
             fill: build => { build(path); },
@@ -157,7 +170,7 @@ test("every instrument stays in its box, and the boxes clear of each other", () 
         {
             for (const change of extremes)
             {
-                if (drawing.read({ ...quiet, mode, flight: { ...flight, ...change } }) !== undefined) {drawing.draw(pen);}
+                if (drawing.read({ ...quiet, mode, ...change }) !== undefined) {drawing.draw(pen);}
             }
         }
     }
@@ -165,7 +178,7 @@ test("every instrument stays in its box, and the boxes clear of each other", () 
     for (const scale of [hudSizeRange.min, 100, hudSizeRange.max])
     {
         const { layer, show } = setUp(instruments);
-        show({}, hudSize(1280, 720, 2, scale / 100));
+        show({ trip: { trip: climbing(5000), word: { text: "Liftoff", age: 1 } } }, hudSize(1280, 720, 2, scale / 100));
         const boxes = Object.entries(layer.boxes(2)).filter(([name]) => name !== "state");
         for (const [name, a] of boxes)
         {
@@ -219,6 +232,41 @@ test("a notice holds, fades and goes", () =>
     assert.ok(at(1900) > 0);
     at(2200);
     assert.equal(layer.state().notice.visible, false);
+});
+
+test("the arc is for the full HUD, the word also for the minimal one, and a notice makes way", () =>
+{
+    const { layer, show } = setUp([tripPart, tripWordPart, noticePart]);
+    const trip = { trip: climbing(5000), word: { text: "Liftoff", age: 1 } };
+    const notice = { text: "CRUISE DRIVE", at: quiet.now };
+    const seen = hudModes.map(mode =>
+    {
+        show({ mode, trip, notice });
+        return Object.keys(layer.boxes(2)).join(" ");
+    });
+    assert.deepEqual(seen, ["trip tripWord notice", "tripWord notice", "notice"]);
+    show({ trip, notice });
+    const { unit } = window;
+    assert.ok(layer.boxes(2).notice.top >= Math.floor(arcBottom * unit) - 1);
+    show({ notice });
+    assert.ok(layer.boxes(2).notice.top < arcBottom * unit);
+});
+
+test("the arc draws again only when the ship has moved along it, and its rings stay away with less motion", () =>
+{
+    const { layer, show } = setUp([tripPart]);
+    const at = (height, calm = false, age = Infinity) =>
+    {
+        const trip = climbing(height);
+        show({ calm, trip: { trip: { ...trip, steps: trip.steps.map(step => ({ ...step, age })) }, word: null } });
+        return layer.state().trip.draws;
+    };
+    assert.equal(at(5000), 1);
+    assert.equal(at(5000.4), 1);
+    assert.equal(at(5100), 2);
+    assert.equal(at(5100, false, 0.3), 3);
+    assert.equal(at(5100, true, 0.3), 4);
+    assert.equal(at(5100, true, 0.6), 4);
 });
 
 test("frame times give a mean and the slow ones, and start afresh", () =>

@@ -70,7 +70,7 @@ const radius = home.radius;
 /** Where the weather is read from the noise: 3.5 km above the radius, in radii. */
 const middle = 1 + 3500 / radius;
 /** The volume's floor and ceiling above the radius, in metres: no cloud reaches below or above. */
-const floorHeight = 2300;
+export const cloudFloor = 2300;
 const ceilingHeight = 8000;
 /** How much light a full cloud stops per metre; about 80 m of sight inside one. */
 const extinction = 0.012;
@@ -245,7 +245,7 @@ export const weatherPicture = Fn(() =>
     // A finer octave on top, a few km across, so towers stand apart at their own heights.
     const turrets = sample(point.yzx.add(vec3(blown, 0, 0)), 19).w.sub(0.5).mul(0.7);
     const column = columnHeights(cover, clamp(broad.add(turrets), 0, 1));
-    return vec4(cover.mul(coverScale).add(0.5), vec2(column.base, column.top).sub(floorHeight).div(ceilingHeight - floorHeight), 1);
+    return vec4(cover.mul(coverScale).add(0.5), vec2(column.base, column.top).sub(cloudFloor).div(ceilingHeight - cloudFloor), 1);
 })();
 
 /** A column of cloud: its base and top above the radius and how far a point is inside it sideways, all in metres. */
@@ -274,7 +274,7 @@ function columnAt(point: Vec3): Column
     const at = mapSpot(point);
     // An explicit level, so the lookup is allowed inside loops and branches.
     const stored = texture(weatherMap.texture, at).level(float(0)).toVar();
-    const heights = stored.yz.mul(ceilingHeight - floorHeight).add(floorHeight).toVar();
+    const heights = stored.yz.mul(ceilingHeight - cloudFloor).add(cloudFloor).toVar();
     return { base: heights.x, top: heights.y, reach: stored.x.sub(0.5).mul(reachPerCover / coverScale).add(spread * reachPerCover).toVar() };
 }
 
@@ -417,7 +417,7 @@ const deepestStep = 0.6;
 /** How much of the cloud's extinction dims the sunlight inside it: the rest is scattered on, not lost. */
 const sunDimming = 0.5;
 /** The volume's floor and ceiling from the centre, in radii. */
-const floorRadius = 1 + floorHeight / radius;
+const floorRadius = 1 + cloudFloor / radius;
 const ceilingRadius = 1 + ceilingHeight / radius;
 
 /** The first stretch of a ray from the camera through the clouds' volume, in radii; no cloud unless `any`. */
@@ -708,7 +708,7 @@ export function cloudShadow(point: Vec3, sun: Vec3): Float
     // The column's middle carved by the shape there, softer the lower the sun; thin columns let more through.
     const cloud = densityAt(above.normalize().mul(column.base.add(thickness.mul(0.5)).div(radius).add(1)), column, float(400).div(max(b.div(point.length()), 0.15)), float(20), null).mul(smoothstep(0, 900, thickness).mul(0.6).add(0.4));
     // None above the clouds' floor or with the sun below the horizon.
-    const below = float(1).sub(smoothstep(1 + (floorHeight - 800) / radius, shadowHeight, point.length())).mul(smoothstep(-0.05, 0.1, b.div(point.length())));
+    const below = float(1).sub(smoothstep(1 + (cloudFloor - 800) / radius, shadowHeight, point.length())).mul(smoothstep(-0.05, 0.1, b.div(point.length())));
     return float(1).sub(cloud.mul(below).mul(0.6));
 }
 
