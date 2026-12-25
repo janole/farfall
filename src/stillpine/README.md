@@ -21,7 +21,7 @@ They are on their way to being a library of their own, so this folder follows tw
 | `tree-textures.ts` | `src/tree-textures.ts` | The bark's size is an argument. |
 | `leaf-light.ts` | `src/foliage.ts` | The normal and the light let through are nodes, for objects turned in the shader and meshes with wood in them. |
 | `floor-shape.ts` | `src/floor-shape.ts` | Only grass and bilberry; blades per clump are an argument, and clumps are laid out into patches. |
-| `duff.ts` | `duff` and `moss` in `src/floor.ts` | Takes the place, the wetness and the colours as arguments and gives back a colour and a slope. |
+| `duff.ts` | `duff` and `moss` in `src/floor.ts` | Takes the place, the wetness and the colours as arguments and gives back a colour and a slope; fallen broad leaves are new. |
 | `spectrum.ts` | `src/spectrum.ts` | Without the hand-placed waves it replaced. |
 | `ripples.ts` | `src/ripples.ts` | Takes the pixel's footprint instead of asking for derivatives, so it can run inside a branch. |
 | `water-optics.ts` | `src/water-optics.ts`, `src/water.ts` | Works on a known depth and gives back its parts, for a lit material to put together. |

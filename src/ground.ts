@@ -148,13 +148,13 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
             down: siteVector(dFdy(positionWorld)).toVar(),
         };
-        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), tint: climate.w.sub(moisture.sub(0.75).mul(0.4)).clamp(0, 1), moisture, footprint, mean, away: positionWorld.length(), detail, ...site });
+        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), broad, tint: climate.w.sub(moisture.sub(0.75).mul(0.4)).clamp(0, 1), moisture, footprint, mean, at: positionWorld, detail, ...site });
         if (floor) {colour.assign(mix(colour.mul(floor.crowned), floor.colour, floor.share));}
 
         const bump = vec3(0).toVar();
@@ -212,6 +212,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         {
             // Near the ground its shaded side gets some of the sky's light back, more of it under trees.
             const near = smoothstep(0.5, 0.1, footprint).mul(0.4);
+            surfaceGlow.addAssign(land.mul(floor.glow));
             surfaceGlow.addAssign(land.mul(floor.share.max(near)).mul(underLeaves).mul(smoothstep(-0.08, 0.3, sunHeight)).mul(sea.oneMinus()));
         }
         const normal = cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize().toVar();
