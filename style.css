@@ -27,9 +27,9 @@ canvas:focus {
 }
 .instructions {
     position: absolute;
-    bottom: 3%;
-    inset-inline: 0;
-    text-align: center;
+    /* Under the Menu button. */
+    top: calc(46 * var(--u));
+    left: calc(20 * var(--u));
     color: #dfe8ff;
     font:
         500 clamp(10px, 1.8vmin, 16px)/1.5 system-ui,
@@ -38,14 +38,13 @@ canvas:focus {
 }
 .instructions > span {
     display: table;
-    margin: 2px auto;
     padding: 1px 8px;
     background: rgb(5 6 12 / 80%);
 }
 #debug {
     position: absolute;
-    /* Below the Menu button. */
-    top: calc(40 * var(--u));
+    /* Below the Menu button and the hint. */
+    top: calc(52 * var(--u) + 28px);
     left: 2%;
     margin: 0;
     padding: 4px 10px;

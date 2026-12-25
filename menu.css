@@ -418,6 +418,14 @@ main {
     background: var(--board);
 }
 
+/* In the new looks the button is in the ink of their other texts. */
+[data-look]:not([data-look="green"]) .open-menu {
+    color: var(--ink);
+}
+[data-look]:not([data-look="green"]) .open-menu:hover {
+    color: var(--main);
+}
+
 /* What sets a look's menu apart beyond its colours and typeface (src/looks.ts); Green is the plain
    menu above. */
 [data-look="hologram"] .menu .panel {
