@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 
-// Reads just enough of a woff2 file for the tests: which characters it has and how wide they are.
+// Reads just enough of a woff2 file for the tests: which characters it has and how wide a browser sets them.
 
 const knownTags = ["cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep"];
 
@@ -56,19 +56,42 @@ function readGlyphs(cmap)
     return glyphs;
 }
 
-/** A typeface file: whether it has a character, and how wide a text is at size 1. */
+/** The glyphs a typeface calls combining marks, which browsers give no width of their own, whatever the file says. */
+function readMarks(gdef)
+{
+    const marks = new Set();
+    const at = gdef?.readUInt16BE(4) ?? 0;
+    if (at === 0) {return marks;}
+    const classes = gdef.subarray(at);
+    if (classes.readUInt16BE(0) === 1)
+    {
+        for (let i = 0; i < classes.readUInt16BE(4); i++) {if (classes.readUInt16BE(6 + 2 * i) === 3) {marks.add(classes.readUInt16BE(2) + i);}}
+        return marks;
+    }
+    for (let i = 0; i < classes.readUInt16BE(2); i++)
+    {
+        const [first, last, kind] = [4, 6, 8].map(offset => classes.readUInt16BE(offset + 6 * i));
+        for (let glyph = first; kind === 3 && glyph <= last; glyph++) {marks.add(glyph);}
+    }
+    return marks;
+}
+
+/** A typeface file: its characters, whether it has a character, and how wide a text is at size 1. */
 export function readTypeface(url)
 {
-    const { cmap, head, hhea, hmtx } = readTables(readFileSync(new URL(url)));
+    const { cmap, head, hhea, hmtx, GDEF } = readTables(readFileSync(new URL(url)));
     const glyphs = readGlyphs(cmap.data);
+    const marks = readMarks(GDEF?.data);
     const perEm = head.data.readUInt16BE(18);
     const measured = hhea.data.readUInt16BE(34);
     const advance = glyph =>
     {
+        if (marks.has(glyph)) {return 0;}
         const i = Math.min(glyph, measured - 1);
         return hmtx.data.readUInt16BE(hmtx.changed ? 1 + 2 * i : 4 * i) / perEm;
     };
     return {
+        signs: [...glyphs.keys()],
         has: sign => glyphs.has(sign),
         width: text => Array.from(text).reduce((sum, sign) => sum + (glyphs.has(sign) ? advance(glyphs.get(sign)) : 1), 0),
     };
