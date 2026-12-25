@@ -1,3 +1,4 @@
+import type { Answered, Numbered } from "../ask-worker.ts";
 import type { WorksMesh } from "../industry/works.ts";
 import { buildWorks } from "../industry/works.ts";
 import { planets } from "../system.ts";
@@ -46,9 +47,6 @@ export interface PlaceAnswers {
     works: WorksMesh;
 }
 
-/** A question on its way; `id` comes back with the answer. */
-export type PlaceQuery = PlaceQuestion & { id: number };
-
 function answer(question: PlaceQuestion): PlaceAnswers[keyof PlaceAnswers]
 {
     const terrain = planets[question.body]?.terrain;
@@ -70,10 +68,10 @@ function answer(question: PlaceQuestion): PlaceAnswers[keyof PlaceAnswers]
     return { name: padName(terrain, site), position: { x: x * r, y: y * r, z: z * r }, radius };
 }
 
-addEventListener("message", ({ data }: MessageEvent<PlaceQuery>) =>
+addEventListener("message", ({ data }: MessageEvent<Numbered<PlaceQuestion>>) =>
 {
     const found = answer(data);
     // A mesh is handed over rather than copied.
     const buffers = "indices" in found ? [found.position, found.normal, found.uv, found.tint, found.look, found.indices].map(({ buffer }) => buffer as ArrayBuffer) : [];
-    postMessage({ id: data.id, answer: found }, { transfer: buffers });
+    postMessage({ id: data.id, answer: found } satisfies Answered<PlaceAnswers[keyof PlaceAnswers]>, { transfer: buffers });
 });
