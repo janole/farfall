@@ -4,6 +4,8 @@ import { showCockpit } from "./cockpit.ts";
 import { features } from "./features.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
 import { boostMeter, heightAboveGround, isLanded, referenceBody, shipTopSpeed } from "./flight.ts";
+import type { FrameTimes } from "./frame-times.ts";
+import { createFrameTimes } from "./frame-times.ts";
 import { drawLead } from "./hud-lead.ts";
 import type { LockView } from "./hud-lock.ts";
 import { drawLock } from "./hud-lock.ts";
@@ -469,8 +471,29 @@ function drawContact({ position, kind, distance, span }: Contact, s: number, ful
     write(`${kind.toUpperCase()}  ${range.value} ${range.unit}`, px, py + 16 * s, { role, size: 13 * s, align: "center" });
 }
 
+const times = createFrameTimes();
+
+/** For the checks: the mode and the main-thread time per frame since the last reset. */
+export function hudState(): { mode: HudMode } & FrameTimes
+{
+    return { mode, ...times.read() };
+}
+
+/** Starts hudState's times afresh. */
+export function resetHudState(): void
+{
+    times.reset();
+}
+
 /** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron. */
 export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null): void
+{
+    const started = performance.now();
+    draw(ship, throttle, settings, contacts, lock, places);
+    times.add(performance.now() - started);
+}
+
+function draw(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null): void
 {
     showCockpit(viewMode() === "cockpit" && mode !== "off");
     beginHud();
