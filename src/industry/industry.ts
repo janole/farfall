@@ -15,6 +15,7 @@ import { askForShadows, shadowLayer } from "../shadows.ts";
 import { daylight } from "../surroundings.ts";
 import type { Planet } from "../system.ts";
 import { relative } from "../system.ts";
+import { ready } from "../warm-up.ts";
 import type { Body, WorldVec } from "../world.ts";
 import { addBody, removeBody } from "../world.ts";
 import { makeCastMaterial, makeWorksMaterial, updateLook } from "./look.ts";
@@ -255,12 +256,12 @@ export function updateIndustry(): void
         const whole = each.near !== null && away < full.shown;
         const seen = shown && away < drawnWithin;
         const casts = seen && away < each.site.radius + castsWithin;
-        if (each.near) {each.near.mesh.visible = seen && whole;}
-        if (each.far) {each.far.mesh.visible = seen && !whole;}
+        if (each.near) {each.near.mesh.visible = seen && whole && ready(each.near.mesh);}
+        if (each.far) {each.far.mesh.visible = seen && !whole && ready(each.far.mesh);}
         if (each.cast) {each.cast.mesh.visible = casts;}
-        if (each.lamps) {each.lamps.mesh.visible = seen;}
-        if (each.plumes) {each.plumes.mesh.visible = seen;}
-        if (each.marks) {each.marks.mesh.visible = seen;}
+        if (each.lamps) {each.lamps.mesh.visible = seen && ready(each.lamps.mesh);}
+        if (each.plumes) {each.plumes.mesh.visible = seen && ready(each.plumes.mesh);}
+        if (each.marks) {each.marks.mesh.visible = seen && ready(each.marks.mesh);}
         if (casts && each.cast) {askForShadows();}
     }
 }

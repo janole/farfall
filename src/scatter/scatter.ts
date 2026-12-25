@@ -8,6 +8,7 @@ import type { Backend } from "../renderer.ts";
 import { scene, viewFrustum } from "../renderer.ts";
 import { askForShadows, shadowLayer } from "../shadows.ts";
 import { groundHeight, relative } from "../system.ts";
+import { ready } from "../warm-up.ts";
 import { setStone } from "./look.ts";
 import { makeCpuPicker } from "./pick-cpu.ts";
 import { makeGpuPicker } from "./pick-gpu.ts";
@@ -29,7 +30,7 @@ import { makeUndergrowthLook } from "./undergrowth-look.ts";
 
 /** What the scatter has loaded, for the checks. */
 export interface ScatterStats {
-    /** Objects and tiles loaded, and tiles still to come. */
+    /** Objects and tiles loaded, and tiles and shaders still to come. */
     objects: number;
     tiles: number;
     waiting: number;
@@ -57,8 +58,10 @@ let picker: Picker | null = null;
 let frame = 0;
 let shown = true;
 const meshes: Mesh[] = [];
-/** Meshes that have been drawn; each is once even without objects, so its shader is compiled at the start and not in flight. */
-const compiled = new Set<Mesh>();
+/** The frame from which every mesh but the shadow casters could be drawn; their shaders are compiled from the start on. */
+let readyFrom = Infinity;
+/** Shadow casters that have been drawn; each is once even without objects, one a frame, so their shaders aren't all compiled in the same one. */
+const cast = new Set<Mesh>();
 const listTriangles: number[] = [];
 
 /** Makes what draws the scatter; call once the renderer has started. */
@@ -99,12 +102,25 @@ function load(into: Picker, data: TileData): void
     into.load(page, data.objects);
 }
 
+function unready(): number
+{
+    return meshes.filter(mesh => !mesh.castShadow && !ready(mesh)).length;
+}
+
 function showMeshes(from: Picker, any: boolean, shadows: boolean): void
 {
+    let first = true;
     for (const [list, mesh] of meshes.entries())
     {
-        mesh.visible = any && (!compiled.has(mesh) || from.mayDraw(list));
-        if (mesh.visible && (shadows || !mesh.castShadow)) {compiled.add(mesh);}
+        if (!mesh.castShadow || cast.has(mesh))
+        {
+            mesh.visible = any && from.mayDraw(list);
+            continue;
+        }
+        mesh.visible = any && shadows && first;
+        if (!mesh.visible) {continue;}
+        first = false;
+        cast.add(mesh);
     }
 }
 
@@ -119,6 +135,8 @@ export function updateScatter(): void
     for (const data of arrived.splice(0)) {load(picker, data);}
     for (const tile of store.ask()) {requestTile(tile);}
 
+    if (readyFrom === Infinity && unready() === 0) {readyFrom = frame;}
+    const drawn = shown && readyFrom <= frame;
     pages.fill(0);
     let used = 0;
     let nearest = Infinity;
@@ -126,15 +144,15 @@ export function updateScatter(): void
     {
         if (page === null) {continue;}
         const [x, y, z] = [origin.x - at.x, origin.y - at.y, origin.z - at.z];
-        pages.set([x, y, z, shown ? Math.min(1, (frame - since + 1) / growFrames) : 0], page * 4);
+        pages.set([x, y, z, drawn ? Math.min(1, (frame - Math.max(since, readyFrom) + 1) / growFrames) : 0], page * 4);
         used = Math.max(used, page + 1);
         nearest = Math.min(nearest, Math.hypot(x, y, z) - (reach[page] ?? 0));
     }
     setStone(body.terrain.kind);
-    const shadows = features.groundShadows && shown && nearest < castsWithin;
+    const shadows = features.groundShadows && drawn && nearest < castsWithin;
     if (shadows) {askForShadows();}
     picker.pick({ pages, used, frustum: viewFrustum(frustum), reach, shadows });
-    showMeshes(picker, shown && used > 0, shadows);
+    showMeshes(picker, drawn && used > 0, shadows);
 }
 
 /** Shows or hides everything scattered, for comparing frame times. */
@@ -152,7 +170,7 @@ export async function scatterStats(): Promise<ScatterStats>
     return {
         objects: [...store.tiles.values()].reduce((sum, { count }) => sum + count, 0),
         tiles: store.tiles.size,
-        waiting: picker ? store.missing() : 0,
+        waiting: picker ? store.missing() + unready() : 0,
         meanBuildMs: built.mean,
         worstBuildMs: built.worst,
         drawn: took(),

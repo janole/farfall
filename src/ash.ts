@@ -13,6 +13,7 @@ import type { Planet } from "./system.ts";
 import { relative } from "./system.ts";
 import type { Terrain } from "./terrain.ts";
 import { random, riftAt, surfaceAt } from "./terrain.ts";
+import { ready } from "./warm-up.ts";
 import type { Body } from "./world.ts";
 import { addBody, removeBody } from "./world.ts";
 
@@ -93,6 +94,7 @@ function makeVent(planet: Planet, n: number): Vent | null
     const up = new Vector3(x, y, z);
     mesh.userData = { up };
     mesh.renderOrder = 3;
+    mesh.visible = false;
     scene.add(mesh);
     return { planet, mesh, up, body: addBody(mesh, { x: position.x + x * r, y: position.y + y * r, z: position.z + z * r }) };
 }
@@ -128,7 +130,7 @@ export function updateAsh(): void
         const [a, b, c] = spotAt(n);
         const away = Math.hypot(x - a * planet.radius, y - b * planet.radius, z - c * planet.radius);
         const vent = vents.get(n);
-        if (vent) {vent.mesh.visible = away < drawnWithin;}
+        if (vent) {vent.mesh.visible = away < drawnWithin && ready(vent.mesh);}
         else if (vent === undefined && away < Math.min(drawnWithin, nearest)) {[missing, nearest] = [n, away];}
     }
     if (missing >= 0) {vents.set(missing, makeVent(planet, missing));}

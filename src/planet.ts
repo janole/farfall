@@ -10,9 +10,10 @@ import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
 import { scene, viewFrustum } from "./renderer.ts";
 import { groundCover } from "./settlements/ground-cover.ts";
 import type { Planet } from "./system.ts";
-import { landable, relative } from "./system.ts";
+import { home, landable, relative } from "./system.ts";
 import type { PatchData } from "./terrain.ts";
 import { patchIndices, patchTriangles } from "./terrain.ts";
+import { ready } from "./warm-up.ts";
 import type { Body, WorldVec } from "./world.ts";
 import { addBody, removeBody } from "./world.ts";
 
@@ -28,6 +29,10 @@ import { addBody, removeBody } from "./world.ts";
 // taking back its children, the two cross-fade over a few frames instead of popping: each pixel
 // shows one or the other by a fixed threshold, so nothing shows through. Patches that come into
 // view with nothing before them show at once.
+//
+// A planet's shaders are compiled in the background once it has its first patch, those of what is in
+// view first. Until then it isn't drawn, but for the home planet, which is in view from the first
+// frame and held up for, and patches replace each other without a cross-fade.
 
 /** What the planets drew in the last frame, and the worst so far. */
 export interface PlanetStats {
@@ -42,6 +47,7 @@ export interface PlanetStats {
     meanBuildMs: number;
     worstBuildMs: number;
     cached: number;
+    /** Patches still to come, and planets in view whose shaders are. */
     waiting: number;
 }
 
@@ -80,6 +86,8 @@ const grounds = landable.map(body => makeGround(body.terrain, groundCover(body))
 const trees = landable.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
 const waiting = new Set<string>();
+/** Planets whose ground can't be drawn yet. */
+const unready = new Set<Planet>();
 const arrived: PatchData[] = [];
 const sight = new Map<QuadNode, Sight>();
 /** The camera relative to the centre of the planet being surveyed. */
@@ -145,6 +153,8 @@ function store(data: PatchData): void
     mesh.visible = false;
     mesh.receiveShadow = features.groundShadows;
     scene.add(mesh);
+    if (planet !== home && !ready(mesh, ground.solid, "later")) {unready.add(planet);}
+    ready(mesh, ground.fading, "later");
     const centre = planet.position;
     const [x, y, z] = [centre.x + data.origin[0], centre.y + data.origin[1], centre.z + data.origin[2]];
     patches.set(data.key, { key: data.key, mesh, ground, body: addBody(mesh, { x, y, z }), level: level(data.key), used: frame, fadeStart: -Infinity });
@@ -220,7 +230,7 @@ function crossFade(before: Patch[]): void
     for (const patch of drawn)
     {
         if (was.has(patch)) {continue;}
-        const replaced = gone.filter(old => overlaps(old.key, patch.key));
+        const replaced = !ready(patch.mesh, patch.ground.fading, "now") ? [] : gone.filter(old => overlaps(old.key, patch.key));
         patch.fadeStart = replaced.length > 0 ? frame : -Infinity;
         for (const old of replaced)
         {
@@ -279,14 +289,19 @@ export function updatePlanet(): void
     stats.holes = 0;
     for (const { roots } of trees) {for (const root of roots) {emit(root);}}
     crossFade(before);
-    for (const patch of [...drawn, ...leaving]) {patch.mesh.visible = true;}
+    for (const patch of [...drawn, ...leaving])
+    {
+        const planet = bodyOf(patch.key);
+        if (unready.has(planet) && ready(patch.mesh, patch.ground.solid, "now")) {unready.delete(planet);}
+        patch.mesh.visible = !unready.has(planet);
+    }
 
     stats.patches = drawn.length + leaving.length;
     stats.triangles = stats.patches * patchTriangles;
     stats.peakPatches = Math.max(stats.peakPatches, stats.patches);
     stats.peakTriangles = Math.max(stats.peakTriangles, stats.triangles);
     stats.cached = patches.size;
-    stats.waiting = waiting.size;
+    stats.waiting = waiting.size + new Set(drawn.map(({ key }) => bodyOf(key)).filter(planet => unready.has(planet))).size;
     evict();
 }
 

@@ -10,6 +10,7 @@ import { valueNoise } from "./pixel-noise.ts";
 import { scene } from "./renderer.ts";
 import { giant, relative, rings, sun } from "./system.ts";
 import { random, smoothstep as smooth } from "./terrain.ts";
+import { ready } from "./warm-up.ts";
 import { addBody } from "./world.ts";
 
 // The ringed gas giant, the `outerWorlds` feature's. It has no ground and no quadtree: a sphere
@@ -231,7 +232,7 @@ function placeBlocks(place: Vector3): void
         return;
     }
     blockMesh ??= buildBlocks();
-    blockMesh.visible = true;
+    blockMesh.visible = ready(blockMesh);
     blockMesh.count = Math.round(blockCount * band.dense[1]);
     const along = place.dot(toSun.value);
     const shaded = along < 0 && Math.sqrt(place.lengthSq() - along * along) < cloudRadius;
@@ -250,8 +251,12 @@ const axis = new Vector3(...giant.terrain.axis);
 const stance = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);
 const upright = stance.clone().invert();
 
+/** The clouds and the rings. */
+const parts: Mesh[] = [];
+
 function place(mesh: Mesh): void
 {
+    parts.push(mesh);
     mesh.quaternion.copy(stance);
     mesh.scale.setScalar(cloudRadius);
     scene.add(mesh);
@@ -281,5 +286,6 @@ export function updateGiant(): void
     eyeAt.value.copy(place).divideScalar(cloudRadius);
     const light = relative(giant, sun.position);
     toSun.value.set(light.x, light.y, light.z).normalize().applyQuaternion(upright);
+    for (const mesh of parts) {mesh.visible = ready(mesh);}
     if (features.outerWorlds) {placeBlocks(place);}
 }

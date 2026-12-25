@@ -171,26 +171,27 @@ disc.frustumCulled = false;
 disc.renderOrder = 2;
 scene.add(disc);
 
-/** Haze and the sun's shadow for every lit object, with the clouds' shadow where there are clouds; the scene's fog node. */
-function haze(clouds: boolean): Node<"vec4">
-{
-    return Fn(() =>
-    {
-        const offset = positionWorld.div(planetRadius);
-        const distance = offset.length();
-        const direction = offset.div(distance);
-        const ground = eyeAt.add(offset);
-        const reaching = sunReaching(ground);
-        const sunlit = mix(vec3(shadowFloor), vec3(1), reaching).mul(mix(float(nightLift), float(1), reaching.dot(vec3(1 / 3))));
-        const shade = clouds ? sunlit.mul(cloudShadow(ground, sunDirection)) : sunlit;
-        const { light, through } = airTo(direction, distance);
-        // A screen blend: as if ground and haze went through the same exposure curve, so bright ground doesn't clip.
-        const veil = exposed(light);
-        return vec4(output.rgb.mul(shade).mul(through).mul(vec3(1).sub(veil)).add(veil), output.a);
-    })();
-}
+/** Whether there are clouds to cast a shadow, 1 or 0. */
+const cloudy = uniform(0).setGroup(renderGroup);
 
-const hazes = { clear: haze(false), cloudy: haze(true) };
+// Haze and the sun's shadow for every lit object, with the clouds' shadow where there are clouds;
+// the scene's fog node. One for every sky, as another one has every shader in the scene compiled again.
+const haze = Fn(() =>
+{
+    const offset = positionWorld.div(planetRadius);
+    const distance = offset.length();
+    const direction = offset.div(distance);
+    const ground = eyeAt.add(offset);
+    const reaching = sunReaching(ground);
+    const sunlit = mix(vec3(shadowFloor), vec3(1), reaching).mul(mix(float(nightLift), float(1), reaching.dot(vec3(1 / 3))));
+    const shade = sunlit.toVar();
+    If(cloudy.greaterThan(0), () => { shade.mulAssign(cloudShadow(ground, sunDirection)); });
+    const { light, through } = airTo(direction, distance);
+    // A screen blend: as if ground and haze went through the same exposure curve, so bright ground doesn't clip.
+    const veil = exposed(light);
+    return vec4(output.rgb.mul(shade).mul(through).mul(vec3(1).sub(veil)).add(veil), output.a);
+})();
+
 // The plain sky is for the debug view without dither.
 const skies = { dithered: skyColour(true), plain: skyColour(false) };
 let cloudDebug: CloudDebug = "off";
@@ -209,9 +210,10 @@ let skyBody: Planet = home;
 function applySky(): void
 {
     shell.visible = atmosphereOn;
+    cloudy.value = cloudsDrawn() ? 1 : 0;
     skyMaterial.colorNode = cloudsDrawn() && cloudDebug === "nodither" ? skies.plain : skies.dithered;
     skyMaterial.needsUpdate = true;
-    Object.assign(scene, { fogNode: atmosphereOn ? (cloudsDrawn() ? hazes.cloudy : hazes.clear) : null });
+    Object.assign(scene, { fogNode: atmosphereOn ? haze : null });
 }
 
 // Loads a body's air into the shaders' uniforms, in units of its radius, and moves the shell there.
