@@ -6,6 +6,7 @@ import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import type { Planet } from "./system.ts";
 import { relative, sun } from "./system.ts";
+import type { SurfaceKind } from "./terrain.ts";
 import type { WorldVec } from "./world.ts";
 
 // One analytical environment map for the fleet. Only ships sample it, so it costs no scene
@@ -32,6 +33,16 @@ headlight.position.set(0, 0, -5);
 headlight.target.position.set(0, 0, -100);
 const headlightPower = 8000;
 
+/** What the hull mirrors by kind of body: the ground below and the sky by day. */
+const reflected: Record<SurfaceKind, { below: Role; above: Role }> = {
+    earth: { below: "seaSky", above: "shipSky" },
+    moon: { below: "moonHighland", above: "shipSky" },
+    desert: { below: "desertSand", above: "desertDust" },
+    ice: { below: "iceSheet", above: "shipSky" },
+    volcanic: { below: "basaltPale", above: "sulphur" },
+    gas: { below: "giantCream", above: "spaceFill" },
+};
+
 /** Refreshes the reflected colours when the local horizon, sunlight or atmosphere changes. */
 export function updateShipLight(body: Planet, position: WorldVec, air: boolean): void
 {
@@ -54,10 +65,9 @@ export function updateShipLight(body: Planet, position: WorldVec, air: boolean):
     headlight.intensity = headlightPower * (1 - MathUtils.smoothstep(elevation, -0.15, 0.05));
     const atmosphere = air && body.atmosphere;
     const haze = atmosphere ? 1 - MathUtils.smoothstep(distance - body.radius, 0, atmosphere.top * 0.6) : 0;
-    const desert = body.terrain.kind === "desert";
-    const surface = desert ? "desertSand" : body.terrain.kind === "moon" ? "moonHighland" : "seaSky";
-    sky.value.set(color("spaceFill")).lerp(new Color(color(desert ? "desertDust" : "shipSky")), haze * day);
-    ground.value.set(color(surface));
+    const { below, above } = reflected[body.terrain.kind];
+    sky.value.set(color("spaceFill")).lerp(new Color(color(above)), haze * day);
+    ground.value.set(color(below));
     if (body.terrain.kind === "earth") {ground.value.lerp(new Color(color("grassland")), haze * 0.7);}
     ground.value.multiplyScalar(radius * day * 0.6);
     limb.value.set(color("cloudGold")).lerp(new Color(color("cloud")), MathUtils.smoothstep(elevation, 0, 0.4))

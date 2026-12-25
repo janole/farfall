@@ -4,8 +4,8 @@ import { test } from "node:test";
 import { slopeAcross } from "../src/settlements/habitability.ts";
 import { settlementsOf } from "../src/settlements/settled.ts";
 import { makeSiteMap, siteId } from "../src/settlements/sites.ts";
-import { desert, home, moon, planets } from "../src/system.ts";
-import { heightAt, makeTerrain, surfaceAt } from "../src/terrain.ts";
+import { desert, home, landable, moon, ocean, volcanic } from "../src/system.ts";
+import { heightAt, makeTerrain, surfaceAt, riftAt } from "../src/terrain.ts";
 
 const faces = [0, 1, 2, 3, 4, 5];
 const everywhere = [{ x: 0, y: 1, z: 0 }, Math.PI * 600_000];
@@ -17,11 +17,13 @@ const groundBetween = (terrain, a, b) =>
     return 2 * Math.asin(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / 2) * terrain.radius;
 };
 
-const maps = new Map(planets.map(body => [body, makeSiteMap(body.terrain)]));
+// The others have only outposts.
+const hasTowns = body => ["earth", "desert"].includes(body.terrain.kind);
+const maps = new Map(landable.map(body => [body, makeSiteMap(body.terrain)]));
 // Every big site, and every small one on a part of each face.
-const samples = new Map(planets.map(body => [body, [
-    ...maps.get(body).sitesNear(...everywhere, body === moon ? "outpost" : "town"),
-    ...body === moon ? [] : faces.flatMap(face => maps.get(body).sitesInPatch({ face, level: 3, x: 2 + face % 3, y: 3 }).filter(({ kind }) => kind === "hamlet" || kind === "farm")),
+const samples = new Map(landable.map(body => [body, [
+    ...maps.get(body).sitesNear(...everywhere, hasTowns(body) ? "town" : "outpost"),
+    ...!hasTowns(body) ? [] : faces.flatMap(face => maps.get(body).sitesInPatch({ face, level: 3, x: 2 + face % 3, y: 3 }).filter(({ kind }) => kind === "hamlet" || kind === "farm")),
 ]]));
 
 function counts(sites)
@@ -46,6 +48,20 @@ test("a handful of cities on Home and Desert, small places far in the majority, 
     assert.ok(outposts.outpost > 20 && outposts.outpost < 200, `${outposts.outpost} outposts`);
 });
 
+test("the other worlds are thinly settled, with nothing in a crevasse or a lava channel", () =>
+{
+    for (const body of landable)
+    {
+        if (hasTowns(body)) {continue;}
+        const sites = maps.get(body).sitesNear(...everywhere);
+        assert.ok(sites.length > 20 && sites.length < 1200, `${body.name} has ${sites.length} sites`);
+        for (const { centre, kind } of sites) {assert.equal(riftAt(body.terrain, ...directionOf(centre)), 0, `${body.name} ${kind}`);}
+    }
+    assert.ok(maps.get(volcanic).sitesNear(...everywhere).some(({ kind }) => kind === "geothermal"));
+    const { city, town } = counts(samples.get(ocean));
+    assert.ok(city >= 3 && town > 100, `${city} cities and ${town} towns on the islands`);
+});
+
 test("other seeds get a handful of cities too", () =>
 {
     for (const { terrain } of [home, desert])
@@ -60,7 +76,7 @@ test("other seeds get a handful of cities too", () =>
 
 test("sites stand on the ground the ship lands on, out of the water and off steep ground", () =>
 {
-    for (const body of planets)
+    for (const body of landable)
     {
         // A road may cut across a small site's middle, so without them.
         const terrain = settlementsOf(body.terrain).prepared;
@@ -70,7 +86,7 @@ test("sites stand on the ground the ship lands on, out of the water and off stee
             assert.ok(surfaceAt(terrain, ...at, terrain.finestSpacing).depth < 0, `${body.name} ${site.kind} ${site.id} is in the water`);
             const height = Math.hypot(site.centre.x, site.centre.y, site.centre.z) - terrain.radius;
             assert.ok(Math.abs(height - heightAt(terrain, ...at, terrain.finestSpacing)) < 0.01);
-            const across = { city: 2500, town: 800, outpost: 300, hamlet: 200, farm: 200 }[site.kind];
+            const across = { city: 2500, town: 800, hamlet: 200, farm: 200 }[site.kind] ?? 300;
             assert.ok(slopeAcross(terrain, at, across) < 0.14, `${body.name} ${site.kind} ${site.id} is on steep ground`);
         }
     }
@@ -141,7 +157,7 @@ test("no two sites overlap, and small ones keep clear of cities", () =>
 
 test("most places are lived in, some abandoned, few silent, cities never abandoned, and each society has its share", () =>
 {
-    for (const body of planets)
+    for (const body of landable)
     {
         const sites = samples.get(body);
         const share = state => sites.filter(site => site.state === state).length / sites.length;

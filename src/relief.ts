@@ -1,11 +1,11 @@
-import { abs, ceil, clamp, cos, dot, exp2, float, floor, Fn, If, int, ivec2, length, log2, Loop, mix, mod, pow, renderGroup, sign, sin, smoothstep, sqrt, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from "three/tsl";
+import { abs, ceil, clamp, cos, dot, exp2, float, floor, Fn, If, int, ivec2, length, log2, Loop, mix, mod, pow, renderGroup, sign, sin, smoothstep, sqrt, textureLoad, uniform, uniformArray, vec3, vec4 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { DataTexture, Vector3 } from "three/webgpu";
 
 import { framePixelRatio } from "./renderer.ts";
 import { climateRoughness } from "./surface.ts";
-import type { Band, Terrain } from "./terrain.ts";
-import { broadOctaves, canyonBand, carriedShapes, carriedSpacings, colourOctaves, continents, craterOctaves, detail, duneSizes, grad, patchQuads, rayedOctaves, ridgedMean, ridgeLand, ridges, wind } from "./terrain.ts";
+import type { Band, Rift, Terrain } from "./terrain.ts";
+import { broadOctaves, carriedSpacings, colourOctaves, continents, craterOctaves, craterSpacings, detail, duneSizes, grad, patchQuads, rayedOctaves, ridgedMean, ridgeLand, ridges, rifts, wind } from "./terrain.ts";
 
 // The height function of src/terrain.ts in TSL, per pixel, so coasts, snowlines and slopes are sharp
 // to about a pixel from any distance. A patch's vertices carry the bands' sums and the slope from
@@ -73,7 +73,7 @@ export interface Relief {
     tilt: Vec3;
     /** Bright fresh ground round young craters, 0 to 1, or dark crater floors below 0. */
     crater: Float;
-    /** How deep in a canyon, 0 to 1. */
+    /** How deep in a canyon, a crevasse or a lava channel, 0 to 1. */
     canyon: Float;
     /** Dune height, about -0.5 to 0.5 at a crest. */
     dune: Float;
@@ -248,7 +248,7 @@ function craters(terrain: Terrain, noise: Noise, table: Table, spot: Spot, carri
     /** How many pixels a crater of the first octave covers, about a quarter of its cell. */
     const pixels = float(terrain.radius / 12).div(spot.footprint).toVar();
     // From the first octave the vertices don't carry to the last the pixel can show.
-    const first = clamp(floor(log2(spot.shapeFineness.div(carriedShapes.craterSpacings * 3)).add(1.001)), 0, craterOctaves);
+    const first = clamp(floor(log2(spot.shapeFineness.div(craterSpacings * 3)).add(1.001)), 0, craterOctaves);
     const last = clamp(ceil(log2(pixels.div(shownFrom))), 0, craterOctaves);
     Loop({ start: int(first), end: int(last), type: "int", condition: "<" }, ({ i }) =>
     {
@@ -307,23 +307,34 @@ function craters(terrain: Terrain, noise: Noise, table: Table, spot: Spot, carri
     return { slope, cue };
 }
 
-// terrain.ts's canyons and dunes: the height they add, its slope in metres per metre, and how deep
-// in a canyon and how high on a dune a pixel is.
-function desertShapes(terrain: Terrain, noise: Noise, spot: Spot, land: Float, carried: Float): { height: Float; slope: Vec3; canyon: Float; dune: Float }
-{
-    const canyon = carried.toVar();
-    const slope = vec3(0).toVar();
-    const plateau = smoothstep(-0.05, 0.15, land).toVar();
-    const perPixel = spot.shapeFineness.lessThan(vertexDetail(carriedShapes.canyonLevel) * 0.999);
-    If(plateau.greaterThan(0).and(perPixel), () =>
-    {
-        const rift = bandRest(terrain, noise, canyonBand, spot, { carried: false });
-        const t = clamp(abs(rift.sum).sub(0.02).div(0.06), 0, 1).toVar();
-        canyon.assign(t.mul(t).mul(float(3).sub(t.mul(2))).oneMinus().mul(plateau));
-        const wall = t.mul(t.oneMinus()).mul(6 / 0.06).mul(sign(rift.sum)).mul(plateau);
-        slope.assign(rift.slope.mul(wall.mul(1800 * terrain.relief / terrain.radius)));
-    });
+/** Shapes of a body's own at a pixel: the height they add in metres before the relief, and its slope in metres per metre. */
+interface Shape {
+    height: Float;
+    slope: Vec3;
+}
 
+// terrain.ts's rifts, and how deep in one a pixel is.
+function cutRift(terrain: Terrain, { band, floor: inner, rim, depth, land: [none, full], level }: Rift, noise: Noise, spot: Spot, land: Float, carried: Float): Shape & { cut: Float }
+{
+    const cut = carried.toVar();
+    const slope = vec3(0).toVar();
+    const share = smoothstep(none, full, land).toVar();
+    const perPixel = spot.shapeFineness.lessThan(vertexDetail(level) * 0.999);
+    If(share.greaterThan(0).and(perPixel), () =>
+    {
+        const rift = bandRest(terrain, noise, band, spot, { carried: false });
+        const t = clamp(abs(rift.sum).sub(inner).div(rim - inner), 0, 1).toVar();
+        cut.assign(t.mul(t).mul(float(3).sub(t.mul(2))).oneMinus().mul(share));
+        const wall = t.mul(t.oneMinus()).mul(6 / (rim - inner)).mul(sign(rift.sum)).mul(share);
+        slope.assign(rift.slope.mul(wall.mul(depth * terrain.relief / terrain.radius)));
+    });
+    return { height: cut.mul(-depth), slope, cut };
+}
+
+// terrain.ts's dunes, which keep out of the canyons.
+function dunesAt(terrain: Terrain, noise: Noise, spot: Spot, land: Float, canyon: Float): Shape
+{
+    const slope = vec3(0).toVar();
     const lowland = smoothstep(-0.15, 0.05, land).oneMinus().mul(canyon.oneMinus()).toVar();
     const dunes = float(0).toVar();
     const broadest = shown(duneSizes[0][0], spot.footprint);
@@ -344,8 +355,7 @@ function desertShapes(terrain: Terrain, noise: Noise, spot: Spot, land: Float, c
             slope.addAssign(rise.mul(sqrt(fold).mul(sign(wave)).mul(cos(phase)).mul(visible).mul(lowland).mul(-1.5 * terrain.relief)));
         }
     });
-    const dune = lowland.mul(dunes).toVar();
-    return { height: dune.sub(canyon.mul(1800)).mul(terrain.relief), slope, canyon, dune: dune.div(22) };
+    return { height: lowland.mul(dunes).toVar(), slope };
 }
 
 /** Builds a planet's relief per pixel: what the vertices carry, completed from the same noise. */
@@ -387,12 +397,20 @@ export function makeRelief(terrain: Terrain): (spot: Spot, carried: Carried) => 
             added.addAssign(slope);
             extras.x.assign(cue.mul(carried.natural));
         }
-        else if (terrain.kind === "desert")
+        const cuts = rifts[terrain.kind];
+        if (cuts)
         {
-            const shapes = desertShapes(terrain, noise, spot, land, carried.shape);
-            added.addAssign(shapes.slope);
-            height.addAssign(shapes.height.mul(carried.natural));
-            extras.yz.assign(vec2(shapes.canyon, shapes.dune.mul(carried.natural)));
+            const rift = cutRift(terrain, cuts, noise, spot, land, carried.shape);
+            added.addAssign(rift.slope);
+            height.addAssign(rift.height.mul(terrain.relief).mul(carried.natural));
+            extras.y.assign(rift.cut);
+            if (terrain.kind === "desert")
+            {
+                const dunes = dunesAt(terrain, noise, spot, land, rift.cut);
+                added.addAssign(dunes.slope);
+                height.addAssign(dunes.height.mul(terrain.relief).mul(carried.natural));
+                extras.z.assign(dunes.height.div(duneSizes[0][1]).mul(carried.natural));
+            }
         }
         added.mulAssign(carried.natural);
         added.subAssign(spot.up.mul(dot(added, spot.up)));

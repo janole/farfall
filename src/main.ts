@@ -2,6 +2,7 @@ import "./scenery.ts";
 
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
+import { updateAsh } from "./ash.ts";
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, clock, setClock } from "./clock.ts";
 import { drawFrame, resetCloudHistory } from "./cloud-pass.ts";
@@ -17,6 +18,7 @@ import type { FlightInput, FlightSettings, Ship, Steering } from "./flight.ts";
 import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
+import { updateGiant } from "./giant.ts";
 import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
@@ -73,7 +75,7 @@ import { addBody } from "./world.ts";
 // The frame loop: read the controls, step the flight model at a fixed 60 Hz, draw the pose between
 // the last two steps, and draw the HUD. The ship starts 2,000 km above the home planet's north
 // pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
-// above each planet's north pole, N picks the next target, T moves the sun and K swaps the ship
+// above Home's, the moon's and the desert planet's north pole, N picks the next target, 9 jumps to it, T moves the sun and K swaps the ship
 // for the next design. L, J and U lock onto traffic, follow it and fly alongside (src/follow.ts);
 // each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's.
 // While the menu is open (src/pause.ts) nothing steps, and frames are drawn only for a moment after
@@ -109,7 +111,7 @@ interface CheckHandle {
     budget: { patches: number; triangles: number };
     /** The point on the ground straight below or above a world position, on the planet whose surface is nearest it. */
     ground: (position: WorldVec) => WorldVec;
-    /** Every planet's name, centre and radius, in jump-key order. */
+    /** Every planet's name, centre and radius. */
     bodies: { name: string; centre: WorldVec; radius: number }[];
     /** The name of the planet height, gravity and the HUD measure from. */
     reference: () => string;
@@ -431,6 +433,7 @@ function act(action: Action): void
     else if (action === "pitch") {togglePitch();}
     else if (action === "steering") {toggleSteering();}
     else if (action === "ship") {nextShipDesign();}
+    else if (action === "jumpTarget") {jumpTo(targetBody());}
     else if (action.startsWith("planet")) {jumpTo(planets[Number(action.slice(6)) - 1] ?? home);}
     else {jump(jumpHeights[Number(action.slice(4)) - 1] ?? 0);}
 }
@@ -597,6 +600,8 @@ function draw(dt: number, time: number): void
     updateSurroundings(referenceBody());
     updateScatter();
     updateIndustry();
+    updateAsh();
+    updateGiant();
     updateShadows();
     updateSites();
     updateSky();

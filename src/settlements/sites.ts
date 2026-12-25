@@ -16,9 +16,9 @@ import { habitability, isCold, workability } from "./habitability.ts";
 // Cells are dyadic fractions of a face, like the terrain's patches, so a site lies in exactly one
 // patch of each level. Pure, so it runs in the worker and in Node.
 
-/** Where people work rather than live: a plant, a desert planet's mine, or a geothermal plant in cold country. */
+/** Where people work rather than live: a plant, a desert planet's mine, or a geothermal plant in cold country and among the lava. */
 export type WorksKind = "plant" | "mine" | "geothermal";
-/** What a site is, biggest first and then the works; the moon has only outposts. */
+/** What a site is, biggest first and then the works; the barest worlds have only outposts. */
 export type SiteKind = "city" | "town" | "hamlet" | "farm" | "outpost" | WorksKind;
 /** Whether people live there, have left, or everything runs and nobody answers. */
 export type SiteState = "lived" | "abandoned" | "silent";
@@ -87,15 +87,19 @@ const works: Tier = { perFace: 64, kinds: ["plant", "geothermal"], minorShare: 0
 const outposts: Tier = { perFace: 16, kinds: ["outpost"], minorShare: 0, spots: 2, reach: [300, 1500, 5000], radius: [150, 500], least: 0.2, share: 0.1, rivals: 0 };
 
 // The home system is at peace, the desert planet a mining world that has lost some of its towns,
-// and the moon was hit hardest when the ships stopped coming.
+// and the moon was hit hardest when the ships stopped coming. Further out there are only outposts,
+// but for the ocean world's islands, which are settled as Home is.
 const settling: Record<SurfaceKind, Settling> = {
     earth: { tiers: [cities, towns, smallPlaces], societies: 4, abandoned: 0.08, silent: 0.01 },
     desert: { tiers: [cities, { ...towns, share: 0.4 }, { ...smallPlaces, share: 0.3 }], societies: 3, abandoned: 0.18, silent: 0.02 },
     moon: { tiers: [outposts], societies: 2, abandoned: 0.3, silent: 0.04 },
+    ice: { tiers: [{ ...outposts, share: 0.16 }], societies: 2, abandoned: 0.25, silent: 0.08 },
+    volcanic: { tiers: [{ ...outposts, share: 0.2 }], societies: 2, abandoned: 0.15, silent: 0.05 },
+    gas: { tiers: [], societies: 0, abandoned: 0, silent: 0 },
 };
 
 // The works come last, so the settlements are the same with and without them.
-const worksOn: Partial<Record<SurfaceKind, Tier>> = { earth: works, desert: { ...works, kinds: ["mine"], share: 0.35 } };
+const worksOn: Partial<Record<SurfaceKind, Tier>> = { earth: works, desert: { ...works, kinds: ["mine"], share: 0.35 }, volcanic: { ...works, perFace: 32, kinds: ["geothermal"], share: 0.3 } };
 
 function tiersOf(kind: SurfaceKind): readonly Tier[]
 {
@@ -112,7 +116,7 @@ export function siteCells(kind: SurfaceKind): readonly { perFace: number; kinds:
 /** The smallest kind of site a query for a whole planet should ask for. */
 export function smallestAfar(kind: SurfaceKind): SiteKind
 {
-    return kind === "moon" ? "outpost" : "town";
+    return kind === "earth" || kind === "desert" ? "town" : "outpost";
 }
 
 /** A site's spot stays this share of its cell away from the cell's edge, so sites of neighbouring cells never touch. */

@@ -4,10 +4,11 @@ import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget a
 
 import { makeBloom } from "./bloom.ts";
 import type { CloudDebug } from "./clouds.ts";
-import { cloudDrift, cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
+import { cloudBody, cloudDrift, cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
 import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, renderInto, twoOutputs } from "./renderer.ts";
 import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, farCloudsSeen, skyReach } from "./sky.ts";
+import type { Planet } from "./system.ts";
 import { home, relative } from "./system.ts";
 
 // The frame with clouds in it. The clouds are not part of the scene: the scene is drawn into a
@@ -368,12 +369,14 @@ let passes: ReturnType<typeof makePasses> | null = null;
 /** The face of the weather map drawn last, and how far the wind had blown when the whole map was last right, in metres. */
 let weatherFace = 0;
 let weatherBlown = Number.NaN;
+let weatherBody: Planet | null = null;
 
-// Draws the weather map: all of it when the wind has blown far since, as after a jump of the clock, else the next of its six faces.
+// Draws the weather map: all of it on another body or when the wind has blown far since, as after a jump of the clock, else the next of its six faces.
 function drawWeather(quad: QuadMesh): void
 {
     const blown = cloudsBlown();
-    const whole = !(Math.abs(blown - weatherBlown) < 200);
+    const whole = cloudBody() !== weatherBody || !(Math.abs(blown - weatherBlown) < 200);
+    weatherBody = cloudBody();
     const size = weatherMap.width / 3;
     weatherFace = (weatherFace + 1) % 6;
     weatherMap.scissor.set(weatherFace % 3 * size, Math.floor(weatherFace / 3) * size, size, size);
@@ -431,7 +434,7 @@ function jumped(): boolean
 {
     if (Math.abs(cloudsBlown() - previousBlown) > 500) {return true;}
     const moved = Math.hypot(eye.x - previousEye.x, eye.y - previousEye.y, eye.z - previousEye.z);
-    const from = relative(home, eye);
+    const from = relative(cloudBody(), eye);
     const height = Math.hypot(from.x, from.y, from.z) - home.radius;
     const toLayer = Math.max(height - 4500, 2500 - height, 0);
     return moved > 0.25 * (toLayer + 500) || forward.dot(previousForward) < largestTurn;

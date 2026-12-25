@@ -541,7 +541,8 @@ function touch(ship: Ship, idle: boolean): void
         return;
     }
     if (into > 0) {ship.velocity.addScaledVector(normal, into);}
-    if (idle && ship.velocity.length() < settleSpeed)
+    // The gas giant's floor holds the ship up but is nothing to stand on.
+    if (idle && ship.velocity.length() < settleSpeed && reference.terrain.kind !== "gas")
     {
         landed = true;
         ship.velocity.set(0, 0, 0);

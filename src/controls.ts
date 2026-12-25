@@ -15,7 +15,7 @@ import { capture } from "./stillpine/pointer-lock.ts";
 // don't count.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}`;
+export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}` | "jumpTarget";
 
 const steerKeys = ["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const translateKeys = ["KeyA", "KeyD", "KeyR", "KeyF"];

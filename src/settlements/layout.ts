@@ -105,7 +105,7 @@ const plans: Record<Exclude<SiteKind, WorksKind>, Plan> = {
 const worksClear = 1.05;
 
 /** The share of field meshes that are farmed, by the kind of planet. */
-const farmed = { earth: 0.86, desert: 0.3, moon: 0 } as const;
+const farmed = { earth: 0.86, desert: 0.3, moon: 0, ice: 0, volcanic: 0, gas: 0 } as const;
 /** Slopes, in metres per metre, at which the net starts to follow the land and does so wholly, and at which nothing is built. */
 const slopes = { follow: 0.015, wholly: 0.07, most: 0.2 } as const;
 /** The net's ground is sampled this many times from the middle to the edge, but no finer than this many metres. */
@@ -315,7 +315,7 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
             {
                 const out = how(x, y);
                 const side = Math.abs(Math.atan2(Math.sin(Math.atan2(y, x) - works), Math.cos(Math.atan2(y, x) - works)));
-                const use = out < 0.24 && site.kind !== "farm" ? "centre" : out > 0.42 && side < 0.55 && site.kind !== "farm" || terrain.kind === "moon" && own < 0.5 ? "industry" : "housing";
+                const use = out < 0.24 && site.kind !== "farm" ? "centre" : out > 0.42 && side < 0.55 && site.kind !== "farm" || site.kind === "outpost" && own < 0.5 ? "industry" : "housing";
                 blocks.push({ corners, use, lots: use === "industry" ? Math.max(1, Math.round(lots / 2)) : lots, seed: own });
                 continue;
             }

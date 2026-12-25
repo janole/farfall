@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { Frustum, Matrix4, PerspectiveCamera, Quaternion, Sphere, Vector3 } from "three";
 
 import { beyondHorizon, makeRoots, patchBudget, refine, triangleBudget } from "../src/quadtree.ts";
-import { planets } from "../src/system.ts";
+import { landable } from "../src/system.ts";
 import { faceDirection, heightAt, patchTriangles } from "../src/terrain.ts";
 
 // The quadtree's choice of levels must stay within the patch budget wherever the camera is, near
@@ -68,7 +68,7 @@ function assertWithinBudget(patches, where)
 const spots = [[2, 0, 0], [2, 0.3, 0.1], [2, 1, 0], [2, 0.999, 0.999], [4, -0.5, 0.7]];
 const heights = [2, 50, 1000, 10_000, 100_000, 2_000_000];
 
-for (const { name, index, terrain } of planets)
+for (const { name, index, terrain } of landable)
 {
     test(`a fresh tree over ${name} stays within the patch budget at every height`, () =>
     {
@@ -92,7 +92,7 @@ for (const { name, index, terrain } of planets)
     {
         const roots = makeRoots(index, terrain);
         const path = [];
-        for (let height = 2_000_000; height > 50; height *= 0.8) {path.push(height);}
+        for (let height = 4_000_000; height > 50; height *= 0.8) {path.push(height);}
         path.push(50);
         let peak = 0;
         for (const height of [...path, ...path.toReversed()])
@@ -103,7 +103,7 @@ for (const { name, index, terrain } of planets)
             assertWithinBudget(patches, `${height.toFixed(0)} m up on the way`);
             peak = Math.max(peak, patches);
         }
-        const eye = eyeAbove(terrain, 2, 0.999, 0.999, 2_000_000);
+        const eye = eyeAbove(terrain, 2, 0.999, 0.999, 4_000_000);
         const fresh = makeRoots(index, terrain);
         for (const root of fresh) {refine(root, eye);}
         const count = nodes => nodes.reduce((sum, node) => sum + 1 + count(node.children ?? []), 0);

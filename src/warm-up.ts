@@ -10,36 +10,60 @@ import { compileMesh } from "./renderer.ts";
 // as that one does. Shadow casters can't be compiled this way, as the shadow maps draw them with
 // materials of three.js's own.
 
+/** How soon a material is needed: something in view waits for it, it will be before long, or perhaps never. */
+export type Need = "now" | "soon" | "later";
+const needs: readonly Need[] = ["now", "soon", "later"];
+
 const compiled = new WeakSet<Material>();
-const asked = new WeakSet<Material>();
-const queue: { mesh: Mesh; material: Material }[] = [];
-let busy = false;
+/** What is still to be compiled, by material. */
+const queue = new Map<Material, { mesh: Mesh; need: Need }>();
+let compiling: Material | null = null;
+let working = false;
+
+function takeNext(): [Material, Mesh] | null
+{
+    for (const need of needs)
+    {
+        for (const [material, wanted] of queue)
+        {
+            if (wanted.need !== need) {continue;}
+            queue.delete(material);
+            return [material, wanted.mesh];
+        }
+    }
+    return null;
+}
 
 // One at a time: the driver gets through them no faster together, and holds frames up while it has several.
 async function work(): Promise<void>
 {
-    busy = true;
     // After the frame that asked, not in the middle of it.
     await Promise.resolve();
-    for (let next = queue.shift(); next; next = queue.shift())
+    for (let next = takeNext(); next; next = takeNext())
     {
-        try {await compileMesh(next.mesh, next.material);}
+        const [material, mesh] = next;
+        compiling = material;
+        try {await compileMesh(mesh, material);}
         // It is drawn all the same, which tries again.
         catch (error) {console.error(error);}
-        compiled.add(next.material);
+        compiled.add(material);
     }
-    busy = false;
+    compiling = null;
+    working = false;
 }
 
-/** Whether a mesh can be drawn with a material without holding up the frame; has it compiled if not. */
-export function ready(mesh: Mesh, material = mesh.material as Material): boolean
+/** Whether a mesh can be drawn with a material without holding up the frame; has it compiled if not, before what is needed less soon. Asking again changes how soon. */
+export function ready(mesh: Mesh, material = mesh.material as Material, need: Need = "soon"): boolean
 {
     if (compiled.has(material)) {return true;}
-    if (!asked.has(material))
+    if (material === compiling) {return false;}
+    const wanted = queue.get(material);
+    if (wanted) {wanted.need = need;}
+    else {queue.set(material, { mesh, need });}
+    if (!working)
     {
-        asked.add(material);
-        queue.push({ mesh, material });
-        if (!busy) {void work();}
+        working = true;
+        void work();
     }
     return false;
 }

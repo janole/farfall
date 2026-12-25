@@ -10,16 +10,16 @@ import { tangents } from "../src/settlements/habitability.ts";
 import { overPad, padLights, padWorks } from "../src/settlements/pads.ts";
 import { settlementsOf } from "../src/settlements/settled.ts";
 import { angleBetween, unit } from "../src/settlements/sites.ts";
-import { planets } from "../src/system.ts";
+import { landable } from "../src/system.ts";
 import { buildPatch, heightAt, maxLevel, patchQuads, squareAt } from "../src/terrain.ts";
 
 // A ship lands on what the patches show, so a pad has to be the same level ground for both, and
 // the same again when it is handed over rather than worked out.
 
-const sites = planets.flatMap(body =>
+const sites = landable.flatMap(body =>
 {
     const { map } = settlementsOf(body.terrain);
-    const big = map.sitesNear({ x: 0, y: 1, z: 0 }, Math.PI * 600_000, body.name === "Moon" ? "outpost" : "town");
+    const big = map.sitesNear({ x: 0, y: 1, z: 0 }, Math.PI * 600_000, ["earth", "desert"].includes(body.terrain.kind) ? "town" : "outpost");
     const town = big.find(({ kind }) => kind === "town");
     const all = town ? [...big, ...map.sitesNear(town.centre, 25_000)] : big;
     return ["city", "town", "hamlet", "farm", "outpost", "plant", "mine"].flatMap(kind => all.filter(site => site.kind === kind).slice(0, 2)).map(site => ({ body, site }));

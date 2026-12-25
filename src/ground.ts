@@ -118,7 +118,8 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
 {
     const relief = makeRelief(terrain);
     const forestFloor = features.forests && terrain.kind === "earth" ? makeForestFloor() : null;
-    const alive = features.livingWater && terrain.seaLevel !== null;
+    const watered = terrain.kind === "earth";
+    const alive = features.livingWater && watered;
     const direction = varying(positionGeometry.div(terrain.radius).add(place));
     return () =>
     {
@@ -147,7 +148,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, moisture, bed } = groundColour(terrain, up, here, fields);
+        const { colour, water, sea, wooded, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
@@ -182,16 +183,16 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         });
         const sunHeight = dot(up, toSun).toVar();
         const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue))).toVar();
-        surfaceGlow.assign(vec3(0));
+        surfaceGlow.assign(glow ?? vec3(0));
         if (cover)
         {
             const laid = cover({ up, rise: direction.length(), footprint: mean, sunHeight, colour: land, sea });
             land.assign(laid.colour);
             bump.mulAssign(laid.smooth.oneMinus());
-            surfaceGlow.assign(laid.glow);
+            surfaceGlow.addAssign(laid.glow);
         }
-        // Open water lies flat, whatever the sea floor under it does.
-        const slope = here.slope.mul(sea.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
+        // Open water lies flat, whatever the sea floor under it does, and so do frozen seas and lava.
+        const slope = here.slope.mul(flat.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).toVar();
         if (floor) {lit.subAssign(floor.slope);}
         lit.assign(lit.normalize());
@@ -218,7 +219,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         // Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
         surfaceRoughness.assign(mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
 
-        if (terrain.seaLevel === null) {return land;}
+        if (!watered) {return land;}
         if (living)
         {
             surfaceRoughness.assign(mix(surfaceRoughness, living.roughness, living.share));

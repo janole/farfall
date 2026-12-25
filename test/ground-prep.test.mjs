@@ -7,15 +7,17 @@ import { easeGrade, layStretch } from "../src/settlements/roadbed.ts";
 import { settlementsOf } from "../src/settlements/settled.ts";
 import { makeSiteMap, siteCells, siteRoom } from "../src/settlements/sites.ts";
 import { colourLevel } from "../src/surface.ts";
-import { planets as settledPlanets } from "../src/system.ts";
+import { landable } from "../src/system.ts";
 import { buildPatch, faceDirection, gridCoordinate, heightAt, levelSpacing, maxLevel, patchKey, patchQuads, squareAt, terrainHeight } from "../src/terrain.ts";
 
 // Settlements and roads level the ground they stand on. The levelled ground has to be one ground:
 // the same from every patch and level, for the ship and in the worker, with normals that follow it.
 
 // The sites' land alone, without the roads across it.
-const planets = settledPlanets.map(body => ({ ...body, terrain: settlementsOf(body.terrain).prepared }));
-const [home, moon] = planets;
+const planets = landable.map(body => ({ ...body, terrain: settlementsOf(body.terrain).prepared }));
+const [home] = planets;
+// The others have only outposts.
+const hasTowns = body => ["earth", "desert"].includes(body.terrain.kind);
 const side = patchQuads + 1;
 const everywhere = [{ x: 0, y: 1, z: 0 }, Math.PI * 600_000];
 const natural = terrain => ({ ...terrain, groundwork: null });
@@ -26,8 +28,8 @@ const samples = planets.flatMap(body =>
 {
     const map = makeSiteMap(body.terrain);
     const sites = [
-        ...map.sitesNear(...everywhere, body === moon ? "outpost" : "town"),
-        ...body === moon ? [] : [0, 1, 2, 3, 4, 5].flatMap(face => map.sitesInPatch({ face, level: 4, x: 7, y: 9 }).filter(({ kind }) => kind === "hamlet" || kind === "farm")),
+        ...map.sitesNear(...everywhere, hasTowns(body) ? "town" : "outpost"),
+        ...!hasTowns(body) ? [] : [0, 1, 2, 3, 4, 5].flatMap(face => map.sitesInPatch({ face, level: 4, x: 7, y: 9 }).filter(({ kind }) => kind === "hamlet" || kind === "farm")),
     ];
     return ["city", "town", "hamlet", "farm", "outpost"].flatMap(kind => sites.filter(site => site.kind === kind).slice(0, 6)).map(site => ({ body, site }));
 });
@@ -210,7 +212,7 @@ test("normals follow the levelled ground, and best where nothing natural is left
         }
         const { land, smooth } = totals;
         assert.ok(land.checked > 500 && smooth.checked > 100, `${body.name}: ${land.checked} and ${smooth.checked} points`);
-        // The same limit as for natural ground in terrain.test.mjs.
+        // About the limit for natural ground in terrain.test.mjs.
         assert.ok(land.error < land.flat / 2, `${body.name}: normals miss ${(land.error / land.flat * 100).toFixed(0)}% of the slope`);
         assert.ok(smooth.error / smooth.checked < 0.005, `${body.name}: normals ${smooth.error / smooth.checked} off smooth ground`);
     }

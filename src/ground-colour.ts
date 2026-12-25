@@ -1,7 +1,8 @@
-import { abs, clamp, dot, exp, float, fwidth, length, mix, sign, sin, smoothstep, sqrt, vec3 } from "three/tsl";
+import { abs, clamp, dot, exp, float, fwidth, If, length, mix, sign, sin, smoothstep, sqrt, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { Color } from "three/webgpu";
 
+import { iceCracks, lavaHeat } from "./crust.ts";
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import type { Relief } from "./relief.ts";
@@ -14,7 +15,8 @@ import { wind } from "./terrain.ts";
 // Earth-like planet gets seas tinted by their depth, beaches, biomes by temperature and moisture,
 // snow on the peaks and ice caps at the poles; the moon grey highlands, dark basins and bright rays
 // round young craters; the desert planet red sand, pale dunes, banded canyon walls and frost at the
-// poles. Borders that should be sharp are only as soft as a pixel needs.
+// poles; the ice world white and blue-grey sheets, blue crevasses and seas of floes; the volcanic one
+// black basalt with sulphur on it and lava that glows. Borders that should be sharp are only as soft as a pixel needs.
 
 type Float = Node<"float">;
 type Vec3 = Node<"vec3">;
@@ -30,6 +32,10 @@ export interface GroundColour {
     moisture: Float;
     /** The ground's colour without any water over it. */
     bed: Vec3;
+    /** How much of it lies flat whatever the ground under it does, 0 to 1: water, a frozen sea or lava. */
+    flat: Float;
+    /** The light it gives off itself; null for none. */
+    glow: Vec3 | null;
 }
 
 /** A palette role as a colour in a shader. */
@@ -129,13 +135,13 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): Groun
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, moisture, bed: land.colour };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, moisture, bed: land.colour, flat: sea, glow: null };
 }
 
 // Ground on a body without water or woods.
 function dry(colour: Vec3): GroundColour
 {
-    return { colour, water: float(-1000), sea: float(0), wooded: float(0), moisture: float(0), bed: colour };
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), moisture: float(0), bed: colour, flat: float(0), glow: null };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on
@@ -177,9 +183,86 @@ function desert(terrain: Terrain, up: Vec3, relief: Relief): GroundColour
     return dry(paint.colour.mul(climate.mul(0.2).add(crease.mul(0.5)).add(1)));
 }
 
-/** A pixel's ground colour by its body's kind; `fields` is the home planet's second climate field. */
-export function groundColour(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): GroundColour
+// Where what fills the basins of a body without water stands over the ground, sharp to a pixel.
+function filled(terrain: Terrain, { height, level }: Relief): Float
 {
+    if (terrain.seaLevel === null) {return float(0);}
+    const above = height.sub(level).toVar();
+    const pixel = fwidth(above).max(0.2);
+    return smoothstep(0, pixel.mul(-2), above).toVar();
+}
+
+// The ice world: white sheets with blue-grey ones between them, bare rock on the steepest slopes,
+// crevasses that go from blue to near black, and frozen seas of floes with leads between them.
+function ice(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprint }: Pixel): GroundColour
+{
+    const { land, climate, canyon, rough, ridge } = relief;
+    const crease = ridge.sub(0.63).toVar();
+    const steep = steepness(relief.tilt);
+    const paint = new Paint("iceSheet");
+    // Old ice, swept clear of snow by the wind.
+    const swept = smoothstep(-0.05, 0.35, climate.add(crease.mul(0.7)).add(dot(relief.tilt, vec3(...wind)).mul(1.5))).toVar();
+    paint.lay("iceShade", swept.mul(0.85));
+    paint.lay("iceBlue", smoothstep(0.25, 0.6, climate.sub(land.mul(0.6)).add(rough.mul(0.3))).mul(0.4));
+    paint.lay("iceRock", smoothstep(0.45, 0.95, steep).mul(canyon.oneMinus()).mul(smoothstep(-0.05, 0.2, crease.add(climate.mul(0.2)))).mul(0.85));
+    paint.lay("iceBlue", smoothstep(0.05, 0.5, canyon).mul(0.85));
+    // Near black from close by; from afar the thin line is only as dark as its walls.
+    paint.lay("iceDeep", smoothstep(0.4, 1, canyon).mul(smoothstep(400, 60, footprint).mul(0.6).add(0.3)));
+
+    const frozen = filled(terrain, relief);
+    const floes = new Paint("iceFloe");
+    floes.lay("iceSheet", smoothstep(-0.3, 0.3, climate.add(crease)).mul(0.75));
+    // The leads far off, where the cracks are too fine to see, are the ridges' own creases.
+    floes.lay("iceLead", smoothstep(0.1, 0.28, crease).mul(0.7));
+    const open = float(0).toVar();
+    if (terrain.seaLevel !== null) {If(frozen.greaterThan(0), () => { open.assign(iceCracks({ up, detail, footprint })); });}
+    floes.lay("iceLead", open.mul(0.85));
+    // A crevasse can go deeper than the sea's level: its floor lies as flat, but no floes drift there.
+    const drifting = frozen.mul(canyon.oneMinus());
+    return { ...dry(mix(paint.colour.mul(climate.mul(0.06).add(1)), floes.colour, drifting).toVar()), flat: frozen };
+}
+
+/** How bright the hottest lava is, on the scale of a sunlit white ground's 1. */
+const lavaPower = 2.6;
+
+// The volcanic world: black basalt, paler where ash lies and rusty or yellow with sulphur round
+// where it steams, and lava in the channels and basins: dark plates with the glow between them,
+// which also lights the channels' walls. A road across it lies on ground of its own.
+function volcanic(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprint, natural }: Pixel): GroundColour
+{
+    const { land, climate, rough, ridge } = relief;
+    const canyon = relief.canyon.mul(natural).toVar();
+    const crease = ridge.sub(0.63).toVar();
+    const steep = steepness(relief.tilt);
+    const paint = new Paint("basalt");
+    paint.lay("basaltPale", smoothstep(-0.1, 0.5, climate.add(land.mul(0.7)).add(crease.mul(0.5))).mul(0.75));
+    paint.lay("basaltRust", smoothstep(0.1, 0.5, climate.negate().add(crease.mul(0.8)).add(rough.mul(0.4))).mul(0.7));
+    paint.lay("sulphur", smoothstep(0.34, 0.62, climate.sub(crease.mul(0.9)).add(rough.mul(0.5))).mul(steep.oneMinus()).mul(0.75));
+    paint.lay("basalt", steep.mul(0.7));
+
+    const pool = filled(terrain, relief);
+    const molten = smoothstep(0.86, 0.97, canyon).max(pool).toVar();
+    const heat = float(0).toVar();
+    If(molten.greaterThan(0), () => { heat.assign(lavaHeat({ up, detail, footprint })); });
+    const colour = mix(paint.colour, tone("lavaCrust"), molten.max(smoothstep(0.1, 0.8, canyon).mul(0.8)));
+    const burning = mix(tone("lavaDeep"), tone("lavaBright"), heat.mul(heat)).mul(heat.mul(heat).mul(lavaPower).add(heat.mul(0.35)).add(0.03));
+    // The walls catch the glow from below, the more the nearer they are to it.
+    const walls = tone("lavaDeep").mul(canyon.mul(canyon).mul(0.16));
+    return { ...dry(colour.toVar()), flat: pool, glow: mix(walls, burning, molten).toVar() };
+}
+
+/** What else a pixel's colour may need: its place in the detail noise, the metres it covers and the share of the natural ground that earthworks left. */
+interface Pixel {
+    detail: Vec3;
+    footprint: Float;
+    natural: Float;
+}
+
+/** A pixel's ground colour by its body's kind; `fields` is the home planet's second climate field. */
+export function groundColour(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, pixel: Pixel): GroundColour
+{
+    if (terrain.kind === "ice") {return ice(terrain, up, relief, pixel);}
+    if (terrain.kind === "volcanic") {return volcanic(terrain, up, relief, pixel);}
     if (terrain.kind === "moon") {return moon(relief);}
     if (terrain.kind === "desert") {return desert(terrain, up, relief);}
     return earth(terrain, up, relief, fields);

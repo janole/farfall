@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chooseReference, desert, home, moon, planets, surfaceDistance } from "../src/system.ts";
+import { chooseReference, desert, giant, home, innerMoon, landable, moon, outerMoon, planets, rings, surfaceDistance } from "../src/system.ts";
 import { faceCount, makeTerrain, patchKey, terrainHeight } from "../src/terrain.ts";
 
 // Several bodies share one worker, one patch cache and one set of flight rules: each body's ground
@@ -41,6 +41,28 @@ test("patches of different bodies never share a key", () =>
     }
     assert.equal(keys.size, count);
     planets.forEach((body, i) => assert.equal(body.index, i, `${body.name} sits at its own index`));
+});
+
+test("the gas giant is a body to fly to but not to stand on, and its moons keep clear of the rings", () =>
+{
+    assert.deepEqual(landable, planets.filter(body => body !== giant));
+    landable.forEach((body, i) => assert.equal(body.index, i));
+    assert.deepEqual(giant.terrain.heightRange, { min: 0, max: 0 });
+    for (const { position, radius } of [innerMoon, outerMoon])
+    {
+        const [x, y, z] = ["x", "y", "z"].map(c => position[c] - giant.position[c]);
+        const up = x * giant.terrain.axis[0] + y * giant.terrain.axis[1] + z * giant.terrain.axis[2];
+        const out = Math.hypot(x, y, z);
+        assert.ok(Math.abs(up) > 2 * radius || out > rings.outer * giant.radius + 2 * radius);
+        assert.ok(out > 2 * giant.radius);
+    }
+});
+
+test("one weather map does for every body with clouds, as they are all of a size", () =>
+{
+    const cloudy = planets.filter(({ atmosphere }) => atmosphere?.clouds);
+    assert.ok(cloudy.length > 1);
+    assert.equal(new Set(cloudy.map(({ radius }) => radius)).size, 1);
 });
 
 // The surface distance from body a towards body b at a share of the gap between their surfaces.

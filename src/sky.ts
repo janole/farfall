@@ -5,7 +5,7 @@ import { BackSide, Color, CustomBlending, DirectionalLight, HemisphereLight, Mes
 import type { Scattered } from "./air.ts";
 import { airTo, drawAir, exposed, loadAir, sunReaching } from "./air.ts";
 import type { CloudDebug, CloudProbe, CloudSight } from "./clouds.ts";
-import { cloudsAlong, cloudShadow, cloudSpan, farClouds, updateClouds } from "./clouds.ts";
+import { cloudsAlong, cloudShadow, cloudSpan, farClouds, setCloudBody, updateClouds } from "./clouds.ts";
 import { eye, toScene } from "./origin.ts";
 import { color } from "./palette.ts";
 import { camera, scene } from "./renderer.ts";
@@ -28,7 +28,7 @@ import { addBody } from "./world.ts";
 // night side the dim fill light is raised, so the ground stays readable. The clouds of src/clouds.ts,
 // drawn over the scene by src/cloud-pass.ts, get the air between them and the camera here
 // (`cloudsSeen`) and their sunlight through the air; the fog node darkens the ground in their
-// shadow. Only the home planet has clouds.
+// shadow. Only the home planet and the ocean world have clouds.
 //
 // The sun's disc is drawn where the sun is, behind everything but the shell, dimmed and reddened by
 // the air in front of it. The light comes from the sun's position as seen from the camera.
@@ -225,6 +225,7 @@ function showAir(body: Planet): void
     const r = body.radius;
     planetRadius.value = r;
     loadAir(air, r);
+    if (air.clouds) {setCloudBody(body);}
     shell.scale.setScalar((r + air.top) * 1.01);
     shellBody.position = { ...body.position };
     applySky();
@@ -284,7 +285,7 @@ export function cloudDebugShown(): CloudDebug
 /** Whether the frame has clouds: they are on, the air is, and the sky body has them. */
 export function cloudsDrawn(): boolean
 {
-    return cloudsOn && atmosphereOn && skyBody.atmosphere?.clouds === true;
+    return cloudsOn && atmosphereOn && Boolean(skyBody.atmosphere?.clouds);
 }
 
 /** Whether the clouds are switched on. */
@@ -310,8 +311,7 @@ export function updateSky(): void
     // (r - R)(r + R) rather than r² - R², so the camera's height survives the subtraction.
     const radii = Math.hypot(x, y, z) / r;
     eyeOffset.value = (radii - 1) * (radii + 1);
-    const fromHome = relative(home, eye);
-    updateClouds(fromHome.x, fromHome.y, fromHome.z, groundHeight(home, eye));
+    if (skyBody.atmosphere?.clouds) {updateClouds(x, y, z, groundHeight(skyBody, eye));}
     toScene(sun.position, disc.position);
     sunDirection.value.copy(disc.position).normalize();
     sunLight.position.copy(sunDirection.value);
