@@ -4,7 +4,7 @@ import { sideBox, tapeOrigin, tapeReach } from "./hud-tapes.ts";
 import { signed, speedReading } from "./readings.ts";
 
 // The lines under the tapes: on the left the speed limit, flight assist, the drive and its boost;
-// on the right the rate of climb, the body below and the radar altimeter's figure.
+// on the right the rate of climb, the body below and under it the radar altimeter's figure.
 
 /** The first line's height below the tapes' middle, and the spacing of the lines. */
 const under = tapeReach + 20;
@@ -51,31 +51,49 @@ export const statePart: HudPart = {
     },
 };
 
-/** The rate of climb and the body below, with the height above the ground when it is low. */
+/** The rate of climb. */
 export const climbPart: HudPart = {
     name: "climb",
     create: () =>
     {
-        let [climb, body, radar] = ["", "", ""];
-        let alpha = 0;
+        let climb = "";
         return {
             origin: size => tapeOrigin(size, 1),
-            box: sideBox(1, -4, 250, under - 10, under + spacing + 11),
+            box: sideBox(1, -4, 130, under - 9.5, under + 9),
             read: ({ mode, flight }) =>
             {
                 if (mode !== "full") {return undefined;}
                 const rate = speedReading(flight.climb);
                 climb = `V/S ${signed(rate)} ${rate.unit}`;
+                return climb;
+            },
+            draw: pen => { pen.text(climb, 0, under, 13, "hud", { align: "left" }); },
+        };
+    },
+};
+
+/** The body below, and under it the height above the ground when it is low; no wider than that, clear of the ground map. */
+export const bodyPart: HudPart = {
+    name: "body",
+    create: () =>
+    {
+        let [body, radar] = ["", ""];
+        let alpha = 0;
+        return {
+            origin: size => tapeOrigin(size, 1),
+            box: sideBox(1, -4, 93, under + spacing - 9.5, under + 2 * spacing + 6.5),
+            read: ({ mode, flight }) =>
+            {
+                if (mode !== "full") {return undefined;}
                 body = flight.body.toUpperCase();
                 alpha = radarShare(flight.height);
                 radar = alpha > 0 ? `RDR ${flight.height.toFixed(0)} m` : "";
-                return `${climb}|${body}|${radar}|${String(alpha)}`;
+                return `${body}|${radar}|${String(alpha)}`;
             },
             draw: pen =>
             {
-                pen.text(climb, 0, under, 13, "hud", { align: "left" });
                 pen.text(body, 0, under + spacing, 15, "hud", { align: "left" });
-                if (radar) {pen.text(radar, 122, under, 15, "hud", { align: "left", alpha });}
+                if (radar) {pen.text(radar, 0, under + 2 * spacing, 15, "hud", { align: "left", alpha });}
             },
         };
     },

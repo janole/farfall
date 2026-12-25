@@ -6,11 +6,13 @@ import { Quaternion, Vector3 } from "three/webgpu";
 import { createFrameTimes } from "../src/frame-times.ts";
 import { instruments } from "../src/hud-instruments.ts";
 import { createHudLayer } from "../src/hud-layer.ts";
+import { mapOrigin } from "../src/hud-map.ts";
 import { hudModes } from "../src/hud-modes.ts";
 import { noticePart } from "../src/hud-notice.ts";
 import { statusPart } from "../src/hud-status.ts";
 import { arcAtTop, arcDepth, tripPart, tripWordPart } from "../src/hud-trip.ts";
 import { lookNames, looks } from "../src/looks.ts";
+import { fromSheet, layFrame } from "../src/map/frame.ts";
 import { hudSizeRange } from "../src/preferences.ts";
 import { hudSize } from "../src/stillpine/hud-canvas.ts";
 import { readTypeface } from "./typeface.mjs";
@@ -65,7 +67,19 @@ const homeWay = { space: 150_000, air: 60_000, clouds: 2200 };
 const climbing = height => ({ kind: "climb", shown: 1, height, way: homeWay, steps: [["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000], ["Space", 150_000]].map(([name, at]) => tripStep(name, at, height >= at, 0.1)) });
 const landing = height => ({ kind: "landing", shown: 1, height, way: homeWay, steps: [["Approach", 1500], ["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000]].map(([name, at]) => tripStep(name, at, height <= at, 0.1)) });
 const moonClimb = height => ({ kind: "climb", shown: 1, height, way: { space: 42_500, air: null, clouds: null }, steps: [tripStep("Space", 42_500, height >= 42_500)] });
-const quiet = { mode: "full", now: 10_000, flight, scanner, trip: noTrip, calm: false, sweep: 1, vitals, notice: { text: "", at: -Infinity } };
+const quiet = { mode: "full", now: 10_000, flight, scanner, ground: null, trip: noTrip, calm: false, sweep: 1, vitals, notice: { text: "", at: -Infinity } };
+/** The ground map 1500 m up, with a town flown to at a place in metres from the ship, and settlements all round it. */
+const frame = layFrame({ x: 1, y: 0.2, z: 0.1 }, [0, 1, 0], 200_000);
+const groundAt = (x = 1000, y = 2000, changes = {}) =>
+{
+    const places = [[1, "town", x, y], [2, "city", -5000, 200], [3, "town", 100, -5000], [4, "farm", 5700, 300], [5, "mine", 3000, -3000]].map(([id, kind, ...at]) =>
+    {
+        const [a, b, c] = fromSheet(frame, ...at);
+        return { id, name: "Stostholm Geothermal", kind, x: at[0], y: at[1], centre: { x: a, y: b, z: c } };
+    });
+    const sheet = { frame, reach: 9600, sites: places, pads: [{ site: 1, x: x + 300, y, radius: 40 }] };
+    return { sheet, milliseconds: 1, x: 0, y: 0, turn: 0, north: { turn: 0, sure: 1 }, share: 1, shown: 6000, places: { picked: places[0], pad: null, others: places.slice(1) }, ...changes };
+};
 const { green } = looks;
 const notices = noticePart(arcAtTop);
 const arc = tripPart(arcAtTop);
@@ -149,7 +163,7 @@ test("in every look the full HUD shows every instrument, the minimal one two num
             return visibleIn(layer);
         };
         const columns = { green: ["throttle", "radar"], hologram: ["throttle"] }[name] ?? [];
-        const lines = name === "hologram" ? ["limit", "state", "climb", "body"] : ["state", "climb"];
+        const lines = { green: ["state", "climb", "body"], hologram: ["limit", "state", "climb", "body"] }[name] ?? ["state", "climb"];
         assert.deepEqual(visible({}), ["heading", "speed", "altitude", ...columns, ...lines, "scanner", "status"], name);
         assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status"], name);
         assert.deepEqual(visible({ mode: "off" }), [], name);
@@ -160,7 +174,7 @@ test("in every look the full HUD shows every instrument, the minimal one two num
 
 test("flying straight and level draws nothing again in any look, and a climb only what shows it", () =>
 {
-    const climbs = { green: ["altitude", "radar", "climb"], hologram: ["altitude", "climb"], blend: ["altitude"], rally: ["altitude"] };
+    const climbs = { green: ["altitude", "radar", "body"], hologram: ["altitude", "climb"], blend: ["altitude"], rally: ["altitude"] };
     for (const name of lookNames)
     {
         const { layer, show } = setUp(instruments[name].parts, looks[name]);
@@ -169,6 +183,24 @@ test("flying straight and level draws nothing again in any look, and a climb onl
         layer.resetCounts();
         show({ flight: { ...flight, altitude: 1250, height: 910 } });
         assert.deepEqual(Object.entries(layer.state()).filter(([, part]) => part.draws > 0).map(([part]) => part), climbs[name], name);
+    }
+});
+
+test("the ground map shows on the full HUD only, and draws again only when it has visibly moved", () =>
+{
+    for (const name of lookNames)
+    {
+        const { layer, show } = setUp(instruments[name].parts, looks[name]);
+        const ground = groundAt();
+        show({ ground });
+        assert.ok(visibleIn(layer).includes("map"), name);
+        layer.resetCounts();
+        show({ ground: { ...ground, x: 2, turn: 0.0005 } });
+        assert.equal(layer.state().map.draws, 0, name);
+        show({ ground: { ...ground, x: 60 } });
+        assert.equal(layer.state().map.draws, 1, name);
+        show({ ground, mode: "minimal" });
+        assert.ok(!visibleIn(layer).includes("map"), name);
     }
 });
 
@@ -192,11 +224,12 @@ test("the backdrop is not drawn again while flying, sweeping in or taking hits",
     for (const name of newLooks)
     {
         const { layer, show } = setUp(instruments[name].backdrop, looks[name]);
-        show();
-        assert.ok(visibleIn(layer).length > 0, name);
-        for (const change of [{ sweep: 0.3 }, { vitals: { shield: 0, hull: 0.2, heat: 0.95 } }, { flight: { ...flight, speed: 1200, throttle: 1, climb: 90, altitude: 1900, height: 1200, heading: 20 } }])
+        const ground = groundAt();
+        show({ ground });
+        assert.ok(visibleIn(layer).includes("mapRim"), name);
+        for (const change of [{ sweep: 0.3 }, { ground: { ...ground, x: 500, turn: 1, shown: 7000 } }, { vitals: { shield: 0, hull: 0.2, heat: 0.95 } }, { flight: { ...flight, speed: 1200, throttle: 1, climb: 90, altitude: 1900, height: 1200, heading: 20 } }])
         {
-            assert.equal(show(change).length, 0, `${name} ${Object.keys(change).join()}`);
+            assert.equal(show({ ground, ...change }).length, 0, `${name} ${Object.keys(change).join()}`);
         }
     }
 });
@@ -270,6 +303,7 @@ const extremes = [
     ...trips.map(trip => ({ trip: { trip, word: { text: "Touchdown", age: 1 } } })),
     ...[{ shield: 0, hull: 0.2, heat: 0.95 }, { shield: 0.2, hull: 0.4, heat: 0.8 }].map(low => ({ vitals: low })),
     { sweep: 0.5 },
+    ...Array.from({ length: 24 }, (_, i) => i * Math.PI / 12).flatMap(turn => [[1000, 2000], [0, 5700], [0, 30_000]].map(([x, y]) => ({ ground: groundAt(x, y, { turn, north: { turn: turn * 1.5, sure: 1 }, shown: 6000 }) }))),
 ];
 
 /** Draws every extreme of a look's parts; `penFor` makes the pen for one drawing. */
@@ -329,6 +363,17 @@ test("no character of a typeface but a combining mark is without width", () =>
     }
 });
 
+/** Whether the parts are the ground map and one whose box only reaches into an empty corner of the map's, outside its rim. */
+function clearOfMap(part, a, other, b, name, size)
+{
+    if (part !== "map" && other !== "map") {return false;}
+    const { left, right, top, bottom } = part === "map" ? b : a;
+    const { map } = looks[name];
+    const [x, y] = mapOrigin(map, size).map(v => v * size.unit);
+    const near = (from, to, at) => Math.max(from, Math.min(to, at)) - at;
+    return Math.hypot(near(left, right, x), near(top, bottom, y) / map.tilt) > map.radius * size.unit;
+}
+
 test("the boxes of every look are clear of each other", () =>
 {
     // The state's lines reach towards the scanner, which the pilot rarely sees full; the others never meet.
@@ -338,13 +383,16 @@ test("the boxes of every look are clear of each other", () =>
         for (const [width, height, scale] of windows)
         {
             const { layer, show } = setUp(instruments[name].parts, looks[name]);
-            show({ trip: { trip: climbing(5000), word: { text: "Liftoff", age: 1 } } }, hudSize(width, height, 2, scale / 100));
+            const size = hudSize(width, height, 2, scale / 100);
+            show({ ground: groundAt(), trip: { trip: climbing(5000), word: { text: "Liftoff", age: 1 } } }, size);
             const boxes = Object.entries(layer.boxes(2)).filter(([part]) => part !== "state");
+            assert.ok(boxes.some(([part]) => part === "map"), name);
             for (const [part, a] of boxes)
             {
                 for (const [other, b] of boxes)
                 {
-                    if (part !== other) {assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${name}: ${part} and ${other} in ${width} x ${height} at ${scale} %`);}
+                    if (part === other || clearOfMap(part, a, other, b, name, size)) {continue;}
+                    assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, `${name}: ${part} and ${other} in ${width} x ${height} at ${scale} %`);
                 }
             }
         }

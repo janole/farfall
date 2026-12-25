@@ -1,3 +1,4 @@
+import { features } from "./features.ts";
 import type { Steering } from "./flight.ts";
 import type { HudMode } from "./hud-modes.ts";
 import { hudModes, readHudMode } from "./hud-modes.ts";
@@ -28,6 +29,8 @@ export interface GameSettings {
     hud: Setting<HudMode>;
     /** The instruments' size in percent. */
     hudSize: Setting<number>;
+    /** Whether the full HUD shows the ground map. */
+    map: Setting<boolean>;
     /** The sun's angle from overhead at the home planet's north pole, in degrees. */
     sun: Setting<number>;
     /** The most device pixels the picture is drawn with per CSS pixel. */
@@ -44,7 +47,7 @@ function note(text: string): HTMLElement
 }
 
 /** Builds the page; `refresh` shows the values again after the game or a key changed them. */
-export function createSettingsPanel({ planePitch, steering, view, look, hud, hudSize, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
+export function createSettingsPanel({ planePitch, steering, view, look, hud, hudSize, map, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
 {
     const limitNote = note("");
     const pages: Record<string, (Row | HTMLElement)[]> = {
@@ -80,6 +83,7 @@ export function createSettingsPanel({ planePitch, steering, view, look, hud, hud
                 picture: always,
             }),
             sliderRow({ name: "hudsize", title: "Size", ...hudSizeRange, step: 5, text: value => `${value.toFixed(0)} %`, ...hudSize, picture: (): boolean => hud.get() !== "off" }),
+            ...features.groundMap ? [switchRow({ name: "map", title: "Map", ...map, picture: (): boolean => hud.get() === "full" })] : [],
         ],
         Picture: [
             sliderRow({ name: "sun", title: "Sun's angle", min: 0, max: 355, step: 5, text: value => `${value.toFixed(0)}°`, ...sun, picture: always }),

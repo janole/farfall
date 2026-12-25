@@ -19,7 +19,9 @@ import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, inter
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import { updateGiant } from "./giant.ts";
-import { announce, debugShown, drawHud, hudLook, hudMode, hudScale, hudState, resetHudState, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
+import type { GroundMapState } from "./ground-map.ts";
+import { groundMapOn, setGroundMap } from "./ground-map.ts";
+import { announce, debugShown, drawHud, groundMapState, hudLook, hudMode, hudScale, hudState, resetHudState, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
 import { upAt } from "./hud-flight.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
@@ -27,9 +29,6 @@ import type { IndustryStats } from "./industry/industry.ts";
 import { industryStats, setIndustry, updateIndustry } from "./industry/industry.ts";
 import { updateLamps } from "./lamps.ts";
 import { looks } from "./looks.ts";
-import { askSheet } from "./map/ask.ts";
-import type { MapView } from "./map/map-view.ts";
-import { makeMapView } from "./map/map-view.ts";
 import type { Setting } from "./menu-settings.ts";
 import { createSettingsPanel } from "./menu-settings.ts";
 import { placeBodies, toScene } from "./origin.ts";
@@ -165,8 +164,10 @@ interface CheckHandle {
     deliveries: () => readonly Delivery[];
     /** The settlement and landing pad the HUD showed in the last frame, or null. */
     placeShown: () => PlacesView | null;
-    /** What a map of the ground as far as `shown` metres round the ship has to draw: call it again until its sheet has come from the worker, and as the ship moves on. */
-    mapSheet: (shown?: number) => MapView | null;
+    /** The ground map in the last frame: its sheet, the ship on it, how far it shows the ground and where in the window; null while it doesn't show. */
+    groundMap: () => GroundMapState | null;
+    /** Turns the ground map on or off without remembering it. */
+    setGroundMap: (on: boolean) => void;
     /** The top speed at a height above the ground, in m/s. */
     speedLimit: (height: number) => number;
     /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
@@ -529,6 +530,7 @@ startHud(chooseHud);
 void wearLook(visit.look ?? preferences.look);
 setHud(visit.hud ?? preferences.hud);
 setHudScale((visit.hudSize ?? preferences.hudSize) / 100);
+setGroundMap(preferences.map);
 const backend = await startRenderer();
 setPixelLimit(visit.pixels ?? preferences.pixels);
 startScatter(backend);
@@ -568,6 +570,11 @@ const pause = startPause(canvas, createSettingsPanel({
     {
         setHudScale(hudSize / 100);
         remember({ hudSize });
+    }),
+    map: shown(groundMapOn, map =>
+    {
+        setGroundMap(map);
+        remember({ map });
     }),
     sun: shown(sunAngleNow, setSunAngle),
     pixels: shown(pixelLimit, pixels =>
@@ -789,7 +796,6 @@ await prepare();
 
 const idle: FlightInput = { pitch: 0, yaw: 0, roll: 0, strafe: 0, lift: 0, throttle: 0 };
 
-const mapView = makeMapView(askSheet, { over: 1.6, cells: 128 });
 window.farfall = {
     canvas,
     backend,
@@ -856,12 +862,8 @@ window.farfall = {
     pads: () => listPads(ship.position),
     deliveries,
     placeShown: () => places,
-    mapSheet: (shown = 10_000) =>
-    {
-        const body = referenceBody();
-        const { x, y, z } = new Vector3(0, 0, -1).applyQuaternion(ship.orientation);
-        return mapView(body, relative(body, ship.position), [x, y, z], shown);
-    },
+    groundMap: groundMapState,
+    setGroundMap,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,

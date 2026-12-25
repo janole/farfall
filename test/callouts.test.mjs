@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { drawEdge, overlap } from "../src/hud-callouts.ts";
+import { mapOrigin } from "../src/hud-map.ts";
 import { lookNames, looks } from "../src/looks.ts";
 
 // The arrows at the window's edge with their lines: clear of the instruments and of each other.
 
 const s = 0.8;
-const free = { bottom: 100, corner: null, arc: null, foot: null, prompts: null };
+const free = { bottom: 100, corner: null, arc: null, feet: [], prompts: null };
 const target = ["Moon", "12,345 km", "CLS +1234 m/s", "ETA 2:16"];
 const place = ["Sorano", "Town · 9022 m"];
 const apart = (a, b, room) => !overlap(a, { left: b.left - room, right: b.right + room, top: b.top - room, bottom: b.bottom + room });
@@ -72,7 +73,7 @@ test("arrows and their lines stay below the key prompts, and elsewhere keep thei
 test("an arrow and its lines stay above an instrument at the bottom, also when they make way", () =>
 {
     const foot = { left: -215, right: 215, top: 255, bottom: 360 };
-    const edge = { ...free, foot };
+    const edge = { ...free, feet: [foot] };
     for (let turn = 0; turn <= 180; turn += 2)
     {
         const [x, y] = [Math.cos(turn * Math.PI / 180) * 3000, Math.sin(turn * Math.PI / 180) * 3000];
@@ -81,5 +82,21 @@ test("an arrow and its lines stay above an instrument at the bottom, also when t
         const rect = drawEdge(pen, x, y, place, s, edge, "hudTarget", taken);
         assert.ok(!overlap(taken, foot) && !overlap(rect, foot), `${turn}°`);
         assert.ok(apart(rect, taken, 8 * s), `${turn}°`);
+    }
+});
+
+test("an arrow and its lines keep off the ground map in the corner in every look", () =>
+{
+    for (const name of lookNames)
+    {
+        const { radius, tilt } = looks[name].map;
+        const [x0, y0] = mapOrigin(looks[name].map, { width: 1600, height: 900 });
+        const disc = { left: (x0 - radius - 800) * s, right: (x0 + radius - 800) * s, top: (y0 - radius * tilt - 450) * s, bottom: (y0 + radius * tilt - 450) * s };
+        for (let turn = 0; turn < 360; turn += 2)
+        {
+            const [x, y] = [Math.cos(turn * Math.PI / 180) * 3000, Math.sin(turn * Math.PI / 180) * 3000];
+            const rect = drawEdge(listPen(name), x, y, target, s, { ...free, feet: [disc] }, "hudTarget");
+            assert.ok(!overlap(rect, disc), `${name} at ${turn}°`);
+        }
     }
 });

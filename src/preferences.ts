@@ -17,6 +17,8 @@ export interface Preferences {
     hud: HudMode;
     /** How large the HUD's instruments are, in percent of their own size. */
     hudSize: number;
+    /** Whether the full HUD shows a map of the ground while flying low. */
+    map: boolean;
     /** The look the HUD and the menu wear. */
     look: LookName;
     /** The most device pixels the picture is drawn with per CSS pixel. */
@@ -51,6 +53,7 @@ export function readPreferences(text: string | null): Preferences
         steering: stored.steering === "classic" ? "classic" : "plane",
         hud: readHudMode(stored.hud) ?? "full",
         hudSize: within(stored.hudSize, hudSizeRange) ?? defaultHudSize,
+        map: stored.map !== false,
         look: readLook(stored.look) ?? defaultLook,
         pixels: within(stored.pixels, pixelsRange) ?? pixelsRange.max,
     };

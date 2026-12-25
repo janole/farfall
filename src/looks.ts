@@ -59,6 +59,26 @@ export interface ScannerStyle
     range: number;
 }
 
+/** How the ground map is drawn; lengths are in HUD units. */
+export interface MapStyle
+{
+    radius: number;
+    /** How many times as high as wide the disc lies there, 1 when it faces the pilot. */
+    tilt: number;
+    rim: { role: HudRole; width: number; alpha: number };
+    /** The width of the light along the far rim, 0 without it. */
+    lit: number;
+    /** From which share of the radius on the ground fades towards the rim, 1 for a sharp edge. */
+    soft: number;
+    /** How strongly the disc covers the picture, and how dark the shade round it is. */
+    disc: number;
+    shade: number;
+    /** Whether a ring marks half the reach. */
+    ring: boolean;
+    /** What the widths of roads are multiplied by. */
+    bold: number;
+}
+
 /** One look of the HUD. */
 export interface Look extends PenStyle<HudRole>
 {
@@ -78,6 +98,7 @@ export interface Look extends PenStyle<HudRole>
     marks: MarkStyle;
     trip: TripStyle;
     scanner: ScannerStyle;
+    map: MapStyle;
 }
 
 const system = "system-ui, sans-serif";
@@ -111,6 +132,7 @@ const hologram: Look = {
     },
     trip: { bold: 1, trail: 4, dot: 6, word: 34, current: "hud" },
     scanner: { depth: 48, rim: { role: "hud", width: 1.4, alpha: 0.7 }, lit: 3, disc: 0.52, mark: 8, caption: 15, range: 15 },
+    map: { radius: 136, tilt: 0.6, rim: { role: "hud", width: 1.4, alpha: 0.55 }, lit: 3, soft: 0.82, disc: 0.52, shade: 0.4, ring: true, bold: 1 },
 };
 
 const blend: Look = {
@@ -141,6 +163,7 @@ const blend: Look = {
     },
     trip: { bold: 1.6, trail: 4, dot: 6, word: 34, current: "hud" },
     scanner: { depth: 48, rim: { role: "hud", width: 1.4, alpha: 0.7 }, lit: 5, disc: 0.55, mark: 8, caption: 15, range: 15 },
+    map: { radius: 136, tilt: 0.78, rim: { role: "hud", width: 1.4, alpha: 0.55 }, lit: 5, soft: 0.82, disc: 0.55, shade: 0.4, ring: false, bold: 1 },
 };
 
 const rally: Look = {
@@ -170,6 +193,7 @@ const rally: Look = {
     },
     trip: { bold: 1.7, trail: 5, dot: 7, word: 34, current: "hud" },
     scanner: { depth: 54, rim: { role: "hudInk", width: 3, alpha: 1 }, lit: 0, disc: 0.92, mark: 8, caption: 15, range: 15 },
+    map: { radius: 112, tilt: 1, rim: { role: "hudInk", width: 4, alpha: 0.9 }, lit: 0, soft: 1, disc: 0.92, shade: 0.4, ring: false, bold: 1.5 },
 };
 
 /** Mint green lines in the system's monospaced font, the HUD's first look. */
@@ -192,6 +216,7 @@ const green: Look = {
     },
     trip: { bold: 1, trail: 3, dot: 6, word: 26, current: "hudBright" },
     scanner: { depth: 48, rim: { role: "hud", width: 1.4, alpha: 0.6 }, lit: 0, disc: 0.6, mark: 7, caption: 13, range: 12 },
+    map: { radius: 112, tilt: 1, rim: { role: "hud", width: 1.4, alpha: 0.9 }, lit: 0, soft: 1, disc: 0.6, shade: 0, ring: false, bold: 1 },
 };
 
 /** Every look by its name in the address and the settings, in the order the menu lists them; the first is the default. */

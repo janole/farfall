@@ -20,6 +20,8 @@ export interface Features {
     roads: boolean;
     /** The settlements' names on the HUD and the scanner (src/settlements/places.ts, src/hud-places.ts); needs `settlements`. */
     placeNames: boolean;
+    /** The map of the ground round the ship on the full HUD while it flies low (src/ground-map.ts, src/hud-map.ts). */
+    groundMap: boolean;
     /** The settlements' landing pads (src/settlements/pads.ts, src/settlements/landing-pads.ts): their level ground, their lights and the delivery made by landing on one; needs `roads`. */
     landingPads: boolean;
     /** Industrial plants, mines and geothermal plants (src/industry/): sites of their own on the site map with everything built on them; needs `roads`. */
@@ -36,7 +38,7 @@ export interface Features {
     groundShadows: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, landingPads: true, industry: true, scatter: true, forests: true, livingWater: true, outerWorlds: true, groundShadows: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, landingPads: true, industry: true, scatter: true, forests: true, livingWater: true, outerWorlds: true, groundShadows: true };
 
 function fromPage(): Features
 {

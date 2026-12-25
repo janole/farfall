@@ -165,6 +165,9 @@ const hudRoles = {
         hudEdge: 0x031419,
         hudDisc: 0x04222e,
         hudGlow: 0x3cd2ff,
+        hudWater: 0x4fb4e8,
+        hudIce: 0xcfe4f2,
+        hudLava: 0xe0562f,
     },
     blend: {
         hud: 0xffbc42,
@@ -178,6 +181,9 @@ const hudRoles = {
         hudEdge: 0x0a0c08,
         hudDisc: 0x0e120e,
         hudGlow: 0xffaa28,
+        hudWater: 0x8fcfe6,
+        hudIce: 0xdce6ea,
+        hudLava: 0xe0562f,
     },
     rally: {
         hud: 0xf4b52c,
@@ -191,6 +197,9 @@ const hudRoles = {
         hudEdge: 0x17150f,
         hudDisc: 0x1b1e1c,
         hudGlow: 0xf4b52c,
+        hudWater: 0x5f9dbb,
+        hudIce: 0xcbd8dc,
+        hudLava: 0xd9542f,
     },
     green: {
         hud: 0x6dffa4,
@@ -204,13 +213,16 @@ const hudRoles = {
         hudEdge: 0x02100a,
         hudDisc: 0x02100a,
         hudGlow: 0x6dffa4,
+        hudWater: 0x59baff,
+        hudIce: 0xc4e6e0,
+        hudLava: 0xe0562f,
     },
 } as const;
 
 /** A look of the HUD by its name in the address and the settings. */
 export type LookName = keyof typeof hudRoles;
 
-/** What a colour on the HUD is for: `hud` is the look's own colour, `hudInk` its plain text and figures, `hudBright` the one thing that matters now. */
+/** What a colour on the HUD is for: `hud` is the look's own colour, `hudInk` its plain text and figures, `hudBright` the one thing that matters now; `hudWater`, `hudIce` and `hudLava` are what fills the seas on the ground map. */
 export type HudRole = keyof typeof hudRoles[LookName];
 
 /** A colour's role name. */

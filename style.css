@@ -25,6 +25,15 @@ canvas:focus {
 #hud-instruments {
     will-change: transform;
 }
+/* The ground map's disc; src/ground-map.ts places it and turns the picture in it. */
+#hud-ground {
+    position: absolute;
+    overflow: hidden;
+    border-radius: 50%;
+}
+#hud-ground canvas {
+    will-change: transform;
+}
 .instructions {
     position: absolute;
     /* Under the Menu button. */
