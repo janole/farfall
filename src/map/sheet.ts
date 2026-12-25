@@ -3,11 +3,12 @@ import { layoutOf } from "../settlements/ground-chart.ts";
 import type { Direction } from "../settlements/habitability.ts";
 import { onPlanet, siteFrame } from "../settlements/layout.ts";
 import { siteName } from "../settlements/names.ts";
+import { padWithin } from "../settlements/pads.ts";
 import type { RoadLine, RoadRank } from "../settlements/road-net.ts";
 import { roadPoint } from "../settlements/road-net.ts";
 import { settlementsOf } from "../settlements/settled.ts";
 import type { SiteKind, SiteState } from "../settlements/sites.ts";
-import { smallestAfar, unit } from "../settlements/sites.ts";
+import { angleBetween, siteCells, smallestAfar, unit } from "../settlements/sites.ts";
 import type { Terrain } from "../terrain.ts";
 import { surfaceAt } from "../terrain.ts";
 import type { WorldVec } from "../world.ts";
@@ -54,7 +55,7 @@ export interface SheetPad {
 export interface MapSheet {
     frame: SheetFrame;
     reach: number;
-    /** Bigger kinds first, the works last. */
+    /** All that reach into it, so the middle of a big one may lie beyond its edge; bigger kinds first, the works last. */
     sites: SheetSite[];
     /** Only those of settlements big enough here that the pad lies visibly apart from the middle. */
     pads: SheetPad[];
@@ -135,7 +136,10 @@ export function mapSheet(terrain: Terrain, ground: SheetGround): MapSheet
         const [x, y] = onSheet(frame, direction);
         return { x, y };
     };
-    const near = settled.map.sitesNear(at, reach, reach > wide ? smallestAfar(terrain.kind) : undefined);
+    // A pad may lie well off its settlement's middle.
+    const largest = siteCells(terrain.kind)[0]?.largest ?? 0;
+    const near = settled.map.sitesNear(at, reach + padWithin * largest, reach > wide ? smallestAfar(terrain.kind) : undefined)
+        .filter(({ centre, radius }) => angleBetween(frame.middle, unit(centre)) * terrain.radius < reach + padWithin * radius);
     const roads = (rank: RoadRank): Lines => roadsOn(frame, reach, settled.roads?.net.linesNear(frame.middle, reach, rank) ?? []);
     const withPad = settled.pads && reach <= wide ? near.filter(({ radius }) => radius >= padFrom * reach) : [];
     return {
@@ -146,7 +150,7 @@ export function mapSheet(terrain: Terrain, ground: SheetGround): MapSheet
         {
             const { middle, radius } = layoutOf(settled, site).pad;
             return { site: site.id, radius, ...place(onPlanet(siteFrame(site), middle, terrain.radius)) };
-        }),
+        }).filter(({ x, y }) => Math.hypot(x, y) <= reach),
         highways: roads("highway"),
         lanes: reach > wide ? none : roads("lane"),
         water,

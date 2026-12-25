@@ -239,7 +239,7 @@ test("settlements, pads and roads lie where their own data puts them", () =>
         const reach = 16_000;
         const sheet = mapSheet(body.terrain, { at: site.centre, reach, cells: 16 });
         const place = ({ x, y }) => fromSheet(sheet.frame, x, y);
-        const near = own.map.sitesNear(site.centre, reach);
+        const near = own.map.sitesNear(site.centre, reach + 9000).filter(({ centre, radius }) => angleBetween(sheet.frame.middle, unit(centre)) * body.radius < reach + 1.5 * radius);
         assert.deepEqual(sheet.sites.map(({ id }) => id), near.map(({ id }) => id));
         assert.ok(sheet.pads.length > 0 || body === moon);
         sheet.sites.forEach((mark, n) =>
@@ -263,6 +263,15 @@ test("settlements, pads and roads lie where their own data puts them", () =>
             }
         }
     }
+});
+
+test("a small sheet over a city's landing pad has the pad and the city, whose middle lies beyond it", () =>
+{
+    const { at, radius } = settled.pads.padOf(city);
+    const { sites, pads } = mapSheet(terrain, { at: vec(at), reach: 1000, cells: 16 });
+    const [mark] = sites.filter(({ id }) => id === city.id);
+    assert.ok(Math.hypot(mark.x, mark.y) > 1000);
+    assert.deepEqual(pads.filter(({ site }) => site === city.id).map(pad => [Math.round(pad.x), Math.round(pad.y), pad.radius]), [[0, 0, radius]]);
 });
 
 test("a sheet is the same from a fresh start, and a wide one has only the big settlements and highways", () =>
