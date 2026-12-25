@@ -600,7 +600,7 @@ function draw(dt: number, time: number): void
     places = updatePlaces(pose);
     const arrival = arriveAtPad(ship.position, isLanded());
     if (arrival) {announce(arrival);}
-    drawHud(pose, throttle, settings, contacts, lockView(time), places);
+    drawHud(pose, throttle, settings, contacts, lockView(time), places, time);
     drawScene(dt);
 }
 

@@ -38,6 +38,8 @@ Grouped by feature, so each feature's modules sit together.
 - `src/hud-columns.ts` - the throttle and the radar altimeter outside the tapes.
 - `src/hud-state.ts` - the lines under the tapes: speed limit, flight state and boost; rate of climb, body and height.
 - `src/hud-heading.ts` - the heading strip at the top.
+- `src/trip.ts` - when the ship is on a climb to space or a landing, the steps on the way and which it has reached, where the air pressure really peaked, and the moments of liftoff and touchdown. No page, so it runs in Node.
+- `src/hud-trip.ts` - draws that as an arc under the heading, which notices and marks' names make way for, and the words at liftoff and touchdown.
 - `src/hud-readouts.ts` - the minimal HUD's two numbers.
 - `src/hud-notice.ts` - the part that shows a short notice, also with the HUD off.
 - `src/looks.ts` - the HUD's look as data: a colour for every HUD role, lettering and line ends; loads a look's typeface once there is one.

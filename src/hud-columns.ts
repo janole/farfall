@@ -1,5 +1,6 @@
 import type { HudPart } from "./hud-part.ts";
 import { tapeOrigin, tapeReach } from "./hud-tapes.ts";
+import { approachHeight } from "./trip.ts";
 
 // The columns outside the tapes: the throttle lever beside the speed, the radar altimeter beside
 // the altitude.
@@ -8,8 +9,8 @@ import { tapeOrigin, tapeReach } from "./hud-tapes.ts";
 const offset = 122;
 /** The throttle's zero, below the middle, so that there is more room ahead than astern. */
 const zero = 60;
-/** The radar altimeter shows below this height above the ground, in metres, and is all there at a fifth less. */
-const radarTop = 1500;
+/** The radar altimeter shows from the approach down, and is all there at a fifth less. */
+const radarTop = approachHeight;
 const radarMarks = [50, 200, 500, 1000] as const;
 /** The steps the columns move in, in HUD units, and those the radar fades in, too fine to see. */
 const finest = 0.05;

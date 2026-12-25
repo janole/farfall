@@ -3,6 +3,7 @@ import type { HudMode } from "./hud-modes.ts";
 import type { ScannerView } from "./hud-scanner.ts";
 import type { HudPen } from "./looks.ts";
 import type { HudSize } from "./stillpine/hud-canvas.ts";
+import type { TripView } from "./trip.ts";
 import type { OwnVitals } from "./vitals.ts";
 
 // The one seam instruments with a fixed place on the HUD enter through. A part lives in its own
@@ -20,6 +21,10 @@ export interface HudFrame {
     /** What the scanner has in view. */
     scanner: ScannerView;
     vitals: Readonly<OwnVitals>;
+    /** The climb to space or landing the ship is on. */
+    trip: TripView;
+    /** Whether the player asked for less motion. */
+    calm: boolean;
     /** The latest notice and when it was given, on the same clock as `now`. */
     notice: { text: string; at: number };
 }

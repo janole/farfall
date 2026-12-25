@@ -48,10 +48,13 @@ export function closingSpeed(position: Vec, velocity: Vec, point: Vec): number
     return distance > 0 ? dot(velocity, way) / distance : 0;
 }
 
+/** The height the horizon has lost its meaning at, in radii of the body below: space. */
+export const spaceShare = 0.25;
+
 /** How much the horizon still means something at a height in radii of the body below: 1 near the ground, 0 in space. */
 export function horizonShare(heightInRadii: number): number
 {
-    return Math.max(0, Math.min(1, (0.25 - heightInRadii) / 0.15));
+    return Math.max(0, Math.min(1, (spaceShare - heightInRadii) / 0.15));
 }
 
 /** The spacing of a tape's labels around a value: 1, 2 or 5 times a power of ten, and at least `least`, which must be one of those. */

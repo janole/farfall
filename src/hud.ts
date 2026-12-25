@@ -28,6 +28,7 @@ import { statusPart } from "./hud-status.ts";
 import { altitudePart, speedPart } from "./hud-tapes.ts";
 import type { EdgeLimits, Rect } from "./hud-target.ts";
 import { drawTarget } from "./hud-target.ts";
+import { tripPart, tripWordPart } from "./hud-trip.ts";
 import { green, loadFace } from "./looks.ts";
 import { toScene } from "./origin.ts";
 import type { PlacesView } from "./settlements/places.ts";
@@ -35,6 +36,7 @@ import { hudSize } from "./stillpine/hud-canvas.ts";
 import { createPen } from "./stillpine/hud-pen.ts";
 import { targetBody } from "./target.ts";
 import type { Contact } from "./traffic.ts";
+import { createTripWatch } from "./trip.ts";
 import { ownVitals } from "./vitals.ts";
 
 // The flight HUD, on two 2D canvases over the picture, so the page never lays anything out for it.
@@ -54,6 +56,7 @@ const cornerRoom = { beside: 44, above: 16 };
 const parts: readonly HudPart[] = [
     headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, readoutsPart,
     ...features.combatHud ? [scannerPart, statusPart] : [],
+    tripPart, tripWordPart,
     noticePart,
 ];
 
@@ -75,6 +78,8 @@ let scale = 1;
 let debug = false;
 let notice = { text: "", at: -Infinity };
 
+const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const watchTrip = createTripWatch();
 const shipAt = new Vector3();
 
 /** Shows more or less of the HUD. */
@@ -139,15 +144,15 @@ export function resetHudState(): void
     times.reset();
 }
 
-/** Draws the HUD for the ship's drawn pose; call once per frame after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron. */
-export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null): void
+/** Draws the HUD for the ship's drawn pose; call once per frame, with the scene's time in seconds, after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron. */
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, time: number): void
 {
     const started = performance.now();
     const flight = readFlight(ship, throttle, settings);
     const place = places && { ...places.pad ?? places.picked, caption: placeCaption(places) };
     const scanner = { contacts, ship: toScene(ship.position, shipAt), orientation: ship.orientation, locked: lock?.route.id ?? null, place };
     const size = hudSize(innerWidth, innerHeight, devicePixelRatio, scale);
-    layer.update({ mode, now: started, flight, scanner, vitals: ownVitals(), notice }, size);
+    layer.update({ mode, now: started, flight, scanner, vitals: ownVitals(), trip: watchTrip(flight, time), calm: lessMotion.matches, notice }, size);
     const plain = hudSize(innerWidth, innerHeight, devicePixelRatio);
     fitOverlay(marks, plain);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
@@ -184,12 +189,13 @@ function instrumentRects(): Record<string, Rect>
     return Object.fromEntries(boxes.map(([name, { left, right, top, bottom }]) => [name, { left: left - x, right: right - x, top: top - y, bottom: bottom - y }]));
 }
 
-// Where the edge arrows may go: not into the corner with the scanner and the ship's state.
-function edgeLimits({ scanner, status }: Partial<Record<string, Rect>>, s: number): EdgeLimits
+// Where names and edge arrows may go: not over the arc of a trip, and the arrows not into the corner
+// with the scanner and the ship's state.
+function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, s: number): EdgeLimits
 {
     const corner = scanner && status && {
         right: (Math.max(scanner.right, status.right) + innerWidth / 2) / s + cornerRoom.beside,
         top: (innerHeight / 2 - Math.min(scanner.top, status.top)) / s + cornerRoom.above,
     };
-    return { bottom: edgeInset, corner: corner ?? null };
+    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null };
 }
