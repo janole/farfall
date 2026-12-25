@@ -23,38 +23,45 @@ Grouped by feature, so each feature's modules sit together.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
-- `src/preferences.ts` - pitch, steering, the HUD's mode and size and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=` and `?pixels=` override three of them for one visit. Runs in Node.
+- `src/preferences.ts` - pitch, steering, the HUD's mode, size and look and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
 - `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it and the menu lists it.
 - `src/view.ts` - the chase and cockpit camera.
 
 ### HUD
 
-- `src/hud.ts` - puts the flight HUD together on two canvases: the marks in the world, wiped every frame, and the list of instruments on the second one, whose boxes the marks' names and arrows keep off. Its keys, size and short notices, and its times for the checks.
+- `src/hud.ts` - puts the flight HUD together on three canvases: the marks in the world, wiped every frame, and the look's instruments over their backdrop, whose boxes the marks' names and arrows keep off. Changes the look, moves the instruments. Its keys, size and short notices, and its times for the checks.
 - `src/hud-marks.ts` - the flight's own marks in the world: horizon and pitch ladder, nose, velocity and the chevrons on traffic.
 - `src/hud-flight.ts` - what the flight instruments show, read once per frame from the ship and the body below.
 - `src/hud-part.ts` - the seam for instruments with a fixed place: where a part sits, the box it stays in, what it reads and how it draws that.
-- `src/hud-layer.ts` - the instruments' canvas: places each one and redraws it only when what it shows, its place or the look has changed, or another one reaching into its box is redrawn; reports the boxes. No page, so it runs in Node.
-- `src/hud-tapes.ts` - the speed and altitude tapes, and where a window has room for them.
-- `src/hud-columns.ts` - the throttle and the radar altimeter outside the tapes.
-- `src/hud-state.ts` - the lines under the tapes: speed limit, flight state and boost; rate of climb, body and height.
-- `src/hud-heading.ts` - the heading strip at the top.
+- `src/hud-instruments.ts` - which instruments each look has, on the canvas and on the backdrop: the one place where a look brings its own.
+- `src/hud-layer.ts` - a canvas of instruments: places each one and redraws it only when what it shows, its place or the look has changed, or another one reaching into its box is redrawn; reports the boxes. No page, so it runs in Node.
+- `src/hud-motion.ts` - how the instruments sweep in at the start and sway with the ship's own acceleration and turns. No page, so it runs in Node.
+- `src/hud-dash.ts` - what the instruments of the hologram, the blend and the rally sign share: place, texts, the heading on a ring, the boost and the minimal HUD's figures.
+- `src/hud-hologram.ts` - the hologram's own: speed, altitude, heading and the ship's state as the arcs of one visor.
+- `src/hud-blend.ts` - the blend's own: two round dials of segments.
+- `src/hud-rally.ts` - the rally sign's own: large figures over flat rulers, states on plates.
+- `src/hud-tapes.ts` - the green look's speed and altitude tapes, and where a window has room for them.
+- `src/hud-columns.ts` - its throttle and the radar altimeter outside the tapes.
+- `src/hud-state.ts` - its lines under the tapes: speed limit, flight state and boost; rate of climb, body and height.
+- `src/hud-heading.ts` - its heading strip at the top.
 - `src/trip.ts` - when the ship is on a climb to space or a landing, the steps on the way and which it has reached, where the air pressure really peaked, and the moments of liftoff and touchdown. No page, so it runs in Node.
 - `src/hud-trip.ts` - draws that as an arc under the heading, which notices and marks' names make way for, and the words at liftoff and touchdown.
-- `src/hud-readouts.ts` - the minimal HUD's two numbers.
+- `src/hud-readouts.ts` - its two numbers in the minimal HUD.
 - `src/hud-notice.ts` - the part that shows a short notice, also with the HUD off.
-- `src/looks.ts` - the HUD's look as data: a colour for every HUD role, lettering and line ends; loads a look's typeface once there is one.
+- `src/looks.ts` - the four looks as data: a colour for every HUD role, lettering, how marks, scanner and trip arc are drawn and how the menu wears it; loads the chosen look's typeface from `src/fonts/`.
 - `src/hud-overlay.ts` - finds the canvases over the picture and fits them to the window.
 - `src/frame-times.ts` - mean and slowest main-thread times per frame, for `farfall.hudState()`. Runs in Node.
 - `src/hud-modes.ts` - the full, minimal and off modes. No DOM, so it runs in Node.
-- `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text and figures with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
-- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not; and what every mark shares: its brackets, its edge arrow and where its lines go.
+- `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text, figures and plates with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
+- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
+- `src/hud-callouts.ts` - what every mark shares: its brackets, its edge arrow and where its lines go, off the instruments and off each other. No renderer, so it runs in Node.
 - `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
 
 #### Combat HUD (the `combatHud` feature)
 
 - `src/hud-scanner.ts` - the 3D scanner in the lower left corner, an instrument of its own: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring with its name.
-- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, a part of its own, amber and red at their caution and critical levels.
+- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels, with a warning sign in the looks after the green one; the hologram draws them on its visor.
 - `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
 - `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
@@ -62,9 +69,9 @@ Grouped by feature, so each feature's modules sit together.
 
 ### Pause menu
 
-A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours. While it is open the frame loop steps nothing and draws only for a moment after the window has changed size or a setting the picture; `farfall.hold`, for the checks, is separate.
+A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typeface and shapes of the HUD's look. While it is open the frame loop steps nothing and draws only for a moment after the window has changed size or a setting the picture; `farfall.hold`, for the checks, is separate.
 
-- `src/pause.ts` - the menu's entries, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
+- `src/pause.ts` - the menu's entries, its dress in the HUD's look, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
 - `src/menu-pages.ts` - the controls and the credits.
 - `src/menu-settings.ts` - the settings in tabs for flying, HUD and picture. `src/main.ts` hands in how to read and change each one, the same way its key does.
 - `src/menu-pad.ts` - the gamepad's buttons as presses in the menu, repeating while a direction is held. No DOM, so it runs in Node.

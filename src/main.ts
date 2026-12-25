@@ -19,16 +19,18 @@ import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, inter
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import { updateGiant } from "./giant.ts";
-import { announce, debugShown, drawHud, hudMode, hudScale, hudState, resetHudState, setHud, setHudScale, startHud } from "./hud.ts";
+import { announce, debugShown, drawHud, hudLook, hudMode, hudScale, hudState, resetHudState, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
 import type { IndustryStats } from "./industry/industry.ts";
 import { industryStats, setIndustry, updateIndustry } from "./industry/industry.ts";
 import { updateLamps } from "./lamps.ts";
+import { looks } from "./looks.ts";
 import type { Setting } from "./menu-settings.ts";
 import { createSettingsPanel } from "./menu-settings.ts";
 import { placeBodies, toScene } from "./origin.ts";
-import { startPause } from "./pause.ts";
+import type { LookName } from "./palette.ts";
+import { dressPage, startPause } from "./pause.ts";
 import type { PlanetStats } from "./planet.ts";
 import { groundShown, planetStats, resetPlanetStats, startPlanets, updatePlanet } from "./planet.ts";
 import type { Preferences } from "./preferences.ts";
@@ -162,6 +164,8 @@ interface CheckHandle {
     setTarget: (name: string) => void;
     /** Shows the full HUD, a minimal one or none. */
     setHud: (mode: HudMode) => void;
+    /** Dresses the HUD and the menu in a look without remembering it; resolves once its typeface is in or can't be had. */
+    setLook: (name: LookName) => Promise<void>;
     /** The HUD's mode and what drawing it took on the main thread since the last reset. */
     hudState: () => ReturnType<typeof hudState>;
     /** Starts hudState's numbers afresh. */
@@ -323,6 +327,19 @@ function chooseHud(hud: HudMode): void
 {
     setHud(hud);
     remember({ hud });
+}
+
+/** Dresses the HUD and the menu in a look; resolves once its typeface is in or can't be had. */
+function wearLook(name: LookName): Promise<void>
+{
+    dressPage(looks[name]);
+    return setHudLook(name);
+}
+
+function chooseLook(look: LookName): Promise<void>
+{
+    remember({ look });
+    return wearLook(look);
 }
 
 function chooseView(view: ViewMode): void
@@ -494,6 +511,7 @@ function lockView(time: number): LockView | null
 startControls(canvas);
 const visit = readVisit(location.search);
 startHud(chooseHud);
+void wearLook(visit.look ?? preferences.look);
 setHud(visit.hud ?? preferences.hud);
 setHudScale((visit.hudSize ?? preferences.hudSize) / 100);
 const backend = await startRenderer();
@@ -520,6 +538,16 @@ const pause = startPause(canvas, createSettingsPanel({
     planePitch: { get: () => preferences.planePitch, set: planePitch => { remember({ planePitch }); } },
     steering: { get: () => settings.steering, set: chooseSteering },
     view: shown(viewMode, chooseView),
+    look: {
+        get: hudLook,
+        set: async look =>
+        {
+            const worn = chooseLook(look);
+            redraw();
+            await worn;
+            redraw();
+        },
+    },
     hud: shown(hudMode, chooseHud),
     hudSize: shown(() => Math.round(hudScale() * 100), hudSize =>
     {
@@ -800,6 +828,7 @@ window.farfall = {
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,
     setHud,
+    setLook: wearLook,
     hudState,
     resetHudState,
     setPixelLimit,

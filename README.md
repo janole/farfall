@@ -48,11 +48,11 @@ The cruise drive is for travel: its top speed grows with the height as above. Th
 
 Traffic (satellites, relays, freighters and aircraft) can be locked: a diamond marks it, or an arrow at the screen's edge. With flight assist on the ship then flies to it and holds station behind it, or alongside it in formation, through its turns. Steering, throttle or zero throttle takes over again with the lock kept, as does sliding or rising while trailing. Contacts faster than the ship may fly there are turned down, and the lock is lost when the contact gets out of range. The combat HUD adds a 3D scanner in the lower left corner (contacts by bearing and range, on stalks to their height above or below the ship), the ship's shields, hull and heat beside it, shield and hull bars over the lock and, within 3 km, a lead pipper where to aim.
 
-It runs in a desktop browser and everything in it is made in code. To play locally, run `pnpm install`, then `pnpm run dev`, or `pnpm run build && pnpm run preview` for the built game.
+It runs in a desktop browser and everything in it but its typefaces is made in code. To play locally, run `pnpm install`, then `pnpm run dev`, or `pnpm run build && pnpm run preview` for the built game.
 
 ## Working on the game
 
-The sources are strict TypeScript modules under `src/`, built with [Vite](https://vite.dev). There is no game engine: [three.js](https://threejs.org) is the renderer, drawing with WebGPU where the browser has it and WebGL 2 where it doesn't. Add `?renderer=webgl` to the page's address to force WebGL 2, `?hud=full`, `minimal` or `off` to start with that HUD, `?hudsize=90` for its size in percent (80 to 110), and `?pixels=1.5` to draw at most that many pixels per CSS pixel (0.5 to 2); none of these three is remembered.
+The sources are strict TypeScript modules under `src/`, built with [Vite](https://vite.dev). There is no game engine: [three.js](https://threejs.org) is the renderer, drawing with WebGPU where the browser has it and WebGL 2 where it doesn't. Add `?renderer=webgl` to the page's address to force WebGL 2, `?hud=full`, `minimal` or `off` to start with that HUD, `?hudsize=90` for its size in percent (80 to 110), `?look=hologram`, `blend`, `rally` or `green` for the look of the HUD and the menu, and `?pixels=1.5` to draw at most that many pixels per CSS pixel (0.5 to 2); none of these four is remembered.
 
 - Node 22 or newer and [pnpm](https://pnpm.io) (pinned in `package.json`; `corepack enable` picks it up). Run `pnpm install` once, then `pnpm exec playwright install chromium` for the browser checks.
 - `pnpm run dev` starts a local dev server.
@@ -67,4 +67,4 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 
 Farfall is licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE) (FSL-1.1-ALv2). Each release becomes available under Apache 2.0 two years after it is published.
 
-Third-party software: [three.js](https://github.com/mrdoob/three.js), MIT License.
+Third-party software: [three.js](https://github.com/mrdoob/three.js), MIT License. Typefaces: [Saira](public/saira-license.txt), [Barlow](public/barlow-license.txt) and [Overpass](public/overpass-license.txt), SIL Open Font License 1.1.

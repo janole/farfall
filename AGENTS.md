@@ -34,7 +34,7 @@ ground and keep out of water and fields, each climate has its own trees and
 undergrowth, layers that grow nowhere on a planet are never asked for there, a tile that finds the store full waits for the next survey,
 and the WebGL 2 picker draws exactly the objects its rings call for, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
-from near and far, stored settings that are old, missing or broken fall back to the defaults, a HUD part is redrawn only when what it shows has changed and stays in its box, the arc of a climb or landing shows on the way to and from space but not on flights between towns, and the modules in `src/stillpine/` import nothing from the game.
+from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other, the arc of a climb or landing shows on the way to and from space but not on flights between towns, and the modules in `src/stillpine/` import nothing from the game.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
@@ -110,8 +110,10 @@ Farfall is one browser game in a single root package, not a workspace:
   `?renderer=webgl` forces the fallback. The game loop, world, flight model
   and checks are ours. No other runtime dependencies (no physics engine)
   without the operator's say.
-- Everything is made in code: no model, image or audio files, system fonts,
-  no network dependencies.
+- Everything is made in code: no model, image or audio files, no network
+  dependencies. The one exception is the typefaces of the HUD's looks: small
+  subsets in `src/fonts/` under a free licence that ships with them, loaded
+  only for the chosen look, with system fonts until then.
 - The canvas fills the window at the display's resolution, capped at two
   device pixels per CSS pixel, or at the player's own lower limit.
 - Only `src/renderer.ts` talks to the GPU and owns the camera's projection.

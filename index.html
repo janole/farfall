@@ -45,7 +45,7 @@
 <body>
     <main>
         <canvas tabindex="-1" aria-describedby="status" aria-label="Farfall game view">Farfall requires WebGPU or WebGL 2.</canvas>
-        <div class="overlay" aria-hidden="true"><canvas id="hud-marks"></canvas><canvas id="hud-parts"></canvas></div>
+        <div class="overlay" aria-hidden="true"><canvas id="hud-marks"></canvas><div id="hud-instruments"><canvas id="hud-backdrop"></canvas><canvas id="hud-parts"></canvas></div></div>
         <pre id="debug" aria-live="off" hidden></pre>
         <button type="button" id="open-menu" class="open-menu" aria-haspopup="dialog" hidden><kbd>Esc</kbd> Menu</button>
         <dialog id="menu" class="menu" aria-label="Pause menu" tabindex="-1"></dialog>

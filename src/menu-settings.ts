@@ -1,6 +1,8 @@
 import type { Steering } from "./flight.ts";
 import type { HudMode } from "./hud-modes.ts";
 import { hudModes, readHudMode } from "./hud-modes.ts";
+import { defaultLook, lookNames, looks, readLook } from "./looks.ts";
+import type { LookName } from "./palette.ts";
 import { hudSizeRange, limitedPixels, pixelsRange } from "./preferences.ts";
 import type { Row } from "./stillpine/menu-rows.ts";
 import { button, choiceRow, element, sliderRow, switchRow } from "./stillpine/menu-rows.ts";
@@ -11,9 +13,9 @@ import type { ViewMode } from "./view.ts";
 // settings use the same functions. A new setting is one more row in the list below.
 
 /** One setting of the running game. */
-export interface Setting<Value> {
+export interface Setting<Value, Done = void> {
     get: () => Value;
-    set: (value: Value) => void;
+    set: (value: Value) => Done;
 }
 
 /** Every setting the menu offers. */
@@ -21,6 +23,8 @@ export interface GameSettings {
     planePitch: Setting<boolean>;
     steering: Setting<Steering>;
     view: Setting<ViewMode>;
+    /** The look the HUD and this menu wear; setting it is done once its typeface is in. */
+    look: Setting<LookName, Promise<void>>;
     hud: Setting<HudMode>;
     /** The instruments' size in percent. */
     hudSize: Setting<number>;
@@ -40,7 +44,7 @@ function note(text: string): HTMLElement
 }
 
 /** Builds the page; `refresh` shows the values again after the game or a key changed them. */
-export function createSettingsPanel({ planePitch, steering, view, hud, hudSize, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
+export function createSettingsPanel({ planePitch, steering, view, look, hud, hudSize, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
 {
     const limitNote = note("");
     const pages: Record<string, (Row | HTMLElement)[]> = {
@@ -63,6 +67,12 @@ export function createSettingsPanel({ planePitch, steering, view, hud, hudSize, 
             }),
         ],
         HUD: [
+            choiceRow({
+                name: "look", title: "Look", options: lookNames.map(name => [name, looks[name].title] as const),
+                get: look.get,
+                set: value => look.set(readLook(value) ?? defaultLook),
+                picture: always,
+            }),
             choiceRow({
                 name: "hud", title: "Show", options: hudModes.map(mode => [mode, mode.charAt(0).toUpperCase() + mode.slice(1)] as const),
                 get: hud.get,
