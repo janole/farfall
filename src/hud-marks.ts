@@ -126,7 +126,7 @@ export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rung
     right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     top.set(0, 1, 0).applyQuaternion(camera.quaternion);
     const { pitch, bank } = attitude(forward, right, top, up, up);
-    const { role, bold, ends } = pen.style().marks.horizon;
+    const { role, bold, ends, edge } = pen.style().marks.horizon;
     const focal = focalLength();
     const place = (angle: number): number => -focal * Math.tan(angle * degree - pitch);
     const shown = (y: number): number => clamp((ladderReach[1] * s - Math.abs(y)) / ((ladderReach[1] - ladderReach[0]) * s), 0, 1);
@@ -145,7 +145,7 @@ export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rung
                     path.moveTo(side * 290 * s, level - 5 * s);
                     path.lineTo(side * 290 * s, level + 5 * s);
                 }
-            }, role, 2 * bold * s, { alpha: alpha * shown(level) });
+            }, role, 2 * bold * s, { alpha: alpha * shown(level), edge });
         }
         if (!rungs) {return;}
         const span = Math.atan(ladderReach[1] * s / focal) / degree;

@@ -243,7 +243,7 @@ const headingPart: HudPart = {
                 }, "hudInk", 2, { alpha });
                 for (let mark = Math.ceil(first / 10) * 10; mark <= at + reach; mark += 10)
                 {
-                    pen.text(headingLabel(mark), (mark - at) * perDegree, -25, 15, "hudInk", { alpha: alpha * clamp((reach - Math.abs(mark - at)) / 4, 0, 1) });
+                    pen.text(headingLabel(mark), (mark - at) * perDegree, -25, 15, "hudInk", { alpha: alpha * clamp((reach - Math.abs(mark - at)) / 4, 0, 1), kept: true });
                 }
                 pen.plate(bearing(at), 0, 23, 24, "hud", { alpha });
             },

@@ -53,7 +53,8 @@ Grouped by feature, so each feature's modules sit together.
 - `src/frame-times.ts` - mean and slowest main-thread times per frame, for `farfall.hudState()`. Runs in Node.
 - `src/hud-modes.ts` - the full, minimal and off modes. No DOM, so it runs in Node.
 - `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text, figures and plates with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
-- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not; and what every mark shares: its brackets, its edge arrow and where its lines go.
+- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
+- `src/hud-callouts.ts` - what every mark shares: its brackets, its edge arrow and where its lines go, off the instruments and off each other. No renderer, so it runs in Node.
 - `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
 

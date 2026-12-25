@@ -38,7 +38,7 @@ export interface HudDrawing {
     origin: (size: HudSize) => readonly [x: number, y: number];
     /** What it is scaled by in a window measured in HUD units, 1 without. */
     scale?: (size: HudSize) => number;
-    /** Everything it can draw lies in here, dark edges included. */
+    /** Everything it draws lies in here, dark edges included. It may follow what was last read, to stay clear of others while it shows less. */
     box: readonly [left: number, top: number, right: number, bottom: number];
     /** Works out what to show and returns it as text, or undefined to hide; a different text redraws the part. */
     read: (frame: HudFrame) => string | undefined;

@@ -1,8 +1,8 @@
 import type { Vector3 } from "three/webgpu";
 
 import type { FollowState } from "./follow.ts";
-import type { EdgeLimits } from "./hud-target.ts";
-import { drawEdge, inReach, writeBeside } from "./hud-target.ts";
+import type { EdgeLimits } from "./hud-callouts.ts";
+import { drawEdge, inReach, writeBeside } from "./hud-callouts.ts";
 import type { HudPen, Look } from "./looks.ts";
 import { worded } from "./looks.ts";
 import type { HudRole } from "./palette.ts";

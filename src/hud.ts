@@ -5,6 +5,7 @@ import type { FlightSettings, Ship } from "./flight.ts";
 import { referenceBody } from "./flight.ts";
 import type { FrameTimes } from "./frame-times.ts";
 import { createFrameTimes } from "./frame-times.ts";
+import type { EdgeLimits, Rect } from "./hud-callouts.ts";
 import type { FlightReadings } from "./hud-flight.ts";
 import { readFlight, upAt } from "./hud-flight.ts";
 import { instruments } from "./hud-instruments.ts";
@@ -20,7 +21,6 @@ import { createHudMotion } from "./hud-motion.ts";
 import { noticeName } from "./hud-notice.ts";
 import { fitOverlay, overlayContext, overlayElement } from "./hud-overlay.ts";
 import { drawPlaces, placeCaption } from "./hud-places.ts";
-import type { EdgeLimits, Rect } from "./hud-target.ts";
 import { drawTarget } from "./hud-target.ts";
 import type { Look } from "./looks.ts";
 import { defaultLook, loadFace, looks } from "./looks.ts";
@@ -43,7 +43,7 @@ import { ownVitals } from "./vitals.ts";
 // again. This module puts it all together and draws nothing itself. H cycles full, minimal and off,
 // I shows the debug numbers.
 
-/** How far the target's edge arrow stays above the window's lower edge, clear of the hint, in HUD units. */
+/** How far edge arrows stay above the window's lower edge, in HUD units. */
 const edgeInset = 100;
 /** The room edge arrows keep to the instruments in the lower left corner, beside and above them, in HUD units. */
 const cornerRoom = { beside: 44, above: 16 };
@@ -213,8 +213,8 @@ function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: read
     const instruments = instrumentRects();
     const edge = edgeLimits(instruments, s);
     // Down at the target there is nothing left to point at: its centre is below the ground.
-    if (targetBody() !== referenceBody() || flight.near < 1) {drawTarget(pen, ship, s, !full, edge);}
-    if (places) {drawPlaces(pen, places, s, full, edge, sight, Object.values(instruments));}
+    const target = targetBody() !== referenceBody() || flight.near < 1 ? drawTarget(pen, ship, s, !full, edge) : null;
+    if (places) {drawPlaces(pen, places, s, full, edge, sight, target, Object.values(instruments));}
     if (!lock) {return;}
     drawLock(pen, lock, s, full, edge, sight);
     if (features.combatHud) {drawLead(pen, lock, ship.orientation, s, full);}

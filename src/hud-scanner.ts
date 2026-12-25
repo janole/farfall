@@ -74,10 +74,10 @@ function drawDisc(pen: HudPen, full: boolean): void
     }, rim.role, 1, { alpha: 0.6 });
 }
 
-function drawRange(pen: HudPen, scale: number): void
+function drawRange(pen: HudPen, scale: number, kept: boolean): void
 {
     const { depth, range } = pen.style().scanner;
-    pen.text(`${String(scale / 1000)} km`, -halfWidth * 0.86, -depth - 8, range, "hudInk", { align: "left", alpha: 0.8 });
+    pen.text(`${String(scale / 1000)} km`, -halfWidth * 0.86, -depth - 8, range, "hudInk", { align: "left", alpha: 0.8, kept });
 }
 
 function drawOwnMark(pen: HudPen): void
@@ -193,15 +193,15 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
                 draw: pen =>
                 {
                     if (!discBelow) {drawDisc(pen, full);}
-                    if (full) {drawRange(pen, scale);}
+                    if (full) {drawRange(pen, scale, discBelow);}
                     if (found)
                     {
                         drawPlace(pen, found.x, found.y, found.rise, found.alpha);
                         const under = depth + 24;
                         if (pen.style().plates) {pen.plate(found.caption, 0, under, caption, "hudTarget");}
-                        else {pen.text(found.caption, 0, under, caption, "hudTarget");}
+                        else {pen.text(found.caption, 0, under, caption, "hudTarget", { kept: discBelow });}
                     }
-                    drawOwnMark(pen);
+                    if (!discBelow) {drawOwnMark(pen);}
                     for (const mark of marks) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha);}
                 },
             };
@@ -227,6 +227,7 @@ const discPart: HudPart = {
             {
                 pen.shade(0, 0, 220, 0.35, 0.5);
                 drawDisc(pen, full);
+                drawOwnMark(pen);
             },
         };
     },

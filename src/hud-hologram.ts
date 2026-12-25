@@ -1,7 +1,7 @@
 import { radarShare } from "./hud-columns.ts";
-import { centred, centredScale, climbText, compassDepth, compassParts, drawBoost, inRows, leverZero, limitText, markText, radarMarks, radarPlace, radarText, readBoost, readoutParts, stillPart, sweptLever, throttleText, withMinus } from "./hud-dash.ts";
+import { centred, centredScale, climbText, compassDepth, compassParts, drawBoost, inRows, keptPaths, leverZero, limitText, markText, radarMarks, radarPlace, radarText, readBoost, readoutParts, stillPart, sweptLever, throttleText, withMinus } from "./hud-dash.ts";
 import type { FlightReadings } from "./hud-flight.ts";
-import type { HudFrame, HudPart } from "./hud-part.ts";
+import type { HudDrawing, HudFrame, HudPart } from "./hud-part.ts";
 import type { GaugeView } from "./hud-status.ts";
 import { drawWarning, gaugeText, readGauges } from "./hud-status.ts";
 import { sideBox } from "./hud-tapes.ts";
@@ -25,8 +25,11 @@ const tapeReach = 23.5 * degree;
 const labelSpacing = 7.6 * degree;
 /** A band's reach up and down, its width and its segments. */
 const band = { reach: 23 * degree, width: 8, segments: 46 };
-/** The marks move in steps of this angle, too fine to see. */
-const finest = 0.05 / radius;
+/** The steps the marks move in from one label to the next, about a quarter of a HUD unit each, too fine to see. */
+const labelSteps = 208;
+/** The angles up from the middle the marks and the labels leave free for the value. */
+const markGap = 4.2 * degree;
+const labelGap = 6 * degree;
 
 type Side = -1 | 1;
 
@@ -53,14 +56,14 @@ const middleOf = (side: Side): number => side > 0 ? 0 : Math.PI;
 const spot = (side: Side, angle: number, r: number): [x: number, y: number] => [side * r * Math.cos(angle), -r * Math.sin(angle)];
 
 /** Adds a stretch of the band between two places from 0 to 1. */
-function bandArc(path: CanvasRenderingContext2D, side: Side, from: number, to: number): void
+function bandArc(path: CanvasPath, side: Side, from: number, to: number): void
 {
     const at = (share: number): number => middleOf(side) - side * (2 * share - 1) * band.reach;
     path.moveTo(bandRadius * Math.cos(at(from)), bandRadius * Math.sin(at(from)));
     path.arc(0, 0, bandRadius, at(from), at(to), side > 0);
 }
 
-function bandPieces(path: CanvasRenderingContext2D, side: Side, first: number, last: number): void
+function bandPieces(path: CanvasPath, side: Side, first: number, last: number): void
 {
     for (let n = first; n < last; n++) {bandArc(path, side, (n + 0.2) / band.segments, (n + 0.8) / band.segments);}
 }
@@ -113,31 +116,48 @@ function sidePart({ name, side, value: valueOf, reading: readingOf, least, from,
             let value = 0;
             let reading = readingOf(0);
             let [first, last, alpha] = [0, 0, 0];
+            /** The lit part of the band, made anew only when another segment lights up or goes out. */
+            let lit: { light: Path2D; pieces: Path2D } | undefined;
             const align = side < 0 ? "right" : "left";
+            /** Adds the marks for a value some steps past a label, from the mark `lowest` places after that label on. */
+            const addMarks = (path: Path2D, step: number, lowest: number): void =>
+            {
+                const past = step / labelSteps;
+                const reach = tapeReach / labelSpacing;
+                for (let mark = Math.max(lowest, Math.ceil((past - reach) * 5)); mark <= (past + reach) * 5; mark++)
+                {
+                    const angle = (mark / 5 - past) * labelSpacing;
+                    if (Math.abs(angle) < markGap) {continue;}
+                    const [x, y] = spot(side, angle, 1);
+                    const outer = radius + (mark % 5 === 0 ? 13 : 6);
+                    path.moveTo(x * radius, y * radius);
+                    path.lineTo(x * outer, y * outer);
+                }
+            };
+            const marks = keptPaths((path, step) => { addMarks(path, step, -Infinity); });
+            /** Near the lowest value the marks end early, which is not worth keeping. */
+            const shortMarks = (step: number, lowest: number): Path2D =>
+            {
+                const path = new Path2D();
+                addMarks(path, step, lowest);
+                return path;
+            };
 
             const drawScale = (pen: HudPen): void =>
             {
                 const step = tapeStep(value, least);
-                const minor = step / 5;
-                const perUnit = labelSpacing / step;
-                const lowest = Math.ceil(Math.max(value - tapeReach / perUnit, from) / minor);
-                const highest = Math.floor((value + tapeReach / perUnit) / minor);
-                const angleOf = (mark: number): number => (mark * minor - value) * perUnit;
-                pen.line(path =>
+                const moved = Math.round(value / step * labelSteps);
+                const below = Math.floor(moved / labelSteps);
+                const past = moved - below * labelSteps;
+                const lowest = from / step;
+                const whole = lowest <= moved / labelSteps - tapeReach / labelSpacing;
+                pen.line(whole ? marks(past) : shortMarks(past, Math.ceil((lowest - below) * 5)), "hud", 1.4, { alpha: 0.9, cap: "butt" });
+                const reach = Math.floor(tapeReach / labelSpacing) + 1;
+                for (let label = Math.max(below - reach, Math.ceil(lowest)); label <= below + reach; label++)
                 {
-                    for (let mark = lowest; mark <= highest; mark++)
-                    {
-                        const angle = angleOf(mark);
-                        if (Math.abs(angle) < 4.2 * degree) {continue;}
-                        path.moveTo(...spot(side, angle, radius));
-                        path.lineTo(...spot(side, angle, radius + (mark % 5 === 0 ? 13 : 6)));
-                    }
-                }, "hud", 1.4, { alpha: 0.9, cap: "butt" });
-                for (let mark = Math.ceil(lowest / 5) * 5; mark <= highest; mark += 5)
-                {
-                    const angle = angleOf(mark);
-                    if (Math.abs(angle) < 6 * degree || Math.abs(angle) > 22.5 * degree) {continue;}
-                    pen.text(markText(mark * minor / reading.size), ...spot(side, angle, radius + 19), 14, "hudInk", { align });
+                    const angle = (label - moved / labelSteps) * labelSpacing;
+                    if (Math.abs(angle) < labelGap || Math.abs(angle) > 22.5 * degree) {continue;}
+                    pen.text(markText(label * step / reading.size), ...spot(side, angle, radius + 19), 14, "hudInk", { align, kept: true });
                 }
             };
 
@@ -149,21 +169,28 @@ function sidePart({ name, side, value: valueOf, reading: readingOf, least, from,
                     if (frame.mode !== "full") {return undefined;}
                     value = valueOf(frame.flight);
                     reading = readingOf(value);
-                    const lit = litOf(frame);
-                    const [a, b] = [lit.from, lit.to].map(share => Math.round(share * band.segments)) as [number, number];
-                    [first, last, alpha] = [Math.min(a, b), Math.max(a, b), lit.alpha];
+                    const { from: start, to: end, alpha: strength } = litOf(frame);
+                    const [a, b] = [Math.round(start * band.segments), Math.round(end * band.segments)];
+                    if (Math.min(a, b) !== first || Math.max(a, b) !== last) {lit = undefined;}
+                    [first, last, alpha] = [Math.min(a, b), Math.max(a, b), strength];
                     const step = tapeStep(value, least);
-                    return [reading.value, reading.unit, step, Math.round(value / step * labelSpacing / finest), first, last, alpha].join(" ");
+                    return [reading.value, reading.unit, step, Math.round(value / step * labelSteps), first, last, alpha].join(" ");
                 },
                 draw: pen =>
                 {
                     drawScale(pen);
                     pen.digits(withMinus(reading.value), side * (radius + 22), 0, reading.value.length > 5 ? 36 : 46, "hudInk", { align, glow: true });
-                    pen.text(reading.unit, side * (radius + 24), 32, 15, "hud", { align });
+                    pen.text(reading.unit, side * (radius + 24), 32, 15, "hud", { align, kept: true });
                     if (last === first || alpha === 0) {return;}
-                    pen.light(path => { bandArc(path, side, first / band.segments, last / band.segments); }, band.width, alpha);
+                    if (!lit)
+                    {
+                        lit = { light: new Path2D(), pieces: new Path2D() };
+                        bandArc(lit.light, side, first / band.segments, last / band.segments);
+                        bandPieces(lit.pieces, side, first, last);
+                    }
+                    pen.light(lit.light, band.width, 0.7 * alpha);
                     // The dimmed band under it has the dark edge.
-                    pen.line(path => { bandPieces(path, side, first, last); }, "hud", band.width, { alpha, cap: "butt", edged: false });
+                    pen.line(lit.pieces, "hud", band.width, { alpha, cap: "butt", edge: 0 });
                 },
             };
         },
@@ -221,7 +248,30 @@ const throttlePart: HudPart = {
 /** Where the lines under the arcs begin, and their spacing. */
 const under = { x: 372, y: 182, spacing: 21 };
 
-/** The speed limit, the flight's state and the boost under the left arc. */
+/** The top and the bottom of the box of lines under an arc, counted from 0, `last` not included; those of the next lines begin below it. */
+const rowsBox = (side: Side, first: number, last: number): HudDrawing["box"] => sideBox(side, under.x - 4, 600, under.y + first * under.spacing - 9.5, under.y + last * under.spacing - 12);
+
+/** The speed limit under the left arc, which changes with every climb, apart from the flight's state. */
+const limitPart: HudPart = {
+    name: "limit",
+    create: () =>
+    {
+        let text = "";
+        return {
+            ...centred,
+            box: rowsBox(-1, 0, 1),
+            read: ({ mode, flight }) =>
+            {
+                if (mode !== "full") {return undefined;}
+                text = limitText(flight);
+                return text;
+            },
+            draw: pen => { pen.text(text, -under.x, under.y, 14, "hudInk", { align: "right" }); },
+        };
+    },
+};
+
+/** The flight's state and the boost under the limit. */
 const statePart: HudPart = {
     name: "state",
     create: () =>
@@ -230,24 +280,28 @@ const statePart: HudPart = {
         let boost: ReturnType<typeof readBoost> = null;
         return {
             ...centred,
-            box: sideBox(-1, under.x - 4, 580, under.y - 10, under.y + 4 * under.spacing + 11),
+            // Only as high as its lines now, so that it seldom reaches the scanner, which changes all the time.
+            get box() { return rowsBox(-1, 1, 1 + lines.length + (boost ? 1 : 0)); },
             read: ({ mode, flight }) =>
             {
                 if (mode !== "full") {return undefined;}
-                lines = [limitText(flight), ...inRows(flight.states, 2).map(row => row.join(" · "))];
+                lines = inRows(flight.states, 2).map(row => row.join(" · "));
                 boost = readBoost(flight);
                 return JSON.stringify([lines, boost]);
             },
             draw: pen =>
             {
-                lines.forEach((line, i) => { pen.text(line, -under.x, under.y + i * under.spacing, i === 0 ? 14 : 15, "hudInk", { align: "right" }); });
-                if (boost) {drawBoost(pen, boost, -under.x, under.y + lines.length * under.spacing);}
+                lines.forEach((line, i) => { pen.text(line, -under.x, under.y + (i + 1) * under.spacing, 15, "hudInk", { align: "right" }); });
+                if (boost) {drawBoost(pen, boost, -under.x, under.y + (lines.length + 1) * under.spacing);}
             },
         };
     },
 };
 
-/** The height above the ground, the rate of climb and the body under the right arc. */
+/** How many lines the climb has: the height above the ground only near it. */
+const climbLines = ({ height }: FlightReadings): number => radarShare(height) > 0 ? 2 : 1;
+
+/** The height above the ground and the rate of climb under the right arc. */
 const climbPart: HudPart = {
     name: "climb",
     create: () =>
@@ -255,14 +309,35 @@ const climbPart: HudPart = {
         let lines: string[] = [];
         return {
             ...centred,
-            box: sideBox(1, under.x - 4, 600, under.y - 10, under.y + 2 * under.spacing + 11),
+            get box() { return rowsBox(1, 0, lines.length); },
             read: ({ mode, flight }) =>
             {
                 if (mode !== "full") {return undefined;}
-                lines = [...radarShare(flight.height) > 0 ? [radarText(flight)] : [], climbText(flight), flight.body];
+                lines = [...climbLines(flight) > 1 ? [radarText(flight)] : [], climbText(flight)];
                 return lines.join("|");
             },
-            draw: pen => { lines.forEach((line, i) => { pen.text(worded(pen.style(), line), under.x, under.y + i * under.spacing, 15, "hudInk", { align: "left" }); }); },
+            draw: pen => { lines.forEach((line, i) => { pen.text(line, under.x, under.y + i * under.spacing, 15, "hudInk", { align: "left" }); }); },
+        };
+    },
+};
+
+/** The body under those, which hardly ever changes. */
+const bodyPart: HudPart = {
+    name: "body",
+    create: () =>
+    {
+        let body = "";
+        let row = 0;
+        return {
+            ...centred,
+            get box() { return rowsBox(1, row, row + 1); },
+            read: ({ mode, flight }) =>
+            {
+                if (mode !== "full") {return undefined;}
+                [body, row] = [flight.body, climbLines(flight)];
+                return `${body} ${String(row)}`;
+            },
+            draw: pen => { pen.text(worded(pen.style(), body), under.x, under.y + row * under.spacing, 15, "hudInk", { align: "left" }); },
         };
     },
 };
@@ -340,7 +415,7 @@ const readouts = readoutParts(38);
 /** The hologram's own flight instruments, and what of them stays still behind. */
 export const hologramFlight = {
     backdrop: [ringPart, sideBackdrop(speed), sideBackdrop(altitude), compass.still, readouts.still],
-    parts: [compass.live, sidePart(speed), sidePart(altitude), throttlePart, statePart, climbPart, readouts.live],
+    parts: [compass.live, sidePart(speed), sidePart(altitude), throttlePart, limitPart, statePart, climbPart, bodyPart, readouts.live],
 } as const;
 
 /** The same for the ship's shields, hull and heat. */

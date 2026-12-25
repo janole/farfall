@@ -34,7 +34,7 @@ ground and keep out of water and fields, each climate has its own trees and
 undergrowth, layers that grow nowhere on a planet are never asked for there, a tile that finds the store full waits for the next survey,
 and the WebGL 2 picker draws exactly the objects its rings call for, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
-from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, the arc of a climb or landing shows on the way to and from space but not on flights between towns, and the modules in `src/stillpine/` import nothing from the game.
+from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other, the arc of a climb or landing shows on the way to and from space but not on flights between towns, and the modules in `src/stillpine/` import nothing from the game.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only

@@ -1,5 +1,5 @@
-import type { EdgeLimits, Rect } from "./hud-target.ts";
-import { drawBrackets, drawEdge, inReach, lineWidth, overlap, writeBeside } from "./hud-target.ts";
+import type { EdgeLimits, Rect } from "./hud-callouts.ts";
+import { drawBrackets, drawEdge, inReach, lineWidth, overlap, writeBeside } from "./hud-callouts.ts";
 import type { HudPen, Look } from "./looks.ts";
 import { worded } from "./looks.ts";
 import { distanceReading } from "./readings.ts";
@@ -57,8 +57,8 @@ function drawOther(pen: HudPen, { name, kind, position }: PlaceMark, taken: Rect
     return true;
 }
 
-/** Draws the settlements where they are seen, the lines kept off the nose mark at `sight` and the edge arrow within the limits and the others' names off the `instruments`. */
-export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null, instruments: readonly Rect[]): void
+/** Draws the settlements where they are seen, the lines kept off the nose mark at `sight` the edge arrow within the limits and off the target's at `target`, and the others' names off the `instruments`. */
+export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null, target: Rect | null, instruments: readonly Rect[]): void
 {
     const { position, distance, radius } = view.pad ?? view.picked;
     const { x, y, ahead } = viewBearing(position);
@@ -69,10 +69,10 @@ export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boole
     if (ahead && inReach(px, py, s, edge))
     {
         const half = Math.min(Math.max(focalLength() * radius / Math.max(distance, 1), smallest * s), largest * s);
-        drawBrackets(pen, px, py, half, s, 1);
+        drawBrackets(pen, px, py, half, s);
         taken.push({ left: px - half, right: px + half, top: py - half, bottom: py + half }, writeBeside(pen, lines, px, py, half, s, edge, sight, "hudTarget"));
     }
-    else {drawEdge(pen, px, py, lines.slice(0, 2), s, edge, "hudTarget");}
+    else {drawEdge(pen, px, py, lines.slice(0, 2), s, edge, "hudTarget", target);}
     if (!full) {return;}
     let named = 0;
     for (const other of view.others)

@@ -1,5 +1,5 @@
+import type { Rect } from "./hud-callouts.ts";
 import type { HudDrawing, HudFrame, HudPart } from "./hud-part.ts";
-import type { Rect } from "./hud-target.ts";
 import type { Look } from "./looks.ts";
 import type { HudRole } from "./palette.ts";
 import type { HudSize } from "./stillpine/hud-canvas.ts";

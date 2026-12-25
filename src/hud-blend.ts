@@ -116,9 +116,9 @@ function dialPart({ name, side, view: viewOf }: Dial): HudPart
             {
                 if (last > first)
                 {
-                    pen.light(path => { path.arc(0, 0, radius, start + round * first / segments, start + round * last / segments); }, segmentWidth, alpha);
+                    pen.light(path => { path.arc(0, 0, radius, start + round * first / segments, start + round * last / segments); }, segmentWidth, 0.7 * alpha);
                     // The dimmed segments under them have the dark edge.
-                    pen.line(path => { segmentArcs(path, first, last); }, "hud", segmentWidth, { alpha, cap: "butt", edged: false });
+                    pen.line(path => { segmentArcs(path, first, last); }, "hud", segmentWidth, { alpha, cap: "butt", edge: 0 });
                 }
                 if (inner > 0) {pen.line(path => { path.arc(0, 0, radius - 14, start, start + round * inner); }, "hudInk", 2.5);}
                 const angle = start + round * to;

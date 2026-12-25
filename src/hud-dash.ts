@@ -109,10 +109,25 @@ export function inRows<Item>(items: readonly Item[], perRow: number): Item[][]
     return Array.from({ length: Math.ceil(items.length / perRow) }, (_, i) => items.slice(i * perRow, (i + 1) * perRow));
 }
 
-/** What a tape's or a scale's mark says. */
+/** What a scale's mark says; without `toLocaleString`, whose options take longer to read than the whole text to draw. */
 export function markText(value: number): string
 {
-    return withMinus(Number(value.toFixed(3)).toLocaleString("en", { useGrouping: false }));
+    return withMinus(String(Number(value.toFixed(3))));
+}
+
+/** Keeps the path of each step a scale moves in, since the steps come round again with every mark; `make` adds a step's lines. */
+export function keptPaths(make: (path: Path2D, step: number) => void): (step: number) => Path2D
+{
+    const paths = new Map<number, Path2D>();
+    return step =>
+    {
+        const known = paths.get(step);
+        if (known) {return known;}
+        const path = new Path2D();
+        make(path, step);
+        paths.set(step, path);
+        return path;
+    };
 }
 
 /** The boost meter as it is drawn: the charge left in steps too fine to see. */
@@ -167,7 +182,9 @@ export function bearing(degrees: number): string
 }
 
 /** How far a heading's scale reaches to each side in degrees, a degree's length, and the steps it moves in, too fine to see. */
-const compass = { reach: 26, perDegree: 7, finest: 0.01 };
+const compass = { reach: 26, perDegree: 7, finest: 0.04 };
+/** The degrees after which a heading's marks look the same again. */
+const compassPeriod = 10;
 
 /** The heading as this frame shows it, or undefined where it means nothing. */
 export function readHeading({ mode, flight }: HudFrame): { heading: number; alpha: number; text: string } | undefined
@@ -227,6 +244,16 @@ export function compassParts({ radius, bold, figures, ...place }: CompassRing): 
         {
             let heading = 0;
             let alpha = 0;
+            const reach = compass.reach - 0.5;
+            const ticks = keptPaths((path, step) =>
+            {
+                const past = step * compass.finest;
+                for (let mark = Math.ceil((past - reach) / 5) * 5; mark <= past + reach; mark += 5)
+                {
+                    path.moveTo(...spot(mark - past, radius));
+                    path.lineTo(...spot(mark - past, radius + (mark % compassPeriod === 0 ? 11 : 6)));
+                }
+            });
             return {
                 ...place,
                 box: [-202, -34, 202, compassDepth],
@@ -238,21 +265,13 @@ export function compassParts({ radius, bold, figures, ...place }: CompassRing): 
                 },
                 draw: pen =>
                 {
-                    const reach = compass.reach - 0.5;
-                    const first = Math.ceil((heading - reach) / 5) * 5;
-                    pen.line(path =>
-                    {
-                        for (let mark = first; mark <= heading + reach; mark += 5)
-                        {
-                            path.moveTo(...spot(mark - heading, radius));
-                            path.lineTo(...spot(mark - heading, radius + (mark % 10 === 0 ? 11 : 6)));
-                        }
-                    }, "hud", bold ? 2 : 1.4, { alpha, cap: "butt" });
-                    for (let mark = Math.ceil(first / 10) * 10; mark <= heading + reach; mark += 10)
+                    const step = Math.round(heading / compass.finest) % Math.round(compassPeriod / compass.finest);
+                    pen.line(ticks(step), "hud", bold ? 2 : 1.4, { alpha, cap: "butt" });
+                    for (let mark = Math.ceil((heading - reach) / compassPeriod) * compassPeriod; mark <= heading + reach; mark += compassPeriod)
                     {
                         const cardinal = mark % 90 === 0;
                         const ending = clamp((reach - Math.abs(mark - heading)) / 4, 0, 1);
-                        pen.text(headingLabel(mark), ...spot(mark - heading, radius + 21), cardinal ? 18 : 14, cardinal ? "hud" : "hudInk", { alpha: alpha * ending });
+                        pen.text(headingLabel(mark), ...spot(mark - heading, radius + 21), cardinal ? 18 : 14, cardinal ? "hud" : "hudInk", { alpha: alpha * ending, kept: true });
                     }
                     pen.digits(bearing(heading), 0, 28, figures, "hudInk", { alpha });
                 },

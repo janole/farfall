@@ -25,7 +25,7 @@ export interface MarkStyle
     chevron: { width: number; reach: number };
     noseWidth: number;
     velocityWidth: number;
-    horizon: { role: HudRole; bold: number; ends: boolean };
+    horizon: { role: HudRole; bold: number; ends: boolean; edge: number };
     /** The sizes of a mark's first line, of the others and of the names of other places, and the lines' spacing. */
     text: { first: number; rest: number; other: number; spacing: number };
 }
@@ -107,7 +107,7 @@ const hologram: Look = {
     moves: true,
     marks: {
         brackets: "arcs", bracketWidth: 2, lockWidth: 2.2, chevron: { width: 2, reach: 6 }, noseWidth: 2.2, velocityWidth: 2,
-        horizon: { role: "hud", bold: 1, ends: true }, text: captions,
+        horizon: { role: "hud", bold: 1, ends: true, edge: 0.75 }, text: captions,
     },
     trip: { bold: 1, trail: 4, dot: 6, word: 34, current: "hud" },
     scanner: { depth: 48, rim: { role: "hud", width: 1.4, alpha: 0.7 }, lit: 3, disc: 0.52, mark: 8, caption: 15, range: 15 },
@@ -137,7 +137,7 @@ const blend: Look = {
     moves: true,
     marks: {
         brackets: "rounded", bracketWidth: 2.4, lockWidth: 2.2, chevron: { width: 2, reach: 6 }, noseWidth: 2.2, velocityWidth: 2,
-        horizon: { role: "hud", bold: 1, ends: false }, text: captions,
+        horizon: { role: "hud", bold: 1, ends: false, edge: 0.75 }, text: captions,
     },
     trip: { bold: 1.6, trail: 4, dot: 6, word: 34, current: "hud" },
     scanner: { depth: 48, rim: { role: "hud", width: 1.4, alpha: 0.7 }, lit: 5, disc: 0.55, mark: 8, caption: 15, range: 15 },
@@ -166,7 +166,7 @@ const rally: Look = {
     moves: true,
     marks: {
         brackets: "short", bracketWidth: 3.4, lockWidth: 3.2, chevron: { width: 3, reach: 6 }, noseWidth: 3, velocityWidth: 2.6,
-        horizon: { role: "hudInk", bold: 1.25, ends: false }, text: captions,
+        horizon: { role: "hudInk", bold: 1.25, ends: false, edge: 0.75 }, text: captions,
     },
     trip: { bold: 1.7, trail: 5, dot: 7, word: 34, current: "hud" },
     scanner: { depth: 54, rim: { role: "hudInk", width: 3, alpha: 1 }, lit: 0, disc: 0.92, mark: 8, caption: 15, range: 15 },
@@ -188,7 +188,7 @@ const green: Look = {
     moves: false,
     marks: {
         brackets: "angles", bracketWidth: 1.8, lockWidth: 2, chevron: { width: 1.6, reach: 5 }, noseWidth: 2.2, velocityWidth: 2,
-        horizon: { role: "hud", bold: 1, ends: false }, text: { first: 15, rest: 13, other: 12, spacing: 17 },
+        horizon: { role: "hud", bold: 1, ends: false, edge: 0.5 }, text: { first: 15, rest: 13, other: 12, spacing: 17 },
     },
     trip: { bold: 1, trail: 3, dot: 6, word: 26, current: "hudBright" },
     scanner: { depth: 48, rim: { role: "hud", width: 1.4, alpha: 0.6 }, lit: 0, disc: 0.6, mark: 7, caption: 13, range: 12 },

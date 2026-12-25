@@ -39,6 +39,15 @@ globalThis.OffscreenCanvas = class
     transferToImageBitmap = () => ({});
 };
 
+/** A path that remembers its lines, for the probing pen to follow. */
+globalThis.Path2D = class
+{
+    steps = [];
+    moveTo(...to) { this.steps.push(["moveTo", ...to]); }
+    lineTo(...to) { this.steps.push(["lineTo", ...to]); }
+    arc(...to) { this.steps.push(["arc", ...to]); }
+};
+
 const vitals = { shield: 1, hull: 1, heat: 0.12 };
 const flight = {
     speed: 312.6, limit: 1600, climb: -12, altitude: 1240, height: 900, heading: 357.3, near: 1, throttle: 0.6,
@@ -140,7 +149,8 @@ test("in every look the full HUD shows every instrument, the minimal one two num
             return visibleIn(layer);
         };
         const columns = { green: ["throttle", "radar"], hologram: ["throttle"] }[name] ?? [];
-        assert.deepEqual(visible({}), ["heading", "speed", "altitude", ...columns, "state", "climb", "scanner", "status"], name);
+        const lines = name === "hologram" ? ["limit", "state", "climb", "body"] : ["state", "climb"];
+        assert.deepEqual(visible({}), ["heading", "speed", "altitude", ...columns, ...lines, "scanner", "status"], name);
         assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status"], name);
         assert.deepEqual(visible({ mode: "off" }), [], name);
         const space = visible({ flight: { ...flight, near: 0, height: 2e6 } });
@@ -160,6 +170,21 @@ test("flying straight and level draws nothing again in any look, and a climb onl
         show({ flight: { ...flight, altitude: 1250, height: 910 } });
         assert.deepEqual(Object.entries(layer.state()).filter(([, part]) => part.draws > 0).map(([part]) => part), climbs[name], name);
     }
+});
+
+test("near a town the hologram's lines under the arcs rest while the altitude and the scanner change", () =>
+{
+    const { layer, show } = setUp(instruments.hologram.parts, looks.hologram);
+    const level = { ...flight, states: ["FA ON", "CRUISE"], boost: null };
+    show({ flight: level });
+    layer.resetCounts();
+    for (let i = 1; i <= 50; i++)
+    {
+        const contacts = [contact(1, 300 + 5 * i, 4000, -800)];
+        show({ flight: { ...level, altitude: 1240 + i, height: 900 + i, limit: 1600 + i }, scanner: { ...scanner, contacts } });
+    }
+    const { altitude, scanner: disc, limit, state, body } = layer.state();
+    assert.deepEqual([altitude, disc, limit, state, body].map(({ draws }) => draws), [50, 50, 50, 0, 0]);
 });
 
 test("the backdrop is not drawn again while flying, sweeping in or taking hits", () =>
@@ -218,7 +243,8 @@ function probePen(name, touch, written = () => {})
     {
         // Half the line and its dark edge; the green look's boxes were measured without.
         margin = name === "green" ? 0 : width / 2 + 1;
-        add(path);
+        if (typeof add === "function") {add(path);}
+        else {for (const [step, ...to] of add.steps) {path[step](...to);}}
     };
     return {
         style: () => looks[name], measure,
@@ -267,8 +293,9 @@ test("every instrument of every look stays in its box", () =>
 {
     for (const name of lookNames)
     {
-        drawExtremes(name, (part, { box: [left, top, right, bottom] }) => probePen(name, (x, y) =>
+        drawExtremes(name, (part, drawing) => probePen(name, (x, y) =>
         {
+            const [left, top, right, bottom] = drawing.box;
             assert.ok(x >= left && x <= right && y >= top && y <= bottom, `${name} ${part} at ${x.toFixed(1)}, ${y.toFixed(1)}`);
         }));
     }
@@ -289,6 +316,16 @@ test("the new looks write nothing smaller than 14 HUD units, and only characters
         drawExtremes(name, () => probePen(name, () => {}, written));
         // What the names, the notices and the menu add.
         for (const sign of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;/?!%()+-'·°…−") {assert.ok(files.every(file => file.has(sign)), `${name} lacks ${sign}`);}
+    }
+});
+
+test("no character of a typeface but a combining mark is without width", () =>
+{
+    for (const url of newLooks.flatMap(name => Object.values(looks[name].typeface.files)))
+    {
+        const file = readTypeface(url);
+        const flat = file.signs.filter(sign => file.width(sign) <= 0 && !/\p{M}/u.test(sign));
+        assert.deepEqual(flat, [], url);
     }
 });
 
