@@ -1,5 +1,5 @@
 import { Fn, outputStruct, property } from "three/tsl";
-import type { BufferAttribute, Camera, ComputeNode, Frustum, Node, QuadMesh } from "three/webgpu";
+import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, QuadMesh } from "three/webgpu";
 import { Color, DepthTexture, FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
@@ -156,6 +156,23 @@ export function renderInto(target: RenderTarget): void
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
+}
+
+let compileTarget: RenderTarget | null = null;
+
+/** Compiles the shaders that a mesh of the scene is drawn with in a material, without holding up the frames drawn meanwhile. */
+export async function compileMesh(mesh: Mesh, material: Material): Promise<void>
+{
+    // Shaders depend on a target's format, not on which target it is.
+    compileTarget ??= makeSceneTarget();
+    const { visible, frustumCulled, material: before } = mesh;
+    Object.assign(mesh, { visible: true, frustumCulled: false, material });
+    renderer.setRenderTarget(compileTarget);
+    // Three.js notes what to compile, and with what, before this returns.
+    const compiling = renderer.compileAsync(mesh, camera, scene);
+    renderer.setRenderTarget(null);
+    Object.assign(mesh, { visible, frustumCulled, material: before });
+    await compiling;
 }
 
 /** Draws a scene of its own into a target, for what is baked once. */
