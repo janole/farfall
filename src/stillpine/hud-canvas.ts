@@ -15,10 +15,10 @@ export interface HudSize
     ratio: number;
 }
 
-/** The HUD's size in a window, so it covers the same share of the picture on most screens. */
-export function hudSize(width: number, height: number, pixelRatio: number): HudSize
+/** The HUD's size in a window, so it covers the same share of the picture on most screens, times the player's `scale`. */
+export function hudSize(width: number, height: number, pixelRatio: number, scale = 1): HudSize
 {
-    const unit = Math.min(design.largest, Math.max(design.smallest, Math.min(width / design.width, height / design.height)));
+    const unit = Math.min(design.largest, Math.max(design.smallest, Math.min(width / design.width, height / design.height))) * scale;
     return { width: width / unit, height: height / unit, unit, ratio: Math.min(pixelRatio, maxPixelRatio) };
 }
 

@@ -6,7 +6,8 @@ import { serveDist } from "./serve-dist.mjs";
 // `?renderer=webgl` that doesn't end up on WebGL. The canvas is read back in the same task that
 // draws it, before the browser clears it, by copying it into a 2D canvas. It also opens the pause
 // menu with Escape: the ship and the scene clock must stand still, keys pressed in the menu must
-// not reach the game, Tab must stay inside, and the game must go on once it is closed.
+// not reach the game, Tab must stay inside, and the game must go on once it is closed. The key
+// prompts must be there from the start and let go of a row whose key was pressed.
 const viewport = { width: 960, height: 540 };
 
 const server = await serveDist();
@@ -69,12 +70,24 @@ try {
         if (errors.length) throw errors[0];
     };
 
+    const prompts = async (...expected) => {
+        // They fade before they go.
+        await page.waitForFunction(count => document.querySelectorAll("#prompts li").length === count, expected.length);
+        const { rows, status } = await page.evaluate(() => ({ rows: [...document.querySelectorAll("#prompts li")].map(row => row.textContent), status: document.querySelector("#status").textContent }));
+        if (rows.some((row, i) => !row.includes(expected[i]))) throw new Error(`Key prompts are ${rows.join(", ")}, expected ${expected.join(", ")}.`);
+        if (status !== "") throw new Error(`The status still says "${status}".`);
+    };
+
     // Whichever backend this browser gives by default, then the forced WebGL 2 fallback.
     const first = await open("");
+    await prompts("Steer with the mouse", "Throttle", "Roll");
+    await page.keyboard.down("KeyQ");
+    await prompts("Steer with the mouse", "Throttle");
+    await page.keyboard.up("KeyQ");
     await pause();
     const forced = await open("?renderer=webgl");
     if (forced.backend !== "webgl") throw new Error(`?renderer=webgl opened on "${forced.backend}".`);
-    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, the menu pauses, no page errors`);
+    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, the key prompts come and go, the menu pauses, no page errors`);
 } finally {
     await browser.close();
     await server.close();

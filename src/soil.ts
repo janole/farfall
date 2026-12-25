@@ -5,8 +5,9 @@ import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace,
 // Close-up ground from scanned surfaces: turf, stony soil, gravel, rock and sand, all in one small
 // texture array that holds only their slope, height and brightness. The colour stays the palette's,
 // so any planet can wear them. Each is read at two sizes, which hides that it repeats, and
-// the sizes grow with the distance, so there is as much to see from the air as on foot. The scans are CC0 1.0 from ambientCG, packed by
-// tools/pack-soil.sh, and load after the start; until then the ground is as it is without them.
+// the sizes grow with the distance, so there is as much to see from the air as on foot. The scans
+// are CC0 1.0 from ambientCG, packed by tools/pack-soil.sh, and load after the start; until then
+// the ground is as it is without them.
 
 type Float = Node<"float">;
 type Vec2 = Node<"vec2">;

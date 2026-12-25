@@ -1,12 +1,16 @@
+import type { FlightReadings } from "./hud-flight.ts";
 import type { HudMode } from "./hud-modes.ts";
+import type { ScannerView } from "./hud-scanner.ts";
 import type { HudPen } from "./looks.ts";
 import type { HudSize } from "./stillpine/hud-canvas.ts";
+import type { TripView } from "./trip.ts";
 import type { OwnVitals } from "./vitals.ts";
 
 // The one seam instruments with a fixed place on the HUD enter through. A part lives in its own
-// module, exports a `HudPart` and is listed once in src/hud.ts; src/hud-layer.ts places it and
-// redraws it only when what it shows has changed. Parts must not overlap: each one wipes its own
-// box before drawing. Marks that follow something in the world are not parts. Adapted from
+// module, exports a `HudPart` and is listed in src/hud-instruments.ts for the looks that have it; src/hud-layer.ts places it and
+// redraws it only when what it shows has changed. Parts should not overlap: each one wipes its own
+// box before drawing, and whatever reaches into it is drawn again as well. Only the ones on the backdrop,
+// which hardly ever change, may. Marks that follow something in the world are not parts. Adapted from
 // Stillpine's src/hud-part.ts (7853cb1) by the same author.
 
 /** What a part sees each frame. */
@@ -14,7 +18,16 @@ export interface HudFrame {
     mode: HudMode;
     /** The time in milliseconds, for what blinks or fades. */
     now: number;
+    flight: FlightReadings;
+    /** What the scanner has in view. */
+    scanner: ScannerView;
     vitals: Readonly<OwnVitals>;
+    /** The climb to space or landing the ship is on. */
+    trip: TripView;
+    /** Whether the player asked for less motion. */
+    calm: boolean;
+    /** How far the instruments have swept in since the start, from 0 to 1. */
+    sweep: number;
     /** The latest notice and when it was given, on the same clock as `now`. */
     notice: { text: string; at: number };
 }
@@ -23,7 +36,9 @@ export interface HudFrame {
 export interface HudDrawing {
     /** Where the origin sits in a window measured in HUD units. */
     origin: (size: HudSize) => readonly [x: number, y: number];
-    /** Everything it can draw lies in here, dark edges included. */
+    /** What it is scaled by in a window measured in HUD units, 1 without. */
+    scale?: (size: HudSize) => number;
+    /** Everything it draws lies in here, dark edges included. It may follow what was last read, to stay clear of others while it shows less. */
     box: readonly [left: number, top: number, right: number, bottom: number];
     /** Works out what to show and returns it as text, or undefined to hide; a different text redraws the part. */
     read: (frame: HudFrame) => string | undefined;

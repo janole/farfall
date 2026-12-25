@@ -14,6 +14,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
 - `src/warm-up.ts` - compiles the shaders of what comes into view in flight in the background, one at a time and what is in view first, and says when each can be drawn: the grounds, their stand-in and their cross-fades, everything scattered, the works, the traffic's hulls, the gas giant and the ash.
 - `src/palette.ts` - every colour under a role name.
+- `src/ask-worker.ts` - the main thread's end of a worker that answers questions, for the settlements' names and the maps.
 - `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons; workers that read a switch get the parameter as their name.
 
 ### Flight
@@ -23,39 +24,60 @@ Grouped by feature, so each feature's modules sit together.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
-- `src/preferences.ts` - pitch, steering, the HUD's mode and the resolution limit, remembered in the browser; `?hud=` and `?pixels=` override two of them for one visit. Runs in Node.
-- `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it and the menu lists it.
+- `src/preferences.ts` - pitch, steering, the HUD's mode, size and look and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
+- `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it, the menu lists it and the key prompts take their caps from it.
 - `src/view.ts` - the chase and cockpit camera.
 
 ### HUD
 
-- `src/hud.ts` - the flight HUD on two canvases: marks in the world (horizon and pitch ladder, nose and velocity) and, still with them, the heading, speed and altitude tapes, throttle, radar altimeter and flight state, wiped every frame; and the list of parts on the second one. Its own keys and short notices, and its times for the checks.
+- `src/hud.ts` - puts the flight HUD together on three canvases: the marks in the world, wiped every frame, and the look's instruments over their backdrop, whose boxes the marks' names and arrows keep off. Changes the look, moves the instruments. Its keys, size and short notices, and its times for the checks.
+- `src/hud-marks.ts` - the flight's own marks in the world: horizon and pitch ladder, nose, velocity and the chevrons on traffic.
+- `src/hud-flight.ts` - what the flight instruments show, read once per frame from the ship and the body below.
 - `src/hud-part.ts` - the seam for instruments with a fixed place: where a part sits, the box it stays in, what it reads and how it draws that.
-- `src/hud-layer.ts` - the parts' canvas: places each one and redraws it only when what it shows, its place or the look has changed. No page, so it runs in Node.
+- `src/hud-instruments.ts` - which instruments each look has, on the canvas and on the backdrop: the one place where a look brings its own.
+- `src/hud-layer.ts` - a canvas of instruments: places each one and redraws it only when what it shows, its place or the look has changed, or another one reaching into its box is redrawn; reports the boxes. No page, so it runs in Node.
+- `src/hud-motion.ts` - how the instruments sweep in at the start and sway with the ship's own acceleration and turns. No page, so it runs in Node.
+- `src/hud-dash.ts` - what the instruments of the hologram, the blend and the rally sign share: place, texts, the heading on a ring, the boost and the minimal HUD's figures.
+- `src/hud-hologram.ts` - the hologram's own: speed, altitude, heading and the ship's state as the arcs of one visor.
+- `src/hud-blend.ts` - the blend's own: two round dials of segments.
+- `src/hud-rally.ts` - the rally sign's own: large figures over flat rulers, states on plates.
+- `src/hud-tapes.ts` - the green look's speed and altitude tapes, and where a window has room for them.
+- `src/hud-columns.ts` - its throttle and the radar altimeter outside the tapes.
+- `src/hud-state.ts` - its lines under the tapes: speed limit, flight state and boost; rate of climb, body and height.
+- `src/hud-heading.ts` - its heading strip at the top.
+- `src/trip.ts` - when the ship is on a climb to space or a landing, the steps on the way and which it has reached, where the air pressure really peaked, and the moments of liftoff and touchdown. No page, so it runs in Node.
+- `src/hud-trip.ts` - draws that as an arc under the heading, which notices and marks' names make way for, and the words at liftoff and touchdown.
+- `src/hud-readouts.ts` - its two numbers in the minimal HUD.
 - `src/hud-notice.ts` - the part that shows a short notice, also with the HUD off.
-- `src/looks.ts` - the HUD's look as data: a colour for every HUD role, lettering and line ends; loads a look's typeface once there is one.
+- `src/looks.ts` - the four looks as data: a colour for every HUD role, lettering, how marks, scanner and trip arc are drawn and how the menu wears it; loads the chosen look's typeface from `src/fonts/`.
 - `src/hud-overlay.ts` - finds the canvases over the picture and fits them to the window.
 - `src/frame-times.ts` - mean and slowest main-thread times per frame, for `farfall.hudState()`. Runs in Node.
 - `src/hud-modes.ts` - the full, minimal and off modes. No DOM, so it runs in Node.
-- `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text and figures with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
-- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not; and what every mark shares: its brackets, its edge arrow and where its lines go.
+- `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text, figures and plates with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
+- `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
+- `src/hud-callouts.ts` - what every mark shares: its brackets, its edge arrow and where its lines go, off the instruments and off each other. No renderer, so it runs in Node.
 - `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
 
 #### Combat HUD (the `combatHud` feature)
 
-- `src/hud-scanner.ts` - the 3D scanner in the lower left corner: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring with its name.
-- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, a part of its own, amber and red at their caution and critical levels.
+- `src/hud-scanner.ts` - the 3D scanner in the lower left corner, an instrument of its own: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring with its name.
+- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels, with a warning sign in the looks after the green one; the hologram draws them on its visor.
 - `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
 - `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
 
+#### Key prompts (the `keyPrompts` feature)
+
+- `src/prompts.ts` - which keys are worth naming right now and what each prompt says: the click for the mouse, one for the moment (landing, taking off, following) and the first seconds' flying keys, each until it has been used. No page, so it runs in Node.
+- `src/prompt-list.ts` - shows them as a list in the page under the Menu button, touched only when they change, and reports the room it takes, which the marks' names and arrows keep off.
+
 ### Pause menu
 
-A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours. While it is open the frame loop steps nothing and draws only for a moment after the window has changed size or a setting the picture; `farfall.hold`, for the checks, is separate.
+A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typeface and shapes of the HUD's look. While it is open the frame loop steps nothing and draws only for a moment after the window has changed size or a setting the picture; `farfall.hold`, for the checks, is separate.
 
-- `src/pause.ts` - the menu's entries, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
+- `src/pause.ts` - the menu's entries, its dress in the HUD's look, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
 - `src/menu-pages.ts` - the controls and the credits.
 - `src/menu-settings.ts` - the settings in tabs for flying, HUD and picture. `src/main.ts` hands in how to read and change each one, the same way its key does.
 - `src/menu-pad.ts` - the gamepad's buttons as presses in the menu, repeating while a direction is held. No DOM, so it runs in Node.
@@ -85,7 +107,8 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/planet-worker.ts` - the worker that builds patches and scatter tiles; bundled as its own file.
 - `src/ground-worker.ts` - the main thread's end of that worker: requests out, patches and tiles back to whoever asked.
 - `src/relief.ts` - the height function of `src/terrain.ts` again in TSL, per pixel: it adds the noise octaves, craters, rifts and dunes that lie between what a patch's vertices carry and what a pixel can show.
-- `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, snow and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet, ice sheets, crevasses and floes on the ice world, basalt, sulphur and glowing lava on the volcanic one.
+- `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, patches of bare soil, snow (`snowyPeaks`) and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet, ice sheets, crevasses and floes on the ice world, basalt, sulphur and glowing lava on the volcanic one.
+- `src/soil.ts` - the ground's grain from scans of turf, soil, gravel, rock and sand (the `scannedSoil` feature), in TSL: one texture array of slope, height and brightness, loaded after the start from `public/soil.webp`, which `tools/pack-soil.sh` makes. Its size grows with the distance, so it shows from the air as well.
 - `src/crust.ts` - the cracks between plates of floating ice or cooling lava, per pixel in TSL.
 - `src/giant.ts` - the gas giant (`outerWorlds`): a sphere of banded cloud and a disc of rings shaded in TSL, each in the other's shadow, and blocks of ice round a camera close to the rings; no quadtree.
 - `src/ash.ts` - the columns of ash over the volcanic world's lava (`outerWorlds`), found from its seed near the camera and drawn as the works' smoke is.
@@ -130,7 +153,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/settlements/sites.ts` - the site map: cities, towns, hamlets, farms, the outposts of the barer worlds and works, each a pure function of the planet's seed and a cell of its face, with a society and a state; answers for a circle or a patch. No three.js.
 - `src/settlements/ground-prep.ts` - the land settlements stand on, as earthworks: smoothed over a small spline grid per site, level in the middle, natural on steep hillsides and lake shores and past the edge. No three.js.
 - `src/settlements/roadbed.ts` - the ground under a road, as earthworks: a grade within a limit, cut and filled, with banks. No three.js.
-- `src/settlements/road-net.ts` - the roads (they and all below them the `roads` feature): each site to the nearest larger one, bigger ones to a second in another direction, along the cheapest way by length, slope and turns over a jittered lattice of 900 m cells; small roads join the highways they meet. Worked out link by link when asked for. No three.js.
+- `src/settlements/road-net.ts` - the roads (they and all below them the `roads` feature): each site to the nearest larger one, bigger ones to a second in another direction, along the cheapest way by length, slope and turns over a jittered lattice of 900 m cells; small roads join the highways they meet. Worked out link by link when asked for, with their beds or as lines alone. No three.js.
 - `src/settlements/road-works.ts` - the roads' beds as earthworks for a patch or a point, found by blocks of the cube face, and handing a block's roads over to another thread. No three.js.
 - `src/settlements/settled.ts` - everything settled on one planet, made once per terrain: the site map, the ground prepared for sites, the roads and their beds, the landing pads. No three.js.
 - `src/settlements/layout.ts` - a site's streets, blocks by use (centre, housing, industry, farms), plots and landing pad: a grid lined up with the main road and bent to run along slopes. No three.js.
@@ -156,6 +179,16 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/settlements/pads.ts` - each pad's level ground as an earthwork, handed from thread to thread like the roads, where its lights stand and whether a ship is over it. No three.js.
 - `src/settlements/landing-pads.ts` - the pads round the ship: their lights, a ring and a row that leads in with a running flash, in one mesh; and the delivery made by coming to rest on one.
 - `src/deliveries.ts` - the deliveries made, one per site id, remembered in the browser. No three.js.
+
+### Map
+
+What a map needs, without drawing anything; nothing runs until a map or `window.farfall.mapSheet()` asks.
+
+- `src/map/frame.ts` - a sheet's flat frame: places at their true distance and direction from its middle and back, how a ship is turned on it, and north, also at the poles. No three.js.
+- `src/map/outlines.ts` - the outlines of water on a grid of depths as closed rings, and lines packed into flat arrays. No three.js.
+- `src/map/sheet.ts` - the ground round a place on a sheet: settlements, landing pads, roads and shores. No three.js.
+- `src/map/map-view.ts` - what a map reads each frame: its sheet, the ship on it and north; asks for the next sheet before the map comes to the edge. No page, so it runs in Node.
+- `src/map/map-worker.ts` - draws up the sheets off the main thread; `src/map/ask.ts` is the main thread's end of it.
 
 ### Industry (the `industry` feature)
 
@@ -221,6 +254,7 @@ Each animation frame, unless the menu is open: advance the clock, apply the acti
 - A scattered object depends only on the planet's seed, its layer, its size class and its spot in the lattice, never on what is loaded or on the level of the ground under it, and stands on `groundHeight`'s ground. Patches and tiles share one worker, with at most four tiles waiting in it, so the ground never waits behind a long row of them.
 - Rings go by distance over radius, so objects of all sizes change over at the same size on screen. Both pickers must make the same choice, and neighbouring rings use the same dissolve with opposite signs, so a pixel shows exactly one of them.
 - WebGPU lets a shader read at most 12 uniform buffers and every `uniformArray` is one, so the relief's constants share a single array. The shadows' cascades take several.
+- A shader reads at most 16 textures on both backends, and the ground's reads that many. Another surface for it is a layer in an array it already has, never a texture of its own.
 - A site depends only on its planet's seed, its own cell and the bigger sites round it, never on the order of queries or on what is kept, so every query and machine agrees. Its id is the hash of its cell, and saved records may rely on it: changing the cells' sizes or the hash orphans them.
 - A site's name follows from its cell and its society's word parts (`src/settlements/speech.ts`), so changing any of those lists renames every place of that society. Two sites can only share a name when their cells are 64 or more apart in their grid.
 - Roads and layouts follow from the planet's seed alone too: a road from the two sites it joins, a layout from its site, the ground and the roads through it. Workers and the main thread each work them out, or hand them over, and must agree. Streets have no beds; they lie on the site's levelled land. A landing pad is levelled last, over the roads' banks, and its place comes from its site's layout, which never reads the pads' ground.

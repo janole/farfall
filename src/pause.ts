@@ -1,7 +1,7 @@
 import { firstPad, releaseControls } from "./controls.ts";
+import type { Look } from "./looks.ts";
 import { makePadReader } from "./menu-pad.ts";
 import { controlsPanel, creditsPanel } from "./menu-pages.ts";
-import { cssColor } from "./palette.ts";
 import type { MenuEntry } from "./stillpine/menu.ts";
 import { createMenu, showOnMove } from "./stillpine/menu.ts";
 import { recapture } from "./stillpine/pointer-lock.ts";
@@ -21,21 +21,29 @@ export interface Pause {
     state: () => { open: boolean; entry: string | undefined };
 }
 
-/** Hands the HUD's colours and lettering to the page's HTML as custom properties, which menu.css uses. */
-function dress(page: HTMLElement): void
+function mainOf(): HTMLElement
 {
-    const values = { ink: cssColor("hudBright"), main: cssColor("hud"), plate: cssColor("hudEdge"), glow: cssColor("hud"), face: "ui-monospace, Menlo, Consolas, monospace", strong: "600", plain: "500" };
-    for (const [name, value] of Object.entries(values)) {page.style.setProperty(`--${name}`, value);}
+    const page = document.querySelector("main");
+    if (!page) {throw new Error("Farfall needs its <main> in the page.");}
+    return page;
+}
+
+/** Dresses the menu and its button in a look of the HUD: colours and lettering as custom properties and the look's name in `data-look`, all for menu.css. */
+export function dressPage({ name, colours, family, menu }: Look): void
+{
+    const { style, dataset } = mainOf();
+    const values = { ink: colours[menu.ink], main: colours.hud, plate: colours.hudEdge, sign: colours.hudDisc, glow: colours.hudGlow, face: family, strong: String(menu.strong), plain: String(menu.plain) };
+    for (const [property, value] of Object.entries(values)) {style.setProperty(`--${property}`, value);}
+    dataset.look = name;
 }
 
 /** Builds the menu into the page, with the settings page it is given, and starts listening for what opens it. */
 export function startPause(canvas: HTMLCanvasElement, settings: { panel: HTMLElement; refresh: () => void }): Pause
 {
-    const page = document.querySelector("main");
+    const page = mainOf();
     const opener = document.querySelector<HTMLButtonElement>("#open-menu");
     const dialog = document.querySelector<HTMLDialogElement>("#menu");
-    if (!page || !opener || !dialog) {throw new Error("Farfall needs its <main>, #open-menu and #menu in the page.");}
-    dress(page);
+    if (!opener || !dialog) {throw new Error("Farfall needs its #open-menu and #menu in the page.");}
 
     // Its own flag rather than the dialog's: the dialog reports closing a moment after it has
     // closed, and flying must not go on before the controls have been let go of.

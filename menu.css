@@ -1,10 +1,11 @@
 /* The pause menu (src/stillpine/menu.ts) and the button that opens it, from Stillpine. Colours and
-   the typeface come from the HUD as custom properties on <main> (src/pause.ts). Lengths are in
+   the typeface come from the HUD's look as custom properties on <main> (src/pause.ts). Lengths are in
    --u, a CSS pixel in a window of 1280 x 720 that grows with the window, as the HUD does. */
 main {
     --u: max(0.8px, min(100vw / 1280, 100vh / 720));
 }
 .open-menu,
+.prompts,
 .menu {
     font: var(--plain) calc(15 * var(--u)) / 1.35 var(--face);
     color: var(--ink);
@@ -22,6 +23,7 @@ main {
     cursor: pointer;
 }
 .menu kbd,
+.prompts kbd,
 .open-menu kbd {
     display: inline-block;
     box-sizing: border-box;
@@ -39,19 +41,58 @@ main {
     position: fixed;
     top: calc(16 * var(--u));
     left: calc(20 * var(--u));
-    font-size: calc(13 * var(--u));
     color: var(--main);
+    transition: opacity 0.25s;
+}
+.open-menu,
+.prompts {
+    font-size: calc(13 * var(--u));
     text-shadow:
         0 0 4px var(--plate),
         0 1px 2px var(--plate);
-    transition: opacity 0.25s;
 }
 .open-menu:hover {
     color: var(--ink);
 }
 .open-menu kbd {
     margin-right: calc(5 * var(--u));
+}
+.open-menu kbd,
+.prompts kbd {
     background: color-mix(in srgb, var(--plate) 45%, transparent);
+}
+/* The key prompts (src/prompt-list.ts), in the column under the button. */
+.prompts {
+    position: absolute;
+    top: calc(46 * var(--u));
+    left: calc(20 * var(--u));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    pointer-events: none;
+}
+.prompts li {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--u));
+    height: calc(22 * var(--u));
+    white-space: nowrap;
+    transition:
+        opacity 0.2s,
+        transform 0.2s;
+}
+@starting-style {
+    .prompts li {
+        opacity: 0;
+        transform: translateX(calc(-6 * var(--u)));
+    }
+}
+.prompts .leaving {
+    opacity: 0;
+    transition-duration: 0.3s;
+}
+.prompts kbd + kbd {
+    margin-left: calc(-2 * var(--u));
 }
 .open-menu.hidden,
 .paused .open-menu {
@@ -67,8 +108,8 @@ main {
     outline-offset: calc(3 * var(--u));
 }
 /* Behind the menu only the picture stays; the HUD returns while the menu makes way. */
-.paused :is(#debug, .instructions),
-.paused:not(:has(.menu.clear)) #hud {
+.paused :is(#debug, .instructions, .prompts),
+.paused:not(:has(.menu.clear)) .overlay {
     visibility: hidden;
 }
 
@@ -418,6 +459,73 @@ main {
     background: var(--board);
 }
 
+/* In the new looks the button is in the ink of their other texts. */
+[data-look]:not([data-look="green"]) .open-menu {
+    color: var(--ink);
+}
+[data-look]:not([data-look="green"]) .open-menu:hover {
+    color: var(--main);
+}
+
+/* What sets a look's menu apart beyond its colours and typeface (src/looks.ts); Green is the plain
+   menu above. */
+[data-look="hologram"] .menu .panel {
+    border-left-width: 1px;
+    border-left-color: var(--rule);
+    border-radius: calc(18 * var(--u));
+    box-shadow: inset 0 0 calc(50 * var(--u)) color-mix(in srgb, var(--main) 9%, transparent);
+}
+[data-look="hologram"] .menu.clear .panel {
+    border-color: transparent;
+    box-shadow: none;
+}
+[data-look="hologram"] .menu .choices :is(span, button) {
+    border-radius: calc(6 * var(--u));
+}
+[data-look="blend"] .menu .panel {
+    border-width: 0 0 0 calc(3 * var(--u));
+    border-radius: 0 calc(26 * var(--u)) calc(26 * var(--u)) 0;
+}
+[data-look="blend"] .menu .choices :is(span, button) {
+    border-radius: calc(20 * var(--u));
+}
+[data-look="rally"] .menu {
+    --board: var(--sign);
+}
+[data-look="rally"] .menu .panel {
+    border: 0;
+}
+[data-look="rally"] .menu .arc {
+    display: none;
+}
+[data-look="rally"] .menu .entries button {
+    padding-left: calc(62 * var(--u));
+    transform: none;
+}
+[data-look="rally"] .menu .entries {
+    padding-left: calc(40 * var(--u));
+}
+[data-look="rally"] .menu .entries button[aria-current="true"] {
+    color: var(--ink);
+}
+/* A road's chevron board points at the current entry. */
+[data-look="rally"] .menu .entries button[aria-current="true"]::before,
+[data-look="rally"] .menu .entries button[aria-current="true"]::after {
+    content: "";
+    position: absolute;
+    left: calc(4 * var(--u));
+    width: calc(46 * var(--u));
+    height: calc(38 * var(--u));
+}
+[data-look="rally"] .menu .entries button[aria-current="true"]::before {
+    border-radius: calc(3 * var(--u));
+    background: var(--plate);
+}
+[data-look="rally"] .menu .entries button[aria-current="true"]::after {
+    background: var(--main);
+    clip-path: polygon(13.0% 13.2%, 32.6% 13.2%, 52.2% 50.0%, 32.6% 86.8%, 13.0% 86.8%, 32.6% 50.0%, 13.0% 13.2%, 47.8% 13.2%, 67.4% 13.2%, 87.0% 50.0%, 67.4% 86.8%, 47.8% 86.8%, 67.4% 50.0%, 47.8% 13.2%);
+}
+
 @media (max-width: 860px) {
     .menu[open] {
         grid-template-columns: calc(190 * var(--u)) minmax(0, 1fr);
@@ -435,6 +543,9 @@ main {
         font-size: calc(21 * var(--u));
         transform: none;
     }
+    [data-look="rally"] .menu .entries {
+        padding-left: 4px;
+    }
     .menu .panel {
         padding: calc(16 * var(--u));
     }
@@ -447,6 +558,7 @@ main {
     .menu,
     .menu *,
     .menu::before,
+    .prompts li,
     .open-menu {
         transition: none;
     }

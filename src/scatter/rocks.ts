@@ -1,3 +1,4 @@
+import { features } from "../features.ts";
 import type { Terrain } from "../terrain.ts";
 import { fieldAt, riftAt, smoothstep } from "../terrain.ts";
 import type { ScatterLayer, Spot } from "./layers.ts";
@@ -67,7 +68,7 @@ export const rocks: ScatterLayer = {
         size: 1,
         sunk: 0.45 + 0.35 * Math.min(1, steepness),
         lean: 1,
-        frost: biome ? 1 - smoothstep(0.15, 0.25, biome.temperature) : kind === "ice" ? 0.8 : 0,
+        frost: biome ? 1 - (features.snowyPeaks ? smoothstep(0.15, 0.25, biome.temperature) : smoothstep(0.05, 0.16, biome.temperature)) : kind === "ice" ? 0.8 : 0,
         tint,
     }),
 };

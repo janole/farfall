@@ -1,10 +1,13 @@
 import type { Steering } from "./flight.ts";
 import type { HudMode } from "./hud-modes.ts";
 import { readHudMode } from "./hud-modes.ts";
+import { defaultLook, readLook } from "./looks.ts";
+import type { LookName } from "./palette.ts";
 
 // The player's settings, remembered in the browser. A browser that keeps nothing (some do for
-// a page opened from a file) just starts with the defaults each time. `?hud=` and `?pixels=` in the
-// page's address override two of them for one visit and are never saved.
+// a page opened from a file) just starts with the defaults each time. `?hud=`, `?hudsize=` (in
+// percent), `?look=` and `?pixels=` in the page's address override four of them for one visit and
+// are never saved.
 
 /** What the player can set and the game remembers. */
 export interface Preferences {
@@ -12,6 +15,10 @@ export interface Preferences {
     planePitch: boolean;
     steering: Steering;
     hud: HudMode;
+    /** How large the HUD's instruments are, in percent of their own size. */
+    hudSize: number;
+    /** The look the HUD and the menu wear. */
+    look: LookName;
     /** The most device pixels the picture is drawn with per CSS pixel. */
     pixels: number;
 }
@@ -21,12 +28,16 @@ export const pixelsRange = { min: 0.5, max: 2 } as const;
 /** The limit the menu's switch sets. */
 export const limitedPixels = 1.5;
 
+/** The sizes the HUD can be set to, in percent; any larger and the scanner meets the flight's state above it. */
+export const hudSizeRange = { min: 80, max: 110 } as const;
+const defaultHudSize = 100;
+
 // Older than the HUD and picture settings; another name would forget what players have set.
 const storageKey = "farfall.controls";
 
-function readPixels(value: unknown): number | undefined
+function within(value: unknown, { min, max }: { min: number; max: number }): number | undefined
 {
-    return typeof value === "number" && value >= pixelsRange.min && value <= pixelsRange.max ? value : undefined;
+    return typeof value === "number" && value >= min && value <= max ? value : undefined;
 }
 
 /** The settings in a stored text, with the defaults for whatever is missing or broken. */
@@ -39,16 +50,21 @@ export function readPreferences(text: string | null): Preferences
         planePitch: stored.planePitch !== false,
         steering: stored.steering === "classic" ? "classic" : "plane",
         hud: readHudMode(stored.hud) ?? "full",
-        pixels: readPixels(stored.pixels) ?? pixelsRange.max,
+        hudSize: within(stored.hudSize, hudSizeRange) ?? defaultHudSize,
+        look: readLook(stored.look) ?? defaultLook,
+        pixels: within(stored.pixels, pixelsRange) ?? pixelsRange.max,
     };
 }
 
 /** What the page's address sets for this visit. */
-export function readVisit(search: string): Partial<Pick<Preferences, "hud" | "pixels">>
+export function readVisit(search: string): Partial<Pick<Preferences, "hud" | "hudSize" | "look" | "pixels">>
 {
     const query = new URLSearchParams(search);
-    const [hud, pixels] = [readHudMode(query.get("hud")), readPixels(Number(query.get("pixels")))];
-    return { ...hud && { hud }, ...pixels && { pixels } };
+    const hud = readHudMode(query.get("hud"));
+    const hudSize = within(Number(query.get("hudsize")), hudSizeRange);
+    const look = readLook(query.get("look"));
+    const pixels = within(Number(query.get("pixels")), pixelsRange);
+    return { ...hud && { hud }, ...hudSize && { hudSize }, ...look && { look }, ...pixels && { pixels } };
 }
 
 /** The remembered settings, or the defaults for what isn't. */

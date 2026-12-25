@@ -34,7 +34,7 @@ ground and keep out of water and fields, each climate has its own trees and
 undergrowth, layers that grow nowhere on a planet are never asked for there, a tile that finds the store full waits for the next survey,
 and the WebGL 2 picker draws exactly the objects its rings call for, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
-from near and far, stored settings that are old, missing or broken fall back to the defaults, a HUD part is redrawn only when what it shows has changed, and the modules in `src/stillpine/` import nothing from the game.
+from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other and for the key prompts, each key prompt shows when it helps and names the key that does it, the arc of a climb or landing shows on the way to and from space but not on flights between towns, places lie on a map sheet at their true distance and direction, at the poles too, a new sheet moves nothing on the map, shores are at the water's level and roads and pads where the settlements have them, and the modules in `src/stillpine/` import nothing from the game.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
@@ -43,9 +43,10 @@ rather than while iterating, and not in parallel with other sessions' checks:
 
 - `pnpm run test:browser` - every browser check together.
 - `boot:check` - when a change touches startup, the renderer setup, the page,
-  the pause menu or the build. It opens the built page, served locally with every other
+  the pause menu, the key prompts or the build. It opens the built page, served locally with every other
   request blocked, on the default backend and on the forced WebGL 2 fallback. It also
-  checks that the pause menu stops the ship and the scene clock and keeps its keys to itself.
+  checks that the pause menu stops the ship and the scene clock and keeps its keys to itself,
+  and that the key prompts show at the start and go once used.
 - `descent:check` - when a change touches the flight model, the planet, its
   worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
   down to 50 m on WebGL 2 and fails on page errors, a state that is not a
@@ -95,7 +96,7 @@ Farfall is one browser game in a single root package, not a workspace:
 - **The experience wins over realism.** When they pull apart, choose what
   looks better, runs faster or plays better over what is physically or
   naturally correct, within the hard limits: the frame and GPU budgets,
-  both renderers, everything made in code. Use physical models where they
+  both renderers, everything made in code but for the exceptions below. Use physical models where they
   make things consistent (sky and ground agree, nothing jumps), not for
   their own sake.
 - **A static site, sized for playability.** `pnpm run build` writes a
@@ -110,8 +111,13 @@ Farfall is one browser game in a single root package, not a workspace:
   `?renderer=webgl` forces the fallback. The game loop, world, flight model
   and checks are ours. No other runtime dependencies (no physics engine)
   without the operator's say.
-- Everything is made in code: no model, image or audio files, system fonts,
-  no network dependencies.
+- Everything is made in code: no model, image or audio files, no network
+  dependencies. There are two exceptions. The typefaces of the HUD's looks are
+  small subsets in `src/fonts/` under a free licence that ships with them, loaded
+  only for the chosen look, with system fonts until then. Surfaces may use
+  scans under CC0, kept small and without colour, which comes from the palette:
+  they load after the start, a script in `tools/` rebuilds them, and the
+  game looks complete without them.
 - The canvas fills the window at the display's resolution, capped at two
   device pixels per CSS pixel, or at the player's own lower limit.
 - Only `src/renderer.ts` talks to the GPU and owns the camera's projection.
