@@ -7,7 +7,7 @@ import { lookNames, looks } from "../src/looks.ts";
 // The arrows at the window's edge with their lines: clear of the instruments and of each other.
 
 const s = 0.8;
-const free = { bottom: 100, corner: null, arc: null, foot: null };
+const free = { bottom: 100, corner: null, arc: null, foot: null, prompts: null };
 const target = ["Moon", "12,345 km", "CLS +1234 m/s", "ETA 2:16"];
 const place = ["Sorano", "Town · 9022 m"];
 const apart = (a, b, room) => !overlap(a, { left: b.left - room, right: b.right + room, top: b.top - room, bottom: b.bottom + room });
@@ -47,6 +47,26 @@ test("labels far from each other keep their places and lines", () =>
     const taken = drawEdge(pen, 3000, 100, target, s, free, "hudTarget");
     assert.deepEqual(drawEdge(pen, -3000, 100, place, s, free, "hudTarget", taken), alone);
     assert.deepEqual(pen.texts.slice(-2), place);
+});
+
+test("arrows and their lines stay below the key prompts, and elsewhere keep their places", () =>
+{
+    // Two and three rows of src/prompt-list.ts in this window.
+    for (const rows of [2, 3])
+    {
+        const prompts = { left: -620, right: -440, top: -314, bottom: -314 + 22 * rows };
+        for (const name of lookNames)
+        {
+            for (let turn = 0; turn < 360; turn += 1)
+            {
+                const [x, y] = [Math.cos(turn * Math.PI / 180) * 3000, Math.sin(turn * Math.PI / 180) * 3000];
+                const alone = drawEdge(listPen(name), x, y, target, s, free, "hudTarget");
+                const rect = drawEdge(listPen(name), x, y, target, s, { ...free, prompts }, "hudTarget");
+                assert.ok(!overlap(rect, prompts), `${name} at ${turn}°`);
+                if (!overlap(alone, prompts)) {assert.deepEqual(rect, alone);}
+            }
+        }
+    }
 });
 
 test("an arrow and its lines stay above an instrument at the bottom, also when they make way", () =>

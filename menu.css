@@ -5,6 +5,7 @@ main {
     --u: max(0.8px, min(100vw / 1280, 100vh / 720));
 }
 .open-menu,
+.prompts,
 .menu {
     font: var(--plain) calc(15 * var(--u)) / 1.35 var(--face);
     color: var(--ink);
@@ -22,6 +23,7 @@ main {
     cursor: pointer;
 }
 .menu kbd,
+.prompts kbd,
 .open-menu kbd {
     display: inline-block;
     box-sizing: border-box;
@@ -39,19 +41,58 @@ main {
     position: fixed;
     top: calc(16 * var(--u));
     left: calc(20 * var(--u));
-    font-size: calc(13 * var(--u));
     color: var(--main);
+    transition: opacity 0.25s;
+}
+.open-menu,
+.prompts {
+    font-size: calc(13 * var(--u));
     text-shadow:
         0 0 4px var(--plate),
         0 1px 2px var(--plate);
-    transition: opacity 0.25s;
 }
 .open-menu:hover {
     color: var(--ink);
 }
 .open-menu kbd {
     margin-right: calc(5 * var(--u));
+}
+.open-menu kbd,
+.prompts kbd {
     background: color-mix(in srgb, var(--plate) 45%, transparent);
+}
+/* The key prompts (src/prompt-list.ts), in the column under the button. */
+.prompts {
+    position: absolute;
+    top: calc(46 * var(--u));
+    left: calc(20 * var(--u));
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    pointer-events: none;
+}
+.prompts li {
+    display: flex;
+    align-items: center;
+    gap: calc(6 * var(--u));
+    height: calc(22 * var(--u));
+    white-space: nowrap;
+    transition:
+        opacity 0.2s,
+        transform 0.2s;
+}
+@starting-style {
+    .prompts li {
+        opacity: 0;
+        transform: translateX(calc(-6 * var(--u)));
+    }
+}
+.prompts .leaving {
+    opacity: 0;
+    transition-duration: 0.3s;
+}
+.prompts kbd + kbd {
+    margin-left: calc(-2 * var(--u));
 }
 .open-menu.hidden,
 .paused .open-menu {
@@ -67,7 +108,7 @@ main {
     outline-offset: calc(3 * var(--u));
 }
 /* Behind the menu only the picture stays; the HUD returns while the menu makes way. */
-.paused :is(#debug, .instructions),
+.paused :is(#debug, .instructions, .prompts),
 .paused:not(:has(.menu.clear)) .overlay {
     visibility: hidden;
 }
@@ -517,6 +558,7 @@ main {
     .menu,
     .menu *,
     .menu::before,
+    .prompts li,
     .open-menu {
         transition: none;
     }

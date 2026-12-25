@@ -10,7 +10,7 @@ import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
-import { centreMouse, gamepadName, mouseCaptured, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
+import { centreMouse, gamepadName, heldControls, mouseCaptured, padInUse, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
 import type { Delivery } from "./deliveries.ts";
 import { deliveries } from "./deliveries.ts";
 import { features } from "./features.ts";
@@ -20,6 +20,7 @@ import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import { updateGiant } from "./giant.ts";
 import { announce, debugShown, drawHud, hudLook, hudMode, hudScale, hudState, resetHudState, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
+import { upAt } from "./hud-flight.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
 import type { IndustryStats } from "./industry/industry.ts";
@@ -35,6 +36,9 @@ import type { PlanetStats } from "./planet.ts";
 import { groundShown, planetStats, resetPlanetStats, startPlanets, updatePlanet } from "./planet.ts";
 import type { Preferences } from "./preferences.ts";
 import { loadPreferences, readVisit, savePreferences } from "./preferences.ts";
+import { startPromptList } from "./prompt-list.ts";
+import type { Approach, PromptId } from "./prompts.ts";
+import { createPrompts } from "./prompts.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
 import { camera, canvas, depthReversed, finishFrame, pixelLimit, prepareFrame, scene, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
@@ -44,7 +48,7 @@ import { scatterStats, setScatter, startScatter, updateScatter } from "./scatter
 import type { CoverStats } from "./settlements/ground-cover.ts";
 import { coverStats, updateGroundCover } from "./settlements/ground-cover.ts";
 import type { PadInfo } from "./settlements/landing-pads.ts";
-import { arriveAtPad, listPads, updatePadLights } from "./settlements/landing-pads.ts";
+import { arriveAtPad, listPads, nearestPad, updatePadLights } from "./settlements/landing-pads.ts";
 import type { Household } from "./settlements/names.ts";
 import type { LightStats } from "./settlements/night-lights.ts";
 import { lightStats, updateNightLights } from "./settlements/night-lights.ts";
@@ -98,6 +102,8 @@ interface CheckHandle {
     time: () => number;
     /** The pause menu: whether it is open, and at which entry. */
     menu: () => { open: boolean; entry: string | undefined };
+    /** The key prompts that show, top first. */
+    prompts: () => readonly PromptId[];
     /** A copy of the ship's current state. */
     ship: () => Ship;
     /** Poses the ship; fields left out keep their value. */
@@ -442,8 +448,12 @@ function actOnLock(action: Action): boolean
     return true;
 }
 
+/** What was asked for since the key prompts last looked. */
+const asked: Action[] = [];
+
 function act(action: Action): void
 {
+    asked.push(action);
     if (actOnLock(action)) {return;}
     if (action === "gravity") {settings.gravity = !settings.gravity;}
     else if (action === "air") {settings.air = !settings.air;}
@@ -616,10 +626,25 @@ function writeDebug(): void
     ].join("\n");
 }
 
-// The hint is only for a pilot who may not know how to steer yet.
-function updateHint(): void
+const choosePrompts = createPrompts();
+const promptList = features.keyPrompts ? startPromptList() : null;
+
+/** Where the ship is over the pad it is nearest to and how fast it moves along the ground, or null with no pad around. */
+function overPads(): Approach | null
 {
-    if (status) {status.hidden = hudMode() === "off" || mouseCaptured() || gamepadName() !== null;}
+    const away = nearestPad(ship.position);
+    if (away === Infinity) {return null;}
+    const drift = Math.sqrt(Math.max(0, ship.velocity.lengthSq() - ship.velocity.dot(upAt(ship)) ** 2));
+    return { away, height: heightAboveGround(ship.position), drift };
+}
+
+function updatePrompts(dt: number): void
+{
+    const used = [...asked.splice(0), ...heldControls()];
+    if (!promptList) {return;}
+    const { steer, translate } = pilotIntent();
+    const onPad = padInUse();
+    promptList.show(choosePrompts({ mode: hudMode(), captured: mouseCaptured(), onPad, flying: steer || translate, used, landed: isLanded(), approach: overPads(), lock: followState(), step: dt }), onPad);
 }
 
 function draw(dt: number, time: number): void
@@ -628,7 +653,8 @@ function draw(dt: number, time: number): void
     places = updatePlaces(pose);
     const arrival = arriveAtPad(ship.position, isLanded());
     if (arrival) {announce(arrival);}
-    drawHud(pose, throttle, settings, contacts, lockView(time), places, time);
+    updatePrompts(dt);
+    drawHud(pose, throttle, settings, contacts, lockView(time), places, time, promptList?.room());
     drawScene(dt);
 }
 
@@ -696,7 +722,6 @@ function frame(now: number): void
     interpolate(previous, ship, accumulator / fixedStep, pose);
     placeShip(dt);
     writeDebug();
-    updateHint();
     draw(dt, clock.play - fixedStep);
     requestAnimationFrame(frame);
 }
@@ -753,7 +778,7 @@ async function prepare(): Promise<void>
     while (!groundShown() && performance.now() - start < groundWait);
     drawScene(0);
     startWarmUp();
-    if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · Esc lists the keys";}
+    if (status) {status.textContent = "";}
 }
 await prepare();
 
@@ -772,6 +797,7 @@ window.farfall = {
     setClock,
     time: () => clock.play,
     menu: pause.state,
+    prompts: () => promptList?.shown() ?? [],
     ship: () =>
     {
         const copy = makeShip(ship.position);

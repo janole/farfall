@@ -41,10 +41,13 @@ canvas:focus {
     padding: 1px 8px;
     background: rgb(5 6 12 / 80%);
 }
+.instructions > span:empty {
+    display: none;
+}
 #debug {
     position: absolute;
-    /* Below the Menu button and the hint. */
-    top: calc(52 * var(--u) + 28px);
+    /* Below the Menu button and three key prompts. */
+    top: calc(118 * var(--u));
     left: 2%;
     margin: 0;
     padding: 4px 10px;
