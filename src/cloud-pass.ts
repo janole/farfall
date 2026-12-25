@@ -376,12 +376,11 @@ function drawWeather(quad: QuadMesh): void
 {
     const blown = cloudsBlown();
     const whole = cloudBody() !== weatherBody || !(Math.abs(blown - weatherBlown) < 200);
-    weatherBody = cloudBody();
     const size = weatherMap.width / 3;
     weatherFace = (weatherFace + 1) % 6;
     weatherMap.scissor.set(weatherFace % 3 * size, Math.floor(weatherFace / 3) * size, size, size);
     weatherMap.scissorTest = !whole;
-    drawQuad(quad, weatherMap, !whole);
+    weatherBody = drawQuad(quad, weatherMap, !whole) ? cloudBody() : null;
     weatherBlown = blown;
 }
 let debugScreen: ReturnType<typeof makeScreenOutput> | undefined;
@@ -493,7 +492,7 @@ export function drawFrame(): void
     drawWeather(weatherQuad);
     renderInto(sceneTarget);
     drawQuad(marchQuad, marchTarget);
-    drawQuad(resolveQuad, write);
+    haveHistory = drawQuad(resolveQuad, write);
     if (mode === "off") {bloom(true);}
     else {debugScreen?.render();}
 
@@ -502,6 +501,5 @@ export function drawFrame(): void
     Object.assign(previousEye, eye);
     previousBlown = cloudsBlown();
     previousForward.copy(forward);
-    haveHistory = true;
     frame++;
 }

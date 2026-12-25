@@ -10,19 +10,21 @@ import { compileMesh } from "./renderer.ts";
 // as that one does. Shadow casters can't be compiled this way, as the shadow maps draw them with
 // materials of three.js's own.
 
-/** How soon a material is needed: something in view waits for it, it will be before long, or perhaps never. */
-export type Need = "now" | "soon" | "later";
-const needs: readonly Need[] = ["now", "soon", "later"];
+/** How soon a material is needed: the first picture waits for it, something in view does, it will be before long, or perhaps never. */
+export type Need = "first" | "now" | "soon" | "later";
+const needs: readonly Need[] = ["first", "now", "soon", "later"];
 
 const compiled = new WeakSet<Material>();
 /** What is still to be compiled, by material. */
 const queue = new Map<Material, { mesh: Mesh; need: Need }>();
 let compiling: Material | null = null;
 let working = false;
+/** Whether the first picture is still to come, which nothing else may hold up. */
+let starting = true;
 
 function takeNext(): [Material, Mesh] | null
 {
-    for (const need of needs)
+    for (const need of starting ? needs.slice(0, 1) : needs)
     {
         for (const [material, wanted] of queue)
         {
@@ -52,6 +54,20 @@ async function work(): Promise<void>
     working = false;
 }
 
+function start(): void
+{
+    if (working) {return;}
+    working = true;
+    void work();
+}
+
+/** Lets what the first picture doesn't need be compiled as well; call once it is drawn. */
+export function startWarmUp(): void
+{
+    starting = false;
+    start();
+}
+
 /** Whether a mesh can be drawn with a material without holding up the frame; has it compiled if not, before what is needed less soon. Asking again changes how soon. */
 export function ready(mesh: Mesh, material = mesh.material as Material, need: Need = "soon"): boolean
 {
@@ -60,10 +76,6 @@ export function ready(mesh: Mesh, material = mesh.material as Material, need: Ne
     const wanted = queue.get(material);
     if (wanted) {wanted.need = need;}
     else {queue.set(material, { mesh, need });}
-    if (!working)
-    {
-        working = true;
-        void work();
-    }
+    start();
     return false;
 }

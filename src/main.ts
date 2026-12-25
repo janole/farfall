@@ -30,12 +30,12 @@ import { createSettingsPanel } from "./menu-settings.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import { startPause } from "./pause.ts";
 import type { PlanetStats } from "./planet.ts";
-import { planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
+import { groundShown, planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
 import type { Preferences } from "./preferences.ts";
 import { loadPreferences, readVisit, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend } from "./renderer.ts";
-import { camera, canvas, depthReversed, finishFrame, pixelLimit, scene, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
+import { camera, canvas, depthReversed, finishFrame, pixelLimit, prepareFrame, scene, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import type { ScatterStats } from "./scatter/scatter.ts";
 import { scatterStats, setScatter, startScatter, updateScatter } from "./scatter/scatter.ts";
@@ -69,6 +69,7 @@ import type { ViewMode } from "./view.ts";
 import { placeView, setView, viewMode } from "./view.ts";
 import type { OwnVitals, Vitals } from "./vitals.ts";
 import { contactVitals, setVitals, stepOwnVitals } from "./vitals.ts";
+import { startWarmUp } from "./warm-up.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
 
@@ -495,7 +496,6 @@ setPixelLimit(visit.pixels ?? preferences.pixels);
 startScatter(backend);
 const debug = document.querySelector<HTMLElement>("#debug");
 const status = document.querySelector<HTMLElement>("#status");
-if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · Esc lists the keys";}
 
 /** A setting for the menu whose change shows in the picture, which is still while the menu is open. */
 function shown<Value>(get: () => Value, set: (value: Value) => void): Setting<Value>
@@ -590,6 +590,11 @@ function draw(dt: number, time: number): void
     const arrival = arriveAtPad(ship.position, isLanded());
     if (arrival) {announce(arrival);}
     drawHud(pose, throttle, settings, contacts, lockView(time), places);
+    drawScene(dt);
+}
+
+function drawScene(dt: number): void
+{
     updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
     updatePlanet();
     updateNightLights();
@@ -688,6 +693,30 @@ async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}):
     }
     return { sunAngle, sunElevation: cloudSunElevation(name, sunAngle), frames };
 }
+
+/** How long the first picture waits for the ground under the ship, in milliseconds. */
+const groundWait = 3000;
+
+// Compiles the first picture's shaders in the background, so the page still answers and says that
+// it is starting, and waits for the first patches of ground. The rest is compiled in flight, but
+// only once a frame is drawn: the last few small shaders are made in it and would wait behind it.
+async function prepare(): Promise<void>
+{
+    const start = performance.now();
+    copyShip(ship, pose);
+    placeShip(0);
+    updateTraffic(clock.play);
+    do
+    {
+        await prepareFrame(() => { drawScene(0); });
+        await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    while (!groundShown() && performance.now() - start < groundWait);
+    drawScene(0);
+    startWarmUp();
+    if (status) {status.textContent = "Click to steer with the mouse · H changes the HUD · Esc lists the keys";}
+}
+await prepare();
 
 const idle: FlightInput = { pitch: 0, yaw: 0, roll: 0, strafe: 0, lift: 0, throttle: 0 };
 

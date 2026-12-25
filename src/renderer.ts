@@ -1,6 +1,6 @@
 import { Fn, outputStruct, property } from "three/tsl";
-import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, QuadMesh } from "three/webgpu";
-import { Color, DepthTexture, FloatType, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
+import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, NodeMaterial, Object3D, QuadMesh } from "three/webgpu";
+import { Color, DepthTexture, FloatType, Group, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
 
@@ -150,9 +150,82 @@ export function makeSceneTarget(): RenderTarget
     return new RenderTarget(1, 1, { type: HalfFloatType, samples: renderer.samples, depthTexture });
 }
 
+/** What the frame being prepared would have drawn: whether the scene, and the quads with the target of each. */
+let preparing: { scene: RenderTarget | null; quads: [QuadMesh, RenderTarget][] } | null = null;
+let compiling: Promise<void> = Promise.resolve();
+
+// One call at a time, as three.js keeps what it is compiling for in one place.
+function compileNext(begin: () => Promise<void>): Promise<void>
+{
+    const done = compiling.then(begin);
+    compiling = done.catch(() => undefined);
+    return done;
+}
+
+// Shaders depend on a target's format, not on which target it is.
+function compileFor(target: RenderTarget, object: Object3D, from: Camera, lit: Scene | null): Promise<void>
+{
+    const { depth } = renderer;
+    renderer.setRenderTarget(target);
+    // Compiling goes by the renderer's depth buffer where drawing goes by the target's, and a
+    // pipeline made for the wrong one is made again when drawn.
+    renderer.depth = target.depthBuffer;
+    // Three.js notes what to compile, and with what, before this returns.
+    const done = renderer.compileAsync(object, from, lit);
+    renderer.depth = depth;
+    renderer.setRenderTarget(null);
+    return done;
+}
+
+// A quad sets its vertex shader only while it is drawn, and compiled without it, it would be
+// compiled again when drawn. So it is read there and stays set.
+function keepVertexShader(quad: QuadMesh): void
+{
+    const material = quad.material as NodeMaterial;
+    let { vertexNode } = material;
+    quad.render({ render: () => { ({ vertexNode } = material); } } as unknown as WebGPURenderer);
+    material.vertexNode = vertexNode;
+}
+
+/** Compiles the shaders of a frame in the background: `draw` draws it as usual, but nothing is drawn. */
+export async function prepareFrame(draw: () => void): Promise<void>
+{
+    const frame: NonNullable<typeof preparing> = { scene: null, quads: [] };
+    preparing = frame;
+    try {draw();}
+    finally {preparing = null;}
+    // In one call the driver compiles several at once, so the quads go together by their target's format.
+    const byFormat = new Map<string, [[QuadMesh, RenderTarget], ...[QuadMesh, RenderTarget][]]>();
+    for (const [quad, target] of frame.quads)
+    {
+        keepVertexShader(quad);
+        const { texture, textures, samples, depthBuffer } = target;
+        const format = [texture.format, texture.type, textures.length, samples, depthBuffer].join();
+        const others = byFormat.get(format);
+        if (others) {others.push([quad, target]);}
+        else {byFormat.set(format, [[quad, target]]);}
+    }
+    const work = [...byFormat.values()].map(quads => compileNext(async () =>
+    {
+        const [[{ camera: from }, target]] = quads;
+        const group = new Group();
+        group.add(...quads.map(([quad]) => quad));
+        await compileFor(target, group, from, null);
+        group.clear();
+    }));
+    const { scene: target } = frame;
+    if (target) {work.push(compileNext(() => compileFor(target, scene, camera, null)));}
+    await Promise.all(work);
+}
+
 /** Draws the scene into a target. */
 export function renderInto(target: RenderTarget): void
 {
+    if (preparing)
+    {
+        preparing.scene = target;
+        return;
+    }
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
@@ -161,18 +234,17 @@ export function renderInto(target: RenderTarget): void
 let compileTarget: RenderTarget | null = null;
 
 /** Compiles the shaders that a mesh of the scene is drawn with in a material, without holding up the frames drawn meanwhile. */
-export async function compileMesh(mesh: Mesh, material: Material): Promise<void>
+export function compileMesh(mesh: Mesh, material: Material): Promise<void>
 {
-    // Shaders depend on a target's format, not on which target it is.
-    compileTarget ??= makeSceneTarget();
-    const { visible, frustumCulled, material: before } = mesh;
-    Object.assign(mesh, { visible: true, frustumCulled: false, material });
-    renderer.setRenderTarget(compileTarget);
-    // Three.js notes what to compile, and with what, before this returns.
-    const compiling = renderer.compileAsync(mesh, camera, scene);
-    renderer.setRenderTarget(null);
-    Object.assign(mesh, { visible, frustumCulled, material: before });
-    await compiling;
+    const target = compileTarget ??= makeSceneTarget();
+    return compileNext(() =>
+    {
+        const { visible, frustumCulled, material: before } = mesh;
+        Object.assign(mesh, { visible: true, frustumCulled: false, material });
+        const done = compileFor(target, mesh, camera, scene);
+        Object.assign(mesh, { visible, frustumCulled, material: before });
+        return done;
+    });
 }
 
 /** Draws a scene of its own into a target, for what is baked once. */
@@ -186,7 +258,7 @@ export function bakeInto(target: RenderTarget, baked: Scene, from: Camera): void
 /** Runs a compute shader over a number of items; WebGPU only. */
 export function runCompute(kernel: ComputeNode, items: number): void
 {
-    void renderer.compute(kernel, items);
+    if (!preparing) {void renderer.compute(kernel, items);}
 }
 
 /** A copy of what the GPU has in a buffer; WebGPU only. */
@@ -195,14 +267,20 @@ export function readBuffer(buffer: BufferAttribute): Promise<ArrayBuffer>
     return renderer.getArrayBufferAsync(buffer);
 }
 
-/** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. */
-export function drawQuad(quad: QuadMesh, target: RenderTarget, keep = false): void
+/** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. False if the frame is only being prepared. */
+export function drawQuad(quad: QuadMesh, target: RenderTarget, keep = false): boolean
 {
+    if (preparing)
+    {
+        preparing.quads.push([quad, target]);
+        return false;
+    }
     renderer.setRenderTarget(target);
     renderer.autoClear = !keep;
     quad.render(renderer);
     renderer.autoClear = true;
     renderer.setRenderTarget(null);
+    return true;
 }
 
 /** A pass's two outputs: the function gives the first and assigns the second on its way. */
@@ -226,7 +304,7 @@ export function makeScreenOutput(colour: Node): { show: (colour: Node) => void; 
         },
         render: () =>
         {
-            pipeline.render();
+            if (!preparing) {pipeline.render();}
         },
     };
 }
