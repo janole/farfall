@@ -14,7 +14,7 @@ import { makeTileStore } from "../src/scatter/tile-store.ts";
 import { treeKinds, trees } from "../src/scatter/trees.ts";
 import { undergrowth, undergrowthKinds } from "../src/scatter/undergrowth.ts";
 import { biomeAt } from "../src/surface.ts";
-import { groundHeight, landable } from "../src/system.ts";
+import { giant, groundHeight, landable } from "../src/system.ts";
 import { surfaceAt } from "../src/terrain.ts";
 
 const [home] = landable;
@@ -206,13 +206,14 @@ function surveyed(store, body, direction, tileOf)
 
 const tileWith = count => ({ key }) => ({ key, origin: [0, 0, 0], objects: new Float32Array(count * objectFloats), count, radius: 100, milliseconds: 1 });
 
-test("plants are only asked for on planets like home", () =>
+test("plants are only asked for on planets like home, and nothing on the gas giant", () =>
 {
     for (const body of landable)
     {
         const asked = new Set(surveyed(makeTileStore(pageCount), body, normalized([0.3, 0.8, 0.52]), tileWith(0)).map(({ layer }) => layer));
         assert.deepEqual([...asked].sort(), body.terrain.kind === "earth" ? [0, 1, 2] : [0]);
     }
+    assert.equal(surveyed(makeTileStore(pageCount), giant, [0, 1, 0], tileWith(0)).length, 0);
 });
 
 test("a tile that finds the store full is not asked for again before the next survey", () =>

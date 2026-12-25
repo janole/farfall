@@ -59,7 +59,7 @@ export const rocks: ScatterLayer = {
     rest: 0.7,
     rings: { near: 42, mid: 200, card: 700 },
     casts: { within: 900, radii: 260 },
-    foundOn: () => true,
+    foundOn: ({ kind }) => kind !== "gas",
     cover,
     density,
     place: ({ kind }, { steepness, biome }, roll) => ({
