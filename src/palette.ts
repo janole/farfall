@@ -40,6 +40,8 @@ const roles = {
     mossDark: 0x303b2b,
     moss: 0x5c6638,
     fallenNeedles: 0x9a6b42,
+    fallenLeaves: 0x7a5936,
+    fallenLeavesDark: 0x41352a,
     peat: 0x33261a,
     lakeBody: 0x1c2a1e,
     seaBody: 0x0c3440,

@@ -5,7 +5,7 @@ import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } f
 import { createRandom } from "./random.ts";
 
 // The forest floor itself: humus with fallen needles, green cushions of moss in the damp and peat
-// where it is wet. From Stillpine; see README.md.
+// where it is wet, and broad leaves under the trees that shed them. From Stillpine; see README.md.
 
 type Float = Node<"float">;
 type Vec2 = Node<"vec2">;
@@ -16,6 +16,8 @@ export interface DuffColours {
     humus: readonly [Vec3, Vec3];
     moss: readonly [Vec3, Vec3];
     needles: Vec3;
+    /** Fallen broad leaves. */
+    leaves: readonly [Vec3, Vec3];
     peat: Vec3;
 }
 
@@ -25,13 +27,14 @@ export interface Duff {
     slope: Vec2;
 }
 
-/** Makes the floor by place (metres on a plane that lies still), how that changes to the next pixel across and down, and wetness, from 0 to 1 and on to 2 for peat. */
-export function makeDuff(seed: number, colours: DuffColours): (place: Vec2, across: Vec2, down: Vec2, wet: Float) => Duff
+/** Makes the floor by place (metres on a plane that lies still), how that changes to the next pixel across and down, wetness, from 0 to 1 and on to 2 for peat, and how thick broad leaves lie, 0 to 1. */
+export function makeDuff(seed: number, colours: DuffColours): (place: Vec2, across: Vec2, down: Vec2, wet: Float, leafy: Float) => Duff
 {
     const map = duffMap(seed);
-    return (place, across, down, wet) =>
+    const fallen = leafMap(seed);
+    return (place, across, down, wet, leafy) =>
     {
-        const read = (at: Vec2, scale: number): Node<"vec4"> => texture(map, at.mul(scale)).grad(across.mul(scale), down.mul(scale));
+        const read = (at: Vec2, scale: number, from = map): Node<"vec4"> => texture(from, at.mul(scale)).grad(across.mul(scale), down.mul(scale));
         const fine = read(place, 0.56).toVar();
         const coarse = read(place.yx, 0.113).toVar();
         const cushion = read(place, 0.031).toVar();
@@ -41,13 +44,43 @@ export function makeDuff(seed: number, colours: DuffColours): (place: Vec2, acro
         const green = mix(...colours.moss, cushion.b);
         const floor = mix(humus, green, cover).mul(tuft.mul(0.76).add(0.94).max(0.28));
         const needles = fine.a.mul(coarse.g.add(0.35)).mul(cover.mul(-0.55).add(1));
-        const litter = mix(floor, colours.needles, needles);
+        const flakes = read(place, 0.41, fallen).toVar();
+        // They lie in drifts, and thinner on the moss.
+        const lain = flakes.g.mul(leafy).mul(smoothstep(-0.35, 0.25, coarse.b.add(cushion.g).sub(1).sub(cover.mul(0.35))));
+        const litter = mix(mix(floor, colours.needles, needles.mul(leafy.mul(-0.7).add(1))), mix(...colours.leaves, flakes.r), lain);
         const peat = colours.peat.mul(coarse.g.add(0.65));
         return {
             colour: mix(litter, peat, smoothstep(1, 2, wet)),
             slope: vec2(fine.g.add(coarse.b), fine.b.add(coarse.g)).sub(float(1)).mul(0.39),
         };
     };
+}
+
+// Leaves of 5 to 9 cm at 2.4 m a tile, one over the other: how light each is, and where any lies.
+function leafMap(seed: number): DataTexture
+{
+    const random = createRandom(seed + 911);
+    const size = 512;
+    const pixels = new Uint8Array(size * size * 4);
+    for (let i = 0; i < 1500; i++)
+    {
+        const [x, y, angle, length, tone] = [random() * size, random() * size, random() * Math.PI * 2, 5.5 + random() * 4.5, 40 + random() * 215];
+        const [c, s] = [Math.cos(angle), Math.sin(angle)];
+        const reach = Math.ceil(length);
+        for (let v = -reach; v <= reach; v++)
+        {
+            for (let u = -reach; u <= reach; u++)
+            {
+                const [along, out] = [(u * c + v * s) / length, (v * c - u * s) / length];
+                if (Math.abs(out) > 0.55 * (1 - along * along)) {continue;}
+                const at = 4 * ((Math.floor(x + u) + size) % size + (Math.floor(y + v) + size) % size * size);
+                // A darker rib down the middle.
+                pixels[at] = tone * (Math.abs(out) < 0.09 ? 0.7 : 1);
+                pixels[at + 1] = 255;
+            }
+        }
+    }
+    return tiled(pixels, size);
 }
 
 // Mip-filter the grain and slender needles together. Wrap strokes crossing a tile edge.
@@ -76,6 +109,11 @@ function duffMap(seed: number): DataTexture
             pixels[4 * (u + v * size) + 3] = tone;
         }
     }
+    return tiled(pixels, size);
+}
+
+function tiled(pixels: Uint8Array<ArrayBuffer>, size: number): DataTexture
+{
     const map = new DataTexture(pixels, size, size);
     map.wrapS = map.wrapT = RepeatWrapping;
     map.magFilter = LinearFilter;

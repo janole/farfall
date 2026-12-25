@@ -90,7 +90,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/site-frame.ts` - a plane fixed to the ground near the camera, for what moves by its place: waves, wind and the forest floor's texture hold still under a moving camera.
 - `src/surroundings.ts` - which way is up, where the sun is and how light the sky is at the camera, in TSL, for whatever stands on the ground.
 - `src/stands.ts` - how a forest varies from place to place (`forests`): glades, stands of one age, and the tone of their leaves. The trees and the ground's `climate` attribute both read it, so the ground past the last trees shows the same forest. No three.js.
-- `src/forest-floor.ts` - the ground of a forest (the `forests` feature): humus, needles and moss near the camera, and past the last trees drawn the lumps of their crowns, in the tone of their stand.
+- `src/forest-floor.ts` - the ground of a forest (the `forests` feature): humus, needles, moss and, under broad-leaved trees, fallen leaves near the camera; dark ground between the crowns that are drawn; and past the last trees drawn the lumps of their crowns, in the tone of their stand, which let sun through like the drawn ones.
 - `src/water.ts` - open water near the camera (the `livingWater` feature): moving waves, the bed seen through it, and the sky and a lake's dark banks mirrored in it.
 
 ### From Stillpine
@@ -102,7 +102,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/scatter/layers.ts` - the seam for whatever is scattered on the ground: a layer's sizes, shapes, the distances it is drawn to each way, and its rules for where its objects stand and how. No three.js.
 - `src/scatter/rocks.ts` - the rocks' layer: thick on high, steep, cold and dry ground, in fields with gaps between. No three.js.
 - `src/scatter/trees.ts` - the trees' layer (the `forests` feature): thick in forest and taiga, in groves on grassland, single on the savanna, with a treeline and kinds by climate that keep together; how tall they grow, how they clump and their leaves' tone come from the stand. No three.js.
-- `src/scatter/undergrowth.ts` - the undergrowth's layer (`forests`): grass, bilberry under trees, straw where it is dry. No three.js.
+- `src/scatter/undergrowth.ts` - the undergrowth's layer (`forests`): grass, bilberry under trees, thinner there for want of light, straw where it is dry. No three.js.
 - `src/scatter/cleared.ts` - how far a settlement and its fields have cleared the ground at a point. No three.js.
 - `src/scatter/tiles.ts` - the tiles round a place and what stands on one: a jittered lattice of spots, each rolled from a hash of its place, kept off water, roads and levelled land, packed for the GPU. No three.js.
 - `src/scatter/tile-store.ts` - which tiles are wanted round the camera, which are asked for and which page of the store each loaded one has. No three.js.
@@ -115,7 +115,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/scatter/look.ts` - what every scattered object's material shares in TSL: reading and placing the object, the dissolves between rings, the sun and the sky at the camera; and the seam for a layer's look.
 - `src/scatter/rock-look.ts` - the rocks' materials: meshes, cards and shadow casters.
 - `src/scatter/plant-look.ts` - the same for plants, trees and undergrowth alike, which bend in the wind on every ring, let sun through their leaves and carry snow.
-- `src/scatter/tree-look.ts` - the kinds of tree as forms of Stillpine's generator, and their bark and leaves.
+- `src/scatter/tree-look.ts` - the kinds of tree as forms of Stillpine's generator, their bark and leaves, and the shade inside and under a crown, kept in the vertex colours so that the cards baked from them have it too.
 - `src/scatter/undergrowth-look.ts` - the undergrowth's patches and colours.
 - `src/scatter/scatter.ts` - has the tiles round the camera built, grows new ones in, has the picker run and draws the lists.
 

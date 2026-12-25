@@ -1,5 +1,6 @@
 import { attribute, luminance, mix, step, texture, uv, varying } from "three/tsl";
 import type { BufferGeometry } from "three/webgpu";
+import { MathUtils, Vector3 } from "three/webgpu";
 
 import { tone } from "../ground-colour.ts";
 import type { Role } from "../palette.ts";
@@ -87,6 +88,44 @@ function fitted(meshes: readonly BufferGeometry[]): void
     for (const mesh of meshes) {mesh.scale(1 / radius, 1 / radius, 1 / radius).translate(0, -rest, 0);}
 }
 
+/** How dark leaves get in the middle of a crown and at its bottom, and how much lighter all are for it, so that the crown as a whole stays as bright. */
+const shades = { inside: 0.3, below: 0.5, lift: 1.25 } as const;
+
+// Darkens leaves and branches towards the crown's middle and its underside, where the leaves round
+// them take the light. It is part of the vertex colours, so the cards baked from them have it too.
+function shadeCrown(meshes: readonly BufferGeometry[]): void
+{
+    const [low, high, at] = [new Vector3().setScalar(Infinity), new Vector3().setScalar(-Infinity), new Vector3()];
+    for (const mesh of meshes)
+    {
+        const [position, leaf] = [mesh.getAttribute("position"), mesh.getAttribute("leaf")];
+        for (let n = 0; n < position.count; n++)
+        {
+            if (!leaf.getX(n)) {continue;}
+            at.fromBufferAttribute(position, n);
+            low.min(at);
+            high.max(at);
+        }
+    }
+    const middle = low.clone().add(high).multiplyScalar(0.5);
+    const half = high.clone().sub(low).multiplyScalar(0.5);
+    for (const mesh of meshes)
+    {
+        const [position, colour] = [mesh.getAttribute("position"), mesh.getAttribute("color")];
+        for (let n = 0; n < position.count; n++)
+        {
+            at.fromBufferAttribute(position, n);
+            // The bare stem stands in what light there is.
+            if (at.y < low.y) {continue;}
+            at.sub(middle).divide(half);
+            const out = MathUtils.lerp(shades.inside, 1, MathUtils.smoothstep(at.length(), 0.2, 0.95));
+            const above = MathUtils.lerp(shades.below, 1, MathUtils.smoothstep(at.y, -0.9, 0.5));
+            const shade = out * above * shades.lift;
+            colour.setXYZ(n, colour.getX(n) * shade, colour.getY(n) * shade, colour.getZ(n) * shade);
+        }
+    }
+}
+
 /** The trees' look; needs the renderer to have started. */
 export function makeTreeLook(): LayerLook
 {
@@ -115,6 +154,7 @@ export function makeTreeLook(): LayerLook
             const seed = 11 + 37 * n;
             const [near, mid, cast] = [treeShape(form, seed, "near"), treeShape(form, seed, "mid"), treeShape(form, seed, "far")];
             fitted([near, mid, cast]);
+            shadeCrown([near, mid]);
             return { near, mid, cast, skin };
         });
     });

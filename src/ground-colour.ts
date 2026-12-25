@@ -29,6 +29,8 @@ export interface GroundColour {
     sea: Float;
     /** How much of a forest's ground it is, 0 to 1, and how wet, on the climate's scale. */
     wooded: Float;
+    /** The share of its trees that have broad leaves. */
+    broad: Float;
     moisture: Float;
     /** The ground's colour without any water over it. */
     bed: Vec3;
@@ -144,13 +146,13 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, moisture, bed: land.colour, flat: sea, glow: null };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, glow: null };
 }
 
 // Ground on a body without water or woods.
 function dry(colour: Vec3): GroundColour
 {
-    return { colour, water: float(-1000), sea: float(0), wooded: float(0), moisture: float(0), bed: colour, flat: float(0), glow: null };
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), glow: null };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on
