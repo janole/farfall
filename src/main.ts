@@ -30,7 +30,7 @@ import { createSettingsPanel } from "./menu-settings.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import { startPause } from "./pause.ts";
 import type { PlanetStats } from "./planet.ts";
-import { groundShown, planetStats, resetPlanetStats, updatePlanet } from "./planet.ts";
+import { groundShown, planetStats, resetPlanetStats, startPlanets, updatePlanet } from "./planet.ts";
 import type { Preferences } from "./preferences.ts";
 import { loadPreferences, readVisit, savePreferences } from "./preferences.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
@@ -494,6 +494,7 @@ setHud(visit.hud ?? preferences.hud);
 const backend = await startRenderer();
 setPixelLimit(visit.pixels ?? preferences.pixels);
 startScatter(backend);
+startPlanets(backend);
 const debug = document.querySelector<HTMLElement>("#debug");
 const status = document.querySelector<HTMLElement>("#status");
 

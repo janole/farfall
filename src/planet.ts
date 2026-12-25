@@ -7,6 +7,7 @@ import { onPatch, requestPatch } from "./ground-worker.ts";
 import { eye } from "./origin.ts";
 import type { QuadNode } from "./quadtree.ts";
 import { beyondHorizon, makeRoots, nodeDistance, refine } from "./quadtree.ts";
+import type { Backend } from "./renderer.ts";
 import { scene, viewFrustum } from "./renderer.ts";
 import { groundCover } from "./settlements/ground-cover.ts";
 import type { Planet } from "./system.ts";
@@ -83,10 +84,25 @@ const lookAhead = 0.5;
 
 const indices = patchIndices();
 const grounds = landable.map(body => makeGround(body.terrain, groundCover(body)));
+
+/** The radius over the distance from which a planet is drawn with its own ground at first, not the stand-in. */
+let ownGroundFrom = 0;
+
+/** Fits the grounds to the backend; call once before the first update. */
+export function startPlanets(backend: Backend): void
+{
+    if (backend === "webgpu") {return;}
+    // WebGL can compile a program in the background, but some drivers finish it only when it is first
+    // drawn, which holds the picture up for over half a second with one as large as a ground's. So a
+    // planet gets by with one, as the fading one draws a settled patch whole, and it isn't drawn for
+    // a planet about a dozen pixels wide, which may only be passed by.
+    for (const ground of grounds) {ground.solid = ground.fading;}
+    ownGroundFrom = 0.01;
+}
 const trees = landable.map(body => ({ body, roots: makeRoots(body.index, body.terrain) }));
 const patches = new Map<string, Patch>();
 const waiting = new Set<string>();
-/** Planets whose ground can't be drawn yet. */
+/** Planets drawn with the stand-in, as their own ground isn't compiled yet or not worth its first draw. */
 const unready = new Set<Planet>();
 const arrived: PatchData[] = [];
 const sight = new Map<QuadNode, Sight>();
@@ -290,10 +306,17 @@ export function updatePlanet(): void
     stats.holes = 0;
     for (const { roots } of trees) {for (const root of roots) {emit(root);}}
     crossFade(before);
+    const compiling = new Set<Planet>();
     for (const patch of [...drawn, ...leaving])
     {
         const planet = bodyOf(patch.key);
-        if (unready.has(planet) && ready(patch.mesh, patch.ground.solid, "now")) {unready.delete(planet);}
+        if (unready.has(planet))
+        {
+            const { x, y, z } = relative(planet, eye);
+            const large = planet.radius >= ownGroundFrom * Math.hypot(x, y, z);
+            if (!ready(patch.mesh, patch.ground.solid, large ? "now" : "soon")) {compiling.add(planet);}
+            else if (large) {unready.delete(planet);}
+        }
         patch.mesh.visible = true;
         if (!unready.has(planet)) {continue;}
         patch.mesh.material = plainGround();
@@ -305,7 +328,7 @@ export function updatePlanet(): void
     stats.peakPatches = Math.max(stats.peakPatches, stats.patches);
     stats.peakTriangles = Math.max(stats.peakTriangles, stats.triangles);
     stats.cached = patches.size;
-    stats.waiting = waiting.size + new Set(drawn.map(({ key }) => bodyOf(key)).filter(planet => unready.has(planet))).size;
+    stats.waiting = waiting.size + compiling.size;
     evict();
 }
 
