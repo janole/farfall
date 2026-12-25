@@ -38,7 +38,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | J | D-pad up | Follow the lock (locking first if there is none) / hand back |
 | U | D-pad down | While following: trail behind or fly alongside; A / D and R / F move the place alongside |
 | Esc or the Menu button | Start | Pause, with a menu for the settings and the controls |
-| H | | HUD: full, minimal, off (clean view, without the cockpit frame) |
+| H | | HUD: full, minimal, off (clean view) |
 | I | | Debug numbers on / off |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
 

@@ -15,9 +15,6 @@ canvas {
 canvas:focus {
     outline: none;
 }
-canvas[hidden] {
-    display: none;
-}
 .overlay,
 .overlay > canvas {
     position: absolute;

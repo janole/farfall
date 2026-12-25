@@ -50,7 +50,6 @@ Grouped by feature, so each feature's modules sit together.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
 - `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
-- `src/cockpit.ts` - the cockpit view's frame, drawn once per window size under the HUD.
 
 ### Pause menu
 
