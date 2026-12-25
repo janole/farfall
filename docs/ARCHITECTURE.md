@@ -14,6 +14,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
 - `src/warm-up.ts` - compiles the shaders of what comes into view in flight in the background, one at a time and what is in view first, and says when each can be drawn: the grounds, their stand-in and their cross-fades, everything scattered, the works, the traffic's hulls, the gas giant and the ash.
 - `src/palette.ts` - every colour under a role name.
+- `src/ask-worker.ts` - the main thread's end of a worker that answers questions, for the settlements' names and the maps.
 - `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons; workers that read a switch get the parameter as their name.
 
 ### Flight
@@ -151,7 +152,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 - `src/settlements/sites.ts` - the site map: cities, towns, hamlets, farms, the outposts of the barer worlds and works, each a pure function of the planet's seed and a cell of its face, with a society and a state; answers for a circle or a patch. No three.js.
 - `src/settlements/ground-prep.ts` - the land settlements stand on, as earthworks: smoothed over a small spline grid per site, level in the middle, natural on steep hillsides and lake shores and past the edge. No three.js.
 - `src/settlements/roadbed.ts` - the ground under a road, as earthworks: a grade within a limit, cut and filled, with banks. No three.js.
-- `src/settlements/road-net.ts` - the roads (they and all below them the `roads` feature): each site to the nearest larger one, bigger ones to a second in another direction, along the cheapest way by length, slope and turns over a jittered lattice of 900 m cells; small roads join the highways they meet. Worked out link by link when asked for. No three.js.
+- `src/settlements/road-net.ts` - the roads (they and all below them the `roads` feature): each site to the nearest larger one, bigger ones to a second in another direction, along the cheapest way by length, slope and turns over a jittered lattice of 900 m cells; small roads join the highways they meet. Worked out link by link when asked for, with their beds or as lines alone. No three.js.
 - `src/settlements/road-works.ts` - the roads' beds as earthworks for a patch or a point, found by blocks of the cube face, and handing a block's roads over to another thread. No three.js.
 - `src/settlements/settled.ts` - everything settled on one planet, made once per terrain: the site map, the ground prepared for sites, the roads and their beds, the landing pads. No three.js.
 - `src/settlements/layout.ts` - a site's streets, blocks by use (centre, housing, industry, farms), plots and landing pad: a grid lined up with the main road and bent to run along slopes. No three.js.
@@ -177,6 +178,16 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 - `src/settlements/pads.ts` - each pad's level ground as an earthwork, handed from thread to thread like the roads, where its lights stand and whether a ship is over it. No three.js.
 - `src/settlements/landing-pads.ts` - the pads round the ship: their lights, a ring and a row that leads in with a running flash, in one mesh; and the delivery made by coming to rest on one.
 - `src/deliveries.ts` - the deliveries made, one per site id, remembered in the browser. No three.js.
+
+### Map
+
+What a map needs, without drawing anything; nothing runs until a map or `window.farfall.mapSheet()` asks.
+
+- `src/map/frame.ts` - a sheet's flat frame: places at their true distance and direction from its middle and back, how a ship is turned on it, and north, also at the poles. No three.js.
+- `src/map/outlines.ts` - the outlines of water on a grid of depths as closed rings, and lines packed into flat arrays. No three.js.
+- `src/map/sheet.ts` - the ground round a place on a sheet: settlements, landing pads, roads and shores. No three.js.
+- `src/map/map-view.ts` - what a map reads each frame: its sheet, the ship on it and north; asks for the next sheet before the map comes to the edge. No page, so it runs in Node.
+- `src/map/map-worker.ts` - draws up the sheets off the main thread; `src/map/ask.ts` is the main thread's end of it.
 
 ### Industry (the `industry` feature)
 

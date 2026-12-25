@@ -73,7 +73,7 @@ export function layoutOf(settled: Settled, site: Site): Layout
     {
         const { prepared, roads } = settled;
         const { perFace = 1 } = siteCells(prepared.kind).find(({ kinds }) => kinds.includes(site.kind)) ?? {};
-        const through = roads?.net.roadsNear(unit(site.centre), 1.5 * site.radius) ?? [];
+        const through = roads?.net.linesNear(unit(site.centre), 1.5 * site.radius) ?? [];
         layout = isWorks(site.kind) ? layOutWorks(prepared, site, through) : layOut(prepared, site, through, siteRoom(prepared.radius, perFace));
         if (known.size >= layoutsKept) {known.clear();}
         known.set(site.id, layout);

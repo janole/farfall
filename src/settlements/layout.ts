@@ -3,7 +3,7 @@ import type { Terrain } from "../terrain.ts";
 import { lakeDistance, random, smoothstep, surfaceAt } from "../terrain.ts";
 import type { Direction } from "./habitability.ts";
 import { tangents } from "./habitability.ts";
-import type { Road } from "./road-net.ts";
+import type { RoadLine } from "./road-net.ts";
 import { roadPoint } from "./road-net.ts";
 import { roadWidths } from "./road-works.ts";
 import type { Site, SiteKind, WorksKind } from "./sites.ts";
@@ -230,7 +230,7 @@ export function fieldReach({ kind, radius }: Site, room: number): number
 }
 
 /** Lays a site out on a planet's prepared ground, with the roads that come near it; it reaches at most `room` metres from its middle. */
-export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], room: number): Layout
+export function layOut(terrain: Terrain, site: Site, roads: readonly RoadLine[], room: number): Layout
 {
     if (isWorks(site.kind)) {throw new Error("Works are laid out by src/industry/compound.ts.");}
     const plan = plans[site.kind];
@@ -275,7 +275,8 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
     const isLived = (i: number, j: number): boolean => lived[j * countI + i] === 1;
 
     const beside = plan.block[0] * besideRoad;
-    const nearRoad = Uint8Array.from(net, ([x, y], k) => lived[k] && through.some(({ line }) => distanceTo(line, x, y) < beside) ? 1 : 0);
+    const toRoads = through.map(({ line }) => distanceWithin(line));
+    const nearRoad = Uint8Array.from(net, ([x, y], k) => lived[k] && toRoads.some(distance => distance(x, y, beside) < beside) ? 1 : 0);
     // The land can bend the net until it folds; nothing is built there.
     const sound = new Uint8Array(countI * countJ);
     for (let j = 0; j + 1 < countJ; j++) {for (let i = 0; i + 1 < countI; i++) {sound[j * countI + i] = folded([spot(i, j), spot(i + 1, j), spot(i + 1, j + 1), spot(i, j + 1)]) ? 0 : 1;}}
@@ -332,11 +333,11 @@ export function layOut(terrain: Terrain, site: Site, roads: readonly Road[], roo
 }
 
 /** The roads that come into a site, on its plane, the busiest and longest first. */
-export function roadsThrough(frame: SiteFrame, roads: readonly Road[], extent: number, planet: number): Layout["roads"]
+export function roadsThrough(frame: SiteFrame, roads: readonly RoadLine[], extent: number, planet: number): Layout["roads"]
 {
     const lines = roads.flatMap(road =>
     {
-        const line = Array.from(road.along, (_, n): Point =>
+        const line = Array.from({ length: road.points.length / 3 }, (_, n): Point =>
         {
             const [x, y, z] = roadPoint(road, n);
             return [planet * (x * frame.east[0] + y * frame.east[1] + z * frame.east[2]), planet * (x * frame.north[0] + y * frame.north[1] + z * frame.north[2])];
@@ -441,6 +442,7 @@ interface PadGround {
 function placePad(blocks: Block[], { land, plan, radius, base, through, byLake }: PadGround): PadPlace
 {
     let [best, least, size] = [-1, Infinity, 0];
+    const roads = through.map(({ line, width }) => ({ away: distanceWithin(line), clear: width / 2 + padVerge }));
     blocks.forEach(({ corners, use }, n) =>
     {
         if (use === "farm") {return;}
@@ -448,7 +450,7 @@ function placePad(blocks: Block[], { land, plan, radius, base, through, byLake }
         // It has to fit between the streets and clear of the roads.
         const room = Math.min(plan.padRadius,
             ...corners.map((corner, k) => distanceTo([corner, corners[(k + 1) % 4] ?? corner], ...middle) - plan.width / 2 - pavement),
-            ...through.map(({ line, width }) => distanceTo(line, ...middle) - width / 2 - padVerge));
+            ...roads.map(({ away, clear }) => away(...middle, plan.padRadius + clear) - clear));
         const cost = land.slope(...middle) * 12 + Math.abs(Math.hypot(...middle) / radius - 0.55) + (use === "centre" ? 0.4 : 0) + 3 * (1 - room / plan.padRadius) + (byLake(middle) ? 5 : 0);
         if (cost < least) {[best, least, size] = [n, cost, room];}
     });
@@ -457,6 +459,33 @@ function placePad(blocks: Block[], { land, plan, radius, base, through, byLake }
     const middle = middleOf(block.corners);
     blocks[best] = { ...block, use: "pad" };
     return { middle, radius: size, heading: Math.atan2(middle[1], middle[0]) };
+}
+
+// How far a place is from a line, or Infinity where that is `limit` or more. For the many places of
+// a city: far from the line it passes over as many of its points as could not bring it near enough.
+function distanceWithin(line: readonly Point[]): (x: number, y: number, limit: number) => number
+{
+    let longest = 1e-9;
+    for (let n = 1; n < line.length; n++) {longest = Math.max(longest, Math.hypot((line[n]?.[0] ?? 0) - (line[n - 1]?.[0] ?? 0), (line[n]?.[1] ?? 0) - (line[n - 1]?.[1] ?? 0)));}
+    return (x, y, limit) =>
+    {
+        let least = Infinity;
+        for (let n = 0; n + 1 < line.length;)
+        {
+            const [[ax, ay], [bx, by]] = [line[n] ?? [0, 0], line[n + 1] ?? [0, 0]];
+            const over = Math.floor((Math.sqrt((x - ax) ** 2 + (y - ay) ** 2) - limit) / longest) - 1;
+            if (over > 0)
+            {
+                n += over;
+                continue;
+            }
+            const [dx, dy] = [bx - ax, by - ay];
+            const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / Math.max(1e-9, dx * dx + dy * dy)));
+            least = Math.min(least, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+            n++;
+        }
+        return least < limit ? least : Infinity;
+    };
 }
 
 /** How far a place is from a line, in metres. */

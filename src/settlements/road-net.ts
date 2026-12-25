@@ -17,12 +17,18 @@ import { angleBetween, hashCell, isWorks, smallestAfar, unit } from "./sites.ts"
 /** Highways join cities, towns and outposts, lanes the small places. */
 export type RoadRank = "highway" | "lane";
 
-/** One road, from a site to a larger one or to the highway it meets on the way. */
-export interface Road {
+/** Where a road runs, which is all a map needs: a third quicker to find than the whole road. */
+export interface RoadLine {
     id: number;
     rank: RoadRank;
     /** Its line on the ground as unit directions, a few dozen metres apart, three numbers each (`roadPoint`); flat arrays, so another thread gets them quickly. */
     points: Float64Array;
+    /** The lattice cells it runs through, in order. */
+    cells: readonly number[];
+}
+
+/** One road, from a site to a larger one or to the highway it meets on the way. */
+export interface Road extends RoadLine {
     /** The road's height above the planet's radius at each point, and the prepared ground's there. */
     heights: Float64Array;
     ground: Float64Array;
@@ -31,12 +37,10 @@ export interface Road {
     /** The society of the site it starts from, and whether anyone lives at either end. */
     society: number;
     lived: boolean;
-    /** The lattice cells it runs through, in order. */
-    cells: readonly number[];
 }
 
 /** A road's point by its number. */
-export function roadPoint({ points }: Pick<Road, "points">, n: number): Direction
+export function roadPoint({ points }: Pick<RoadLine, "points">, n: number): Direction
 {
     return [points[3 * n] ?? 0, points[3 * n + 1] ?? 0, points[3 * n + 2] ?? 0];
 }
@@ -78,6 +82,19 @@ const kept = { roads: 4096, spots: 200_000 } as const;
 export interface RoadNet {
     /** The roads that may come within a distance of a unit direction, in metres along the ground; `rank` leaves out the others. Always in the same order: lanes first, then by id. */
     roadsNear: (at: Direction, distance: number, rank?: RoadRank) => Road[];
+    /** The same roads' lines alone. */
+    linesNear: (at: Direction, distance: number, rank?: RoadRank) => RoadLine[];
+}
+
+/** Two sites a road may join, the smaller one first. */
+interface Link {
+    site: Site;
+    larger: Site;
+}
+
+/** A road's line, and the highway it ends at, if any, with the cell they meet in. */
+interface Traced extends RoadLine {
+    joint: { cell: number; highway: Link } | null;
 }
 
 /** One spot of the lattice. */
@@ -101,6 +118,7 @@ export function makeRoadNet(prepared: Terrain, map: SiteMap): RoadNet
     const perFace = 2 ** level;
     const spacing = cellWidth / 2;
     const spots = new Map<number, Spot>();
+    const lines = new Map<string, Traced | null>();
     const roads = new Map<string, Road | null>();
     const afar = smallestAfar(prepared.kind);
     const metres = (a: Direction, b: Direction): number => angleBetween(a, b) * radius;
@@ -204,92 +222,120 @@ export function makeRoadNet(prepared: Terrain, map: SiteMap): RoadNet
     }
 
     // The highways whose cells a lane may follow or end at.
-    function highwaysAlong(from: Direction, to: Direction): Map<number, number>
+    function highwaysAlong(from: Direction, to: Direction): Map<number, Link>
     {
         const middle = unit({ x: from[0] + to[0], y: from[1] + to[1], z: from[2] + to[2] });
-        const cells = new Map<number, number>();
-        for (const road of roadsNear(middle, (corridor.stretch * metres(from, to) + corridor.extra) / 2 + 2 * cellWidth, "highway"))
+        const cells = new Map<number, Link>();
+        for (const { link, road } of linksNear(middle, (corridor.stretch * metres(from, to) + corridor.extra) / 2 + 2 * cellWidth, "highway", lineBetween))
         {
-            road.cells.forEach((cell) => {if (!cells.has(cell)) {cells.set(cell, road.heights[nearestPoint(road, spotIn(cell).at)] ?? 0);}});
+            for (const cell of road.cells) {if (!cells.has(cell)) {cells.set(cell, link);}}
         }
         return cells;
     }
 
-    function roadBetween(site: Site, larger: Site): Road | null
+    // A road or its line by its link, worked out once.
+    function once<T>(known: Map<string, T | null>, work: (link: Link) => T | null): (link: Link) => T | null
     {
-        const key = `${String(site.id)}/${String(larger.id)}`;
-        let road = roads.get(key);
-        if (road === undefined)
+        return link =>
         {
-            road = lay(site, larger);
-            if (roads.size >= kept.roads) {roads.clear();}
-            roads.set(key, road);
-        }
-        return road;
+            const key = `${String(link.site.id)}/${String(link.larger.id)}`;
+            let found = known.get(key);
+            if (found === undefined)
+            {
+                found = work(link);
+                if (known.size >= kept.roads) {known.clear();}
+                known.set(key, found);
+            }
+            return found;
+        };
     }
+    const lineBetween = once(lines, trace);
+    const roadBetween = once(roads, lay);
 
-    function lay(site: Site, larger: Site): Road | null
+    function trace({ site, larger }: Link): Traced | null
     {
         const rank = rankOf(site);
         const [from, to] = [unit(site.centre), unit(larger.centre)];
-        const highways = rank === "lane" ? highwaysAlong(from, to) : new Map<number, number>();
+        const highways = rank === "lane" ? highwaysAlong(from, to) : new Map<number, Link>();
         // A site's second highway leaves along the first as far as that suits it, rather than just beside it.
         const [nearest] = rank === "highway" ? linksOf(site) : [];
-        const first = nearest && nearest !== larger ? roadBetween(site, nearest) : null;
+        const first = nearest && nearest !== larger ? lineBetween({ site, larger: nearest }) : null;
         const way = route(from, to, new Set(first?.cells ?? highways.keys()));
         if (!way) {return null;}
         const met = way.findIndex(cell => highways.has(cell));
         const cells = met < 0 ? way : way.slice(0, met + 1);
         // The cells the two sites lie in give way to the sites themselves.
         const clear = (cell: number): boolean => metres(spotIn(cell).at, from) > 0.8 * cellWidth && (met >= 0 || metres(spotIn(cell).at, to) > 0.8 * cellWidth);
-        const joint = met < 0 ? undefined : cells.at(-1);
+        const cell = met < 0 ? undefined : cells.at(-1);
+        const highway = cell === undefined ? undefined : highways.get(cell);
+        const joint = cell === undefined || !highway ? null : { cell, highway };
         // Of places close together only the first is kept, or the curve through them would kink.
-        const places = cells.filter(cell => cell !== joint && clear(cell)).map(cell => spotIn(cell).at);
-        const line = [from, ...places.filter((at, n) => n === 0 || metres(at, places[n - 1] as Direction) > 0.7 * cellWidth), joint === undefined ? to : spotIn(joint).at];
-        const points = curve(line, radius);
+        const places = cells.filter(each => each !== joint?.cell && clear(each)).map(each => spotIn(each).at);
+        const line = [from, ...places.filter((at, n) => n === 0 || metres(at, places[n - 1] as Direction) > 0.7 * cellWidth), joint ? spotIn(joint.cell).at : to];
+        const points = Float64Array.from(curve(line, radius).flat());
+        return alongLine(points).at(-1) as number < pointsApart ? null : { id: site.id + larger.id, rank, points, cells, joint };
+    }
+
+    // The metres along a line to each of its points.
+    function alongLine(points: Float64Array): number[]
+    {
         const along = [0];
-        for (let n = 1; n < points.length; n++) {along.push((along[n - 1] ?? 0) + metres(points[n - 1] as Direction, points[n] as Direction));}
+        for (let n = 1; 3 * n < points.length; n++) {along.push((along[n - 1] ?? 0) + metres(roadPoint({ points }, n - 1), roadPoint({ points }, n)));}
+        return along;
+    }
+
+    function lay(link: Link): Road | null
+    {
+        const line = lineBetween(link);
+        if (!line) {return null;}
+        const { id, rank, points, cells, joint } = line;
+        const { site, larger } = link;
+        const along = alongLine(points);
         const length = along.at(-1) ?? 0;
-        if (length < pointsApart) {return null;}
-        const ground = points.map(([x, y, z]) => heightAt(prepared, x, y, z, roadSampling));
-        const eased = easeGrade(ground.map(height => seaLevel === null ? height : Math.max(height, seaLevel + causeway)), length / (points.length - 1), steepest[rank])
+        const ground = along.map((_, n) => heightAt(prepared, ...roadPoint(line, n), roadSampling));
+        const eased = easeGrade(ground.map(height => seaLevel === null ? height : Math.max(height, seaLevel + causeway)), length / (along.length - 1), steepest[rank])
             .map((height, n) => (ground[n] ?? 0) + deepest * Math.tanh((height - (ground[n] ?? 0)) / deepest));
         // Where the cut ends at its deepest the bed follows every bump of the ground, so it is evened out.
         for (let pass = 0; pass < 6; pass++) {even(eased);}
         // Both ends meet what is there: a site's level middle, or the highway at its own height.
-        const [lift, drop] = [(ground[0] ?? 0) - (eased[0] ?? 0), (joint === undefined ? ground.at(-1) ?? 0 : highways.get(joint) ?? 0) - (eased.at(-1) ?? 0)];
+        const highway = joint && roadBetween(joint.highway);
+        const end = joint && highway ? highway.heights[nearestPoint(highway, spotIn(joint.cell).at)] : ground.at(-1);
+        const [lift, drop] = [(ground[0] ?? 0) - (eased[0] ?? 0), (end ?? 0) - (eased.at(-1) ?? 0)];
         const fade = Math.min(easeIn, length / 2);
         const heights = eased.map((height, n) => height + lift * Math.max(0, 1 - (along[n] ?? 0) / fade) + drop * Math.max(0, 1 - (length - (along[n] ?? 0)) / fade));
-        return { id: site.id + larger.id, rank, points: Float64Array.from(points.flat()), heights: Float64Array.from(heights), ground: Float64Array.from(ground), along: Float64Array.from(along), society: site.society, lived: site.state !== "abandoned" || larger.state !== "abandoned", cells };
+        return { id, rank, points, heights: Float64Array.from(heights), ground: Float64Array.from(ground), along: Float64Array.from(along), society: site.society, lived: site.state !== "abandoned" || larger.state !== "abandoned", cells };
     }
 
-    function roadsNear(at: Direction, distance: number, rank?: RoadRank): Road[]
+    // What there is of the links of one rank that may come within a distance, by id.
+    function linksNear<T extends RoadLine>(at: Direction, distance: number, rank: RoadRank, between: (link: Link) => T | null): { link: Link; road: T }[]
     {
-        const found: Road[] = [];
-        for (const each of ["lane", "highway"] as const)
+        // A road's middle is no further from its start than half its corridor.
+        const reach = distance + corridor.stretch * linkReach[rank] + corridor.extra;
+        const starts = map.sitesNear(position(at), Math.min(reach, Math.PI * radius), rank === "highway" ? afar : undefined).filter(site => rankOf(site) === rank);
+        const near: { link: Link; road: T }[] = [];
+        for (const site of starts)
         {
-            if (rank && rank !== each) {continue;}
-            // A road's middle is no further from its start than half its corridor.
-            const reach = distance + corridor.stretch * linkReach[each] + corridor.extra;
-            const starts = map.sitesNear(position(at), Math.min(reach, Math.PI * radius), each === "highway" ? afar : undefined).filter(site => rankOf(site) === each);
-            const near: Road[] = [];
-            for (const site of starts)
+            const from = unit(site.centre);
+            for (const larger of linksOf(site))
             {
-                const from = unit(site.centre);
-                for (const larger of linksOf(site))
-                {
-                    const to = unit(larger.centre);
-                    if (metres(from, at) + metres(at, to) - 2 * distance > corridor.stretch * metres(from, to) + corridor.extra + 2 * cellWidth) {continue;}
-                    const road = roadBetween(site, larger);
-                    if (road) {near.push(road);}
-                }
+                const to = unit(larger.centre);
+                if (metres(from, at) + metres(at, to) - 2 * distance > corridor.stretch * metres(from, to) + corridor.extra + 2 * cellWidth) {continue;}
+                const road = between({ site, larger });
+                if (road) {near.push({ link: { site, larger }, road });}
             }
-            found.push(...near.sort((a, b) => a.id - b.id));
         }
-        return found;
+        return near.sort((a, b) => a.road.id - b.road.id);
     }
 
-    return { roadsNear };
+    function allNear<T extends RoadLine>(at: Direction, distance: number, rank: RoadRank | undefined, between: (link: Link) => T | null): T[]
+    {
+        return (["lane", "highway"] as const).filter(each => !rank || rank === each).flatMap(each => linksNear(at, distance, each, between)).map(({ road }) => road);
+    }
+
+    return {
+        roadsNear: (at, distance, rank) => allNear(at, distance, rank, roadBetween),
+        linesNear: (at, distance, rank) => allNear(at, distance, rank, lineBetween),
+    };
 }
 
 function position([x, y, z]: Direction): WorldVec
@@ -298,7 +344,7 @@ function position([x, y, z]: Direction): WorldVec
 }
 
 /** The index of a road's point nearest to a unit direction. */
-function nearestPoint({ points }: Pick<Road, "points">, [x, y, z]: Direction): number
+function nearestPoint({ points }: Pick<RoadLine, "points">, [x, y, z]: Direction): number
 {
     let [best, nearest] = [0, Infinity];
     for (let n = 0; n < points.length; n += 3)
