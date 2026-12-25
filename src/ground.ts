@@ -152,7 +152,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, broad, moisture, bed, flat, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
@@ -167,6 +167,9 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             mean, place: detail, across: dFdx(detail), down: dFdy(detail), normal: up.sub(here.slope),
         }) : null;
         if (ground) {colour.mulAssign(ground.light);}
+        // What stands out of the ground sticks out of thin snow, and little of the ground's shape shows through deep snow.
+        const white = features.snowyPeaks ? smoothstep(0.35, 0.65, snow.mul(1.5).sub(0.25).sub(ground ? ground.height.mul(0.6) : 0)).toVar() : null;
+        if (white) {colour.assign(mix(colour, tone("snow").mul(ground ? ground.light.sub(1).mul(0.2).add(1) : 1), white));}
 
         const bump = vec3(0).toVar();
         const tint = float(0).toVar();
@@ -208,7 +211,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const slope = here.slope.mul(flat.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).toVar();
         if (floor) {lit.subAssign(floor.slope);}
-        if (ground) {lit.subAssign(ground.slope.mul(cover ? laidOver : 1));}
+        if (ground) {lit.subAssign(ground.slope.mul(cover ? laidOver : 1).mul(white ? white.mul(0.7).oneMinus() : 1));}
         lit.assign(lit.normalize());
         const living = alive ? livingWater({
             up, towards: positionWorld.normalize().negate(), depth: water.max(0), bed, slope: here.slope,

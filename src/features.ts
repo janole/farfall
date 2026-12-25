@@ -28,6 +28,8 @@ export interface Features {
     forests: boolean;
     /** Close-up ground from scanned turf, soil, gravel, rock and sand (src/soil.ts). */
     scannedSoil: boolean;
+    /** Snow on high mountains from a line of cold upwards, thick in hollows and thin on steep slopes, instead of a pale tint. */
+    snowyPeaks: boolean;
     /** Lakes and seas with moving waves, see-through shallows and the sky's own light in them (src/water.ts). Off, water is tinted by its depth alone. */
     livingWater: boolean;
     /** The worlds beyond the desert planet: ice, volcanic and ocean ones and a ringed gas giant with two moons (src/system.ts, src/giant.ts, src/ash.ts). */
@@ -36,7 +38,7 @@ export interface Features {
     groundShadows: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, industry: true, scatter: true, forests: true, scannedSoil: true, livingWater: true, outerWorlds: true, groundShadows: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, settlements: true, roads: true, placeNames: true, landingPads: true, industry: true, scatter: true, forests: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true };
 
 function fromPage(): Features
 {

@@ -55,6 +55,8 @@ export interface Soil {
     light: Float;
     slope: Vec3;
     share: Float;
+    /** How far it stands out of the ground around, about -0.5 to 0.5. */
+    height: Float;
 }
 
 const map = new DataArrayTexture(new Uint8Array(size * size * 4 * layers.length), size, size, layers.length);
@@ -100,6 +102,7 @@ export function soilOn({ shares, open, mean: covers, place, across, down, normal
     const share = smoothstep(reach[1], reach[0], covers).mul(open).mul(soilLoaded).toVar();
     const light = float(1).toVar();
     const slope = vec3(0).toVar();
+    const height = float(0).toVar();
     If(share.greaterThan(0.004), () =>
     {
         // Laid on from the axis the ground faces most, so nothing is stretched far, not even a cliff.
@@ -117,7 +120,7 @@ export function soilOn({ shares, open, mean: covers, place, across, down, normal
         // Every other size is turned by a quarter, so their grain doesn't line up.
         const turned = size0.mod(2).greaterThan(0.5).toVar();
         const turn = (v: Vec2, over: boolean): Vec2 => (over ? turned.select(v, v.yx) : turned.select(v.yx, v));
-        const sum = vec3(0).toVar();
+        const sum = vec4(0).toVar();
         const total = float(0).toVar();
         layers.forEach(({ name, span, steep }, layer) =>
         {
@@ -135,15 +138,16 @@ export function soilOn({ shares, open, mean: covers, place, across, down, normal
                 const weight = part.mul(near.z.mul(0.6).add(far.z.mul(0.4)).mul(overlap * 4).exp()).pow(2).toVar();
                 const lean = near.xy.add(far.xy.mul(0.8)).mul(-2 * steep);
                 const bright = near.w.add(1).mul(far.w.mul(0.7).add(1));
-                sum.addAssign(vec3(lean, bright).mul(weight));
+                sum.addAssign(vec4(lean, bright, near.z.add(far.z)).mul(weight));
                 total.addAssign(weight);
             });
         });
         const mean = sum.div(total.max(1e-5)).toVar();
         const found = total.greaterThan(1e-5).select(share, 0);
         light.assign(mix(float(1), mean.z, found));
+        height.assign(mean.w.mul(found));
         const lean = mean.xy.mul(found).toVar();
         slope.assign(facesX.select(vec3(0, lean), facesY.select(vec3(lean.x, 0, lean.y), vec3(lean, 0))));
     });
-    return { light, slope, share };
+    return { light, slope, share, height };
 }

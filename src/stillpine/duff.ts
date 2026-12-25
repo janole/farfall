@@ -25,6 +25,8 @@ export interface DuffColours {
 export interface Duff {
     colour: Vec3;
     slope: Vec2;
+    /** How it clumps, about -0.5 to 0.5, to fray its edge by. */
+    grain: Float;
 }
 
 /** Makes the floor by place (metres on a plane that lies still), how that changes to the next pixel across and down, wetness, from 0 to 1 and on to 2 for peat, and how thick broad leaves lie, 0 to 1. */
@@ -50,6 +52,7 @@ export function makeDuff(seed: number, colours: DuffColours): (place: Vec2, acro
         const litter = mix(mix(floor, colours.needles, needles.mul(leafy.mul(-0.7).add(1))), mix(...colours.leaves, flakes.r), lain);
         const peat = colours.peat.mul(coarse.g.add(0.65));
         return {
+            grain: tuft,
             colour: mix(litter, peat, smoothstep(1, 2, wet)),
             slope: vec2(fine.g.add(coarse.b), fine.b.add(coarse.g)).sub(float(1)).mul(0.39),
         };

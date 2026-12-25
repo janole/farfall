@@ -40,6 +40,8 @@ export interface GroundColour {
     bed: Vec3;
     /** How much of it lies flat whatever the ground under it does, 0 to 1: water, a frozen sea or lava. */
     flat: Float;
+    /** How deep in snow it is, 0 to 1, which goes over its colour; see lieOfSnow. */
+    snow: Float;
     /** What it is made of close up; null where the scans don't lie. */
     soil: SoilShares | null;
     /** The light it gives off itself; null for none. */
@@ -118,6 +120,8 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     const belt = lat.sub(dryBelt.at).div(dryBelt.width);
     const moisture = relief.climate.mul(moistureSpread).add(moistureBase).sub(exp(belt.mul(belt).negate()).mul(dryBelt.amount))
         .add(smoothstep(0, coast.height, above).oneMinus().mul(coast.amount)).add(crease.mul(0.3)).toVar();
+    /** The climate the trees go by, which knows nothing of slopes and ridges. */
+    const mild = moisture.sub(crease.mul(0.3)).toVar();
     // Slopes that face the equator are drier.
     moisture.subAssign(dot(relief.tilt, sunward(terrain, up)).mul(0.5));
     const steep = steepness(relief.tilt);
@@ -168,26 +172,36 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
             land.lay("gravel", stony.mul(near).mul(0.55));
         });
     }
-    const snow = smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()).toVar();
-    land.lay("snow", snow);
+    const snow = (features.snowyPeaks ? lieOfSnow(temperature, crease, relief.tilt, dot(relief.tilt, sunward(terrain, up))) : smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus())).toVar();
+    if (!features.snowyPeaks) {land.lay("snow", snow);}
     const loose = bare.max(shore).oneMinus().toVar();
     const soil = features.scannedSoil ? {
         turf: loose.mul(worn.oneMinus()).mul(stony.oneMinus()), soil: loose.mul(worn).mul(stony.oneMinus()), gravel: loose.mul(stony),
-        rock: bare, sand: shore.mul(bare.oneMinus()).max(snow),
+        rock: bare, sand: features.snowyPeaks ? shore.mul(bare.oneMinus()) : shore.mul(bare.oneMinus()).max(snow),
     } : null;
-    const wooded = forest.max(taiga).mul(closed).mul(tundra.oneMinus()).mul(bare.oneMinus());
+    // By the trees' own climate, so the floor under them ends where they do and not at a crest, where the slope flips.
+    const stands = canopy(smoothstep(...woods.forest, mild)).max(smoothstep(...woods.taiga.cold, temperature).mul(smoothstep(...woods.taiga.wet, mild)));
+    const wooded = stands.mul(closed).mul(tundra.oneMinus()).mul(bare.oneMinus());
 
     const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, soil, glow: null };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, snow: features.snowyPeaks ? snow.mul(wet.oneMinus()).mul(ice.oneMinus()).toVar() : float(0), soil, glow: null };
+}
+
+// Snow from a line of cold upwards, 0 to 1: it reaches further down in hollows and on slopes away
+// from the midday sun, and slides off steep ones.
+function lieOfSnow(temperature: Float, crease: Float, tilt: Vec3, facing: Float): Float
+{
+    const cold = float(0.2).sub(temperature).sub(crease.mul(0.12)).sub(facing.clamp(-1, 1).mul(0.08));
+    return smoothstep(-0.04, 0.06, cold).mul(smoothstep(1.3, 0.6, length(tilt)));
 }
 
 // Ground on a body without water or woods.
 function dry(colour: Vec3): GroundColour
 {
-    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), soil: null, glow: null };
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), snow: float(0), soil: null, glow: null };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on

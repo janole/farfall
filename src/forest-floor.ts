@@ -81,13 +81,15 @@ export function makeForestFloor(): (pixel: FloorPixel) => { colour: Vec3; slope:
     const duff = makeDuff(3, { humus: [tone("humusDark"), tone("humus")], moss: [tone("mossDark"), tone("moss")], needles: tone("fallenNeedles"), leaves: [tone("fallenLeavesDark"), tone("fallenLeaves")], peat: tone("peat") });
     return ({ wooded, broad, tint, moisture, footprint, mean, at, detail, place, across, down }) =>
     {
-        const share = smoothstep(0.35, 0.04, footprint).mul(smoothstep(0.25, 0.8, wooded)).mul(settled).toVar();
+        const share = smoothstep(0.35, 0.04, footprint).mul(smoothstep(0.02, 0.2, wooded)).mul(settled).toVar();
         const [colour, slope] = [vec3(0).toVar(), vec2(0).toVar()];
         If(share.greaterThan(0), () =>
         {
             const floor = duff(place, across, down, smoothstep(0.5, 0.95, moisture).mul(broad.mul(-0.5).add(1)), broad);
             colour.assign(floor.colour.mul(0.8));
             slope.assign(floor.slope);
+            // It ends in tufts and tongues: its own grain says where it still lies at the edge.
+            share.mulAssign(smoothstep(0.36, 0.64, smoothstep(0.1, 0.9, wooded).add(floor.grain.mul(0.7))));
         });
         const [lumps, relief] = [float(1).toVar(), fromSite(slope).mul(share).toVar()];
         const thick = smoothstep(0.3, 0.8, wooded).toVar();

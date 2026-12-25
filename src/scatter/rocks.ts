@@ -67,7 +67,7 @@ export const rocks: ScatterLayer = {
         size: 1,
         sunk: 0.45 + 0.35 * Math.min(1, steepness),
         lean: 1,
-        frost: biome ? 1 - smoothstep(0.05, 0.16, biome.temperature) : kind === "ice" ? 0.8 : 0,
+        frost: biome ? 1 - smoothstep(0.15, 0.25, biome.temperature) : kind === "ice" ? 0.8 : 0,
         tint,
     }),
 };
