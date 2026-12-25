@@ -1,5 +1,6 @@
-import { fitOverlay, overlayContext } from "./hud-pen.ts";
+import { fitOverlay, overlayContext } from "./hud-overlay.ts";
 import { cssColor } from "./palette.ts";
+import type { HudSize } from "./stillpine/hud-canvas.ts";
 
 // The cockpit view's frame: a canopy bow with two pillars and the glareshield below, on a canvas of
 // its own under the HUD. It never moves against the camera, so it is drawn only when the window
@@ -25,7 +26,6 @@ function opening(path: CanvasRenderingContext2D, grow: number): void
 function paint(): void
 {
     const [w, h] = [innerWidth / 2, innerHeight / 2];
-    context.translate(w, h);
 
     const body = context.createLinearGradient(0, -h, 0, h);
     body.addColorStop(0, cssColor("cockpitShade"));
@@ -65,9 +65,9 @@ function paint(): void
 }
 
 /** Shows or hides the cockpit frame; call once per frame. */
-export function showCockpit(shown: boolean): void
+export function showCockpit(shown: boolean, size: HudSize): void
 {
     const { canvas } = context;
     if (canvas.hidden === shown) {canvas.hidden = !shown;}
-    if (shown && fitOverlay(context)) {paint();}
+    if (shown && fitOverlay(context, size)) {paint();}
 }

@@ -1,7 +1,7 @@
 import type { Quaternion } from "three/webgpu";
 import { Vector3 } from "three/webgpu";
 
-import { fill, stroke, write } from "./hud-pen.ts";
+import type { HudPen } from "./looks.ts";
 import { scannerRange } from "./readings.ts";
 import type { Contact } from "./traffic.ts";
 
@@ -39,67 +39,67 @@ export interface ScannerView {
     place: { position: Vector3; distance: number; caption: string } | null;
 }
 
-function drawDisc(x: number, y: number, s: number, full: boolean): void
+function drawDisc(pen: HudPen, x: number, y: number, s: number, full: boolean): void
 {
     const [w, d] = [halfWidth * s, halfDepth * s];
-    fill(path => { path.ellipse(x, y, w, d, 0, 0, 2 * Math.PI); }, { role: "hudEdge", alpha: 0.6 });
-    stroke(path =>
+    pen.fill(path => { path.ellipse(x, y, w, d, 0, 0, 2 * Math.PI); }, "hudEdge", 0.6);
+    pen.line(path =>
     {
         path.ellipse(x, y, w, d, 0, 0, 2 * Math.PI);
         // A notch at the far rim, where the nose points.
         path.moveTo(x - 6 * s, y - d - 6 * s);
         path.lineTo(x, y - d);
         path.lineTo(x + 6 * s, y - d - 6 * s);
-    }, { alpha: 0.6, size: 1.4 * s });
+    }, "hud", 1.4 * s, { alpha: 0.6 });
     if (!full) {return;}
-    stroke(path =>
+    pen.line(path =>
     {
         path.ellipse(x, y, w / 2, d / 2, 0, 0, 2 * Math.PI);
         path.moveTo(x - w, y);
         path.lineTo(x + w, y);
         path.moveTo(x, y - d);
         path.lineTo(x, y + d);
-    }, { alpha: 0.35, size: 1 * s });
+    }, "hud", 1 * s, { alpha: 0.35 });
     // The forward quarter's edges, out to the rim.
-    stroke(path =>
+    pen.line(path =>
     {
         for (const side of [-1, 1])
         {
             path.moveTo(x, y);
             path.lineTo(x + side * w * Math.SQRT1_2, y - d * Math.SQRT1_2);
         }
-    }, { alpha: 0.6, size: 1 * s });
-    write(`${String(scale / 1000)} km`, x - w * 0.86, y - d - 8 * s, { alpha: 0.8, size: 12 * s, align: "left" });
+    }, "hud", 1 * s, { alpha: 0.6 });
+    pen.text(`${String(scale / 1000)} km`, x - w * 0.86, y - d - 8 * s, 12 * s, "hud", { align: "left", alpha: 0.8 });
 }
 
-function drawOwnMark(x: number, y: number, s: number): void
+function drawOwnMark(pen: HudPen, x: number, y: number, s: number): void
 {
-    fill(path =>
+    pen.fill(path =>
     {
         path.moveTo(x, y - 5 * s);
         path.lineTo(x + 4 * s, y + 3 * s);
         path.lineTo(x - 4 * s, y + 3 * s);
         path.closePath();
-    }, { alpha: 0.9 });
+    }, "hud", 0.9);
 }
 
-function drawContact(x: number, y: number, rise: number, locked: boolean, alpha: number, s: number): void
+function drawContact(pen: HudPen, x: number, y: number, rise: number, locked: boolean, alpha: number, s: number): void
 {
     const top = y - rise;
     const half = markSize / 2 * s;
     const role = "hudTraffic";
-    stroke(path =>
+    pen.line(path =>
     {
         path.moveTo(x, y);
         path.lineTo(x, top);
         path.moveTo(x - 2.5 * s, y);
         path.lineTo(x + 2.5 * s, y);
-    }, { role, alpha: alpha * 0.7, size: 1.2 * s });
-    if (rise >= 0) {fill(path => { path.rect(x - half, top - half, 2 * half, 2 * half); }, { role, alpha });}
-    else {stroke(path => { path.rect(x - half, top - half, 2 * half, 2 * half); }, { role, alpha, size: 1.4 * s });}
+    }, role, 1.2 * s, { alpha: alpha * 0.7 });
+    if (rise >= 0) {pen.fill(path => { path.rect(x - half, top - half, 2 * half, 2 * half); }, role, alpha);}
+    else {pen.line(path => { path.rect(x - half, top - half, 2 * half, 2 * half); }, role, 1.4 * s, { alpha });}
     if (!locked) {return;}
     const [box, corner] = [half + 4 * s, 3.5 * s];
-    stroke(path =>
+    pen.line(path =>
     {
         for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const)
         {
@@ -107,15 +107,15 @@ function drawContact(x: number, y: number, rise: number, locked: boolean, alpha:
             path.lineTo(x + sx * box, top + sy * box);
             path.lineTo(x + sx * (box - corner), top + sy * box);
         }
-    }, { role, size: 1.6 * s });
+    }, role, 1.6 * s);
 }
 
 // A place on the ground: a ring where a contact has a square.
-function drawPlace(x: number, y: number, rise: number, alpha: number, s: number): void
+function drawPlace(pen: HudPen, x: number, y: number, rise: number, alpha: number, s: number): void
 {
     const top = y - rise;
     const r = 4 * s;
-    stroke(path =>
+    pen.line(path =>
     {
         if (Math.abs(rise) > r)
         {
@@ -124,11 +124,11 @@ function drawPlace(x: number, y: number, rise: number, alpha: number, s: number)
         }
         path.moveTo(x + r, top);
         path.arc(x, top, r, 0, 2 * Math.PI);
-    }, { role: "hudTarget", alpha, size: 1.6 * s });
+    }, "hudTarget", 1.6 * s, { alpha });
 }
 
 /** Draws the scanner; the minimal HUD leaves out its rings and range. */
-export function drawScanner(view: ScannerView, s: number, full: boolean): void
+export function drawScanner(pen: HudPen, view: ScannerView, s: number, full: boolean): void
 {
     const x = -innerWidth / 2 + scannerCentre.left * s;
     const y = innerHeight / 2 - scannerCentre.bottom * s;
@@ -136,7 +136,7 @@ export function drawScanner(view: ScannerView, s: number, full: boolean): void
     const nearest = Math.min(...view.contacts.map(contact => contact.distance));
     const focus = lockedContact?.distance ?? Math.min(nearest, view.place?.distance ?? Infinity);
     if (Number.isFinite(focus)) {scale = scannerRange(scale, focus);}
-    drawDisc(x, y, s, full);
+    drawDisc(pen, x, y, s, full);
     right.set(1, 0, 0).applyQuaternion(view.orientation);
     ahead.set(0, 0, -1).applyQuaternion(view.orientation);
     up.set(0, 1, 0).applyQuaternion(view.orientation);
@@ -156,11 +156,11 @@ export function drawScanner(view: ScannerView, s: number, full: boolean): void
     if (view.place)
     {
         const mark = place(view.place.position);
-        drawPlace(mark.x, mark.y, mark.rise, mark.alpha, s);
-        write(view.place.caption, x, y + (halfDepth + 24) * s, { role: "hudTarget", size: 13 * s, align: "center" });
+        drawPlace(pen, mark.x, mark.y, mark.rise, mark.alpha, s);
+        pen.text(view.place.caption, x, y + (halfDepth + 24) * s, 13 * s, "hudTarget");
     }
     // Behind first, so marks nearer the viewer cover those further off.
     const placed = view.contacts.map(contact => ({ ...place(contact.position), locked: contact === lockedContact })).sort((a, b) => a.y - b.y);
-    drawOwnMark(x, y, s);
-    for (const mark of placed) {drawContact(mark.x, mark.y, mark.rise, mark.locked, mark.alpha, s);}
+    drawOwnMark(pen, x, y, s);
+    for (const mark of placed) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha, s);}
 }

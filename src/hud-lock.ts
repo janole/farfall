@@ -1,10 +1,10 @@
 import type { Vector3 } from "three/webgpu";
 
 import type { FollowState } from "./follow.ts";
-import { fill, stroke } from "./hud-pen.ts";
 import type { EdgeLimits } from "./hud-target.ts";
 import { drawEdge, inReach, writeBeside } from "./hud-target.ts";
-import type { Role } from "./palette.ts";
+import type { HudPen } from "./looks.ts";
+import type { HudRole } from "./palette.ts";
 import { distanceReading, signed, speedReading } from "./readings.ts";
 import { focalLength, viewBearing } from "./renderer.ts";
 import type { Route } from "./routes.ts";
@@ -63,25 +63,25 @@ function vitalsLine({ shield, hull }: Vitals): string
 const bar = { width: 88, height: 7, gap: 3, above: 12 };
 
 // Shield over hull, centred over the diamond; a hull without shields gets only its own bar.
-function drawBars({ shield, hull }: Vitals, x: number, top: number, s: number): void
+function drawBars(pen: HudPen, { shield, hull }: Vitals, x: number, top: number, s: number): void
 {
-    const rows: [number, Role][] = shield === null ? [[hull, "hudTraffic"]] : [[shield, "hudShield"], [hull, "hudTraffic"]];
+    const rows: [number, HudRole][] = shield === null ? [[hull, "hudTraffic"]] : [[shield, "hudShield"], [hull, "hudTraffic"]];
     const left = x - bar.width / 2 * s;
     rows.forEach(([share, role], i) =>
     {
         const y = top - (bar.above + (rows.length - i) * bar.height + (rows.length - 1 - i) * bar.gap) * s;
         const level = Math.max(0, Math.min(1, share));
-        const shown: Role = role === "hudTraffic" && level < 0.25 ? "hudDanger" : role;
-        fill(path => { path.rect(left, y, bar.width * s, bar.height * s); }, { role: "hudEdge", alpha: 0.45 });
-        if (level > 0) {fill(path => { path.rect(left, y, bar.width * level * s, bar.height * s); }, { role: shown, alpha: 0.9 });}
-        stroke(path => { path.rect(left, y, bar.width * s, bar.height * s); }, { role, alpha: 0.5, size: 1 * s });
+        const shown: HudRole = role === "hudTraffic" && level < 0.25 ? "hudDanger" : role;
+        pen.fill(path => { path.rect(left, y, bar.width * s, bar.height * s); }, "hudEdge", 0.45);
+        if (level > 0) {pen.fill(path => { path.rect(left, y, bar.width * level * s, bar.height * s); }, shown, 0.9);}
+        pen.line(path => { path.rect(left, y, bar.width * s, bar.height * s); }, role, 1 * s, { alpha: 0.5 });
     });
 }
 
-function drawDiamond(x: number, y: number, half: number, s: number): void
+function drawDiamond(pen: HudPen, x: number, y: number, half: number, s: number): void
 {
     const tick = Math.max(6 * s, half * 0.35);
-    stroke(path =>
+    pen.line(path =>
     {
         for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const)
         {
@@ -91,11 +91,11 @@ function drawDiamond(x: number, y: number, half: number, s: number): void
             path.lineTo(tx, ty);
             path.lineTo(tx + dy * tick * 0.7 - dx * tick * 0.7, ty - dx * tick * 0.7 - dy * tick * 0.7);
         }
-    }, { role: "hudTraffic", size: 2 * s });
+    }, "hudTraffic", 2 * s);
 }
 
 /** Draws the lock where the contact is seen, its lines kept off the nose mark at `sight` and its edge arrow within the limits. */
-export function drawLock(view: LockView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null): void
+export function drawLock(pen: HudPen, view: LockView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null): void
 {
     const { x, y, ahead } = viewBearing(view.position);
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
@@ -103,10 +103,10 @@ export function drawLock(view: LockView, s: number, full: boolean, edge: EdgeLim
     if (ahead && inReach(px, py, s, edge))
     {
         const half = Math.min(Math.max(focalLength() * view.span * 0.6 / Math.max(view.distance, 1), smallest * s), largest * s);
-        drawDiamond(px, py, half, s);
-        if (view.vitals) {drawBars(view.vitals, px, py - half, s);}
-        writeBeside(lines, px, py, half, s, edge, sight, "hudTraffic");
+        drawDiamond(pen, px, py, half, s);
+        if (view.vitals) {drawBars(pen, view.vitals, px, py - half, s);}
+        writeBeside(pen, lines, px, py, half, s, edge, sight, "hudTraffic");
         return;
     }
-    drawEdge(px, py, lines, s, edge, "hudTraffic");
+    drawEdge(pen, px, py, lines, s, edge, "hudTraffic");
 }

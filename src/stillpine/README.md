@@ -1,8 +1,8 @@
 # Modules from Stillpine
 
-Trees, forest floor, water and the pause menu made for [Stillpine](https://github.com/janole/stillpine), a walk
+Trees, forest floor, water, the pause menu and the HUD's pen made for [Stillpine](https://github.com/janole/stillpine), a walk
 through a Finnish forest, taken at commit `fdea748` (2026-12), the menu
-at `7853cb1`. Same owner, same licence
+and the pen at `7853cb1`. Same owner, same licence
 (FSL-1.1-ALv2).
 
 They are on their way to being a library of their own, so this folder follows two rules, which
@@ -27,6 +27,8 @@ They are on their way to being a library of their own, so this folder follows tw
 | `water-optics.ts` | `src/water-optics.ts`, `src/water.ts` | Works on a known depth and gives back its parts, for a lit material to put together. |
 | `menu.ts` | `src/menu.ts`, styles from `menu.css` | Works from a gamepad too (`press`); keeps its keys from the page behind it; lengths are in units the styles scale with the window; without the plates of Stillpine's sign look. |
 | `menu-rows.ts` | `src/menu-rows.ts` | None. |
+| `hud-pen.ts` | `src/hud-pen.ts` | The colours' roles, the dark edge's colour and the line ends come with the style, and the typeface is a list; fills have an edge as well; the edge keeps its thickness at any scale; text is centred on its height; can draw turned; without the fade and the patch behind instruments. |
+| `hud-canvas.ts` | `src/hud-canvas.ts` | Other limits on the scale, and no size chosen by the player. |
 | `pointer-lock.ts` | `src/pointer-lock.ts` | None. |
 | `water-surface.ts` | `spectrumNormal`, `waterColour` and `reflectedSkyWeight` in `src/lake.ts` | As `ripples.ts`; waves can be scaled up for open sea, and the bank's height is an argument. |
 

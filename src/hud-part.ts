@@ -1,0 +1,39 @@
+import type { HudMode } from "./hud-modes.ts";
+import type { HudPen } from "./looks.ts";
+import type { HudSize } from "./stillpine/hud-canvas.ts";
+import type { OwnVitals } from "./vitals.ts";
+
+// The one seam instruments with a fixed place on the HUD enter through. A part lives in its own
+// module, exports a `HudPart` and is listed once in src/hud.ts; src/hud-layer.ts places it and
+// redraws it only when what it shows has changed. Parts must not overlap: each one wipes its own
+// box before drawing. Marks that follow something in the world are not parts. Adapted from
+// Stillpine's src/hud-part.ts (7853cb1) by the same author.
+
+/** What a part sees each frame. */
+export interface HudFrame {
+    mode: HudMode;
+    /** The time in milliseconds, for what blinks or fades. */
+    now: number;
+    vitals: Readonly<OwnVitals>;
+    /** The latest notice and when it was given, on the same clock as `now`. */
+    notice: { text: string; at: number };
+}
+
+/** A built part, keeping what it last read. Lengths are in HUD units from its origin, y down. */
+export interface HudDrawing {
+    /** Where the origin sits in a window measured in HUD units. */
+    origin: (size: HudSize) => readonly [x: number, y: number];
+    /** Everything it can draw lies in here, dark edges included. */
+    box: readonly [left: number, top: number, right: number, bottom: number];
+    /** Works out what to show and returns it as text, or undefined to hide; a different text redraws the part. */
+    read: (frame: HudFrame) => string | undefined;
+    /** Draws what was last read. */
+    draw: (pen: HudPen) => void;
+}
+
+/** One replaceable part of the HUD. */
+export interface HudPart {
+    /** What the checks call it. */
+    name: string;
+    create: () => HudDrawing;
+}

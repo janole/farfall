@@ -19,7 +19,7 @@ import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, inter
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import { updateGiant } from "./giant.ts";
-import { announce, debugShown, drawHud, hudMode, setHud, startHud } from "./hud.ts";
+import { announce, debugShown, drawHud, hudMode, hudState, resetHudState, setHud, startHud } from "./hud.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
 import type { IndustryStats } from "./industry/industry.ts";
@@ -162,6 +162,10 @@ interface CheckHandle {
     setTarget: (name: string) => void;
     /** Shows the full HUD, a minimal one or none. */
     setHud: (mode: HudMode) => void;
+    /** The HUD's mode and what drawing it took on the main thread since the last reset. */
+    hudState: () => ReturnType<typeof hudState>;
+    /** Starts hudState's numbers afresh. */
+    resetHudState: () => void;
     /** Limits the picture to a number of device pixels per CSS pixel, 2 at most, without remembering it. */
     setPixelLimit: (limit: number) => void;
     /** Every ship design's name, the player's first. */
@@ -790,6 +794,8 @@ window.farfall = {
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,
     setHud,
+    hudState,
+    resetHudState,
     setPixelLimit,
     shipDesigns: shipDesignNames,
     setShipDesign,

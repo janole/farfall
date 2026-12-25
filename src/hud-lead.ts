@@ -1,8 +1,8 @@
 import type { Quaternion } from "three/webgpu";
 import { Vector3 } from "three/webgpu";
 
-import { fill, stroke } from "./hud-pen.ts";
 import { cannonSpeed, gunRange, leadTime } from "./lead.ts";
+import type { HudPen } from "./looks.ts";
 import { viewBearing } from "./renderer.ts";
 
 // The lead indicator: a pipper where to point the nose so a cannon shot meets the locked contact,
@@ -34,13 +34,13 @@ function screen(position: Vector3): { x: number; y: number } | null
     return ahead ? { x: x * innerWidth / 2, y: -y * innerHeight / 2 } : null;
 }
 
-function drawLink(from: { x: number; y: number }, to: { x: number; y: number }, s: number): void
+function drawLink(pen: HudPen, from: { x: number; y: number }, to: { x: number; y: number }, s: number): void
 {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
     if (length < 2 * lineGap * s) {return;}
     const [ux, uy] = [(to.x - from.x) / length, (to.y - from.y) / length];
     const [dash, space] = [5 * s, 4 * s];
-    stroke(path =>
+    pen.line(path =>
     {
         for (let d = lineGap * s; d < length - lineGap * s; d += dash + space)
         {
@@ -48,11 +48,11 @@ function drawLink(from: { x: number; y: number }, to: { x: number; y: number }, 
             path.moveTo(from.x + ux * d, from.y + uy * d);
             path.lineTo(from.x + ux * end, from.y + uy * end);
         }
-    }, { alpha: 0.65, size: 1.5 * s });
+    }, "hud", 1.5 * s, { alpha: 0.65 });
 }
 
 /** Draws the lead pipper for a contact and the ship's orientation. */
-export function drawLead(view: LeadView, orientation: Quaternion, s: number, full: boolean): void
+export function drawLead(pen: HudPen, view: LeadView, orientation: Quaternion, s: number, full: boolean): void
 {
     if (view.offset.length() > gunRange) {return;}
     if (leadTime(view.offset, view.velocity, cannonSpeed, meeting) === null) {return;}
@@ -64,9 +64,9 @@ export function drawLead(view: LeadView, orientation: Quaternion, s: number, ful
     if (full)
     {
         const contact = screen(view.position);
-        if (contact) {drawLink(contact, at, s);}
+        if (contact) {drawLink(pen, contact, at, s);}
     }
     const role = onTarget ? "hudBright" : "hud";
-    stroke(path => { path.arc(at.x, at.y, radius * s, 0, 2 * Math.PI); }, { role, size: (onTarget ? 2.4 : 1.8) * s });
-    fill(path => { path.arc(at.x, at.y, dot * s, 0, 2 * Math.PI); }, { role });
+    pen.line(path => { path.arc(at.x, at.y, radius * s, 0, 2 * Math.PI); }, role, (onTarget ? 2.4 : 1.8) * s);
+    pen.fill(path => { path.arc(at.x, at.y, dot * s, 0, 2 * Math.PI); }, role);
 }
