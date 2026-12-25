@@ -139,7 +139,7 @@ function store(data: PatchData): void
     geometry.setAttribute("normal", normal);
     geometry.setAttribute("tilt", data.tilts ? new BufferAttribute(data.tilts, 3) : normal);
     geometry.setAttribute("traits", new BufferAttribute(data.colours, 3));
-    geometry.setAttribute("climate", new BufferAttribute(data.climate, 2));
+    geometry.setAttribute("climate", new BufferAttribute(data.climate, 4));
     geometry.setAttribute("detail", new BufferAttribute(data.details, 3));
     geometry.setAttribute("water", new BufferAttribute(data.water, 2));
     geometry.setAttribute("warp", new BufferAttribute(data.warps, 4));

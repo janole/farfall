@@ -2,7 +2,7 @@ import { attribute, Discard, dot, float, Fn, mix, normalGeometry, normalize, pos
 import type { BufferGeometry, Node } from "three/webgpu";
 import { DoubleSide, MeshBasicNodeMaterial } from "three/webgpu";
 
-import { underLeaves } from "../forest-floor.ts";
+import { leafShade, underLeaves } from "../forest-floor.ts";
 import { fromSite, settled, siteClock, sitePlace } from "../site-frame.ts";
 import { breeze, sway } from "../stillpine/breeze.ts";
 import { LeafMaterial } from "../stillpine/leaf-light.ts";
@@ -72,10 +72,8 @@ export function makePlantLook({ layer, shapes, wind, transmission, texels, flat 
     {
         surfaceNormal.assign(sunless(normal, sunlit));
         surfaceThrough.assign(skin.leaf.mul(sunlit).mul(transmission));
-        // Each a little lighter or darker, and warmer or cooler, than the next.
-        const shade = vec3(tint.mul(0.6).add(0.6), tint.mul(0.4).add(0.75), tint.mul(-0.2).add(1.05));
         const white = smoothstep(0.1, 0.7, dot(normal, upwards)).mul(frost);
-        const colour = mix(skin.colour.mul(shade), snow, white).toVar();
+        const colour = mix(skin.colour.mul(leafShade(tint)), snow, white).toVar();
         surfaceGlow.assign(colour.mul(underLeaves).mul(daylight));
         return colour;
     };

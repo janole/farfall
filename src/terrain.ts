@@ -1,5 +1,6 @@
 import type { Earthwork, GroundSquare, Groundwork } from "./groundwork.ts";
 import { holdGround, levelled, levelSlopes } from "./groundwork.ts";
+import { standAt } from "./stands.ts";
 import { climateAt, colourLevel } from "./surface.ts";
 
 // A planet's shape, worked out in 64-bit JS numbers so the worker that builds patches and the
@@ -830,11 +831,11 @@ export function surfaceAt(terrain: Terrain, x: number, y: number, z: number, spa
     return { height: Math.max(floor, nearLake.level), depth: nearLake.level - floor };
 }
 
-/** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency. */
-export function fieldAt(terrain: Terrain, x: number, y: number, z: number, frequency: number, salt: number): number
+/** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency, without those too fine for a spacing in metres. */
+export function fieldAt(terrain: Terrain, x: number, y: number, z: number, frequency: number, salt: number, spacing = 0): number
 {
     const band: Band = { frequency, octaves: 4, gain: 0.5, seed: 56 + salt };
-    return bandSum(terrain, band, x, y, z, 0, false) * 1.6;
+    return bandSum(terrain, band, x, y, z, spacing, false) * 1.6;
 }
 
 /** Which patch to build: a body, a face, a level and the patch's column and row on that level. */
@@ -860,7 +861,7 @@ export interface PatchData {
     tilts: Float32Array | null;
     /** What the shader colours a vertex from: the continent band, the ridge band and a climate field. */
     colours: Float32Array;
-    /** A second climate field on the home planet, elsewhere what the vertices carry of the craters or rifts; then the share of the natural ground that earthworks left, 1 where there are none. */
+    /** A second climate field on the home planet, elsewhere what the vertices carry of the craters or rifts; then the share of the natural ground that earthworks left, 1 where there are none; then how closed a forest is there and its tone (src/stands.ts). */
     climate: Float32Array;
     /** Each vertex's place in the ground shader's detail noise, which repeats every detailPeriod metres. */
     details: Float32Array;
@@ -941,7 +942,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
     const normals = new Float32Array(patchVertices * 3);
     const tilts = level > colourLevel ? new Float32Array(patchVertices * 3) : null;
     const colours = new Float32Array(patchVertices * 3);
-    const climate = new Float32Array(patchVertices * 2);
+    const climate = new Float32Array(patchVertices * 4);
     const details = new Float32Array(patchVertices * 3);
     const water = new Float32Array(patchVertices * 2);
     const warps = new Float32Array(patchVertices * 4);
@@ -993,7 +994,8 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             fields[1] = shade.shape;
             climateAt(terrain, dx, dy, dz, rough, fields);
             colours.set([land, ridge, fields[0] ?? 0], target * 3);
-            climate.set([fields[1], natural], target * 2);
+            const stand = terrain.kind === "earth" ? standAt(terrain, dx, dy, dz, spacing) : null;
+            climate.set([fields[1], natural, stand?.closed ?? 1, stand?.tone ?? 0], target * 4);
             water.set([nearLake.level - lakeShape(shaded), terrain.seaLevel === null ? 0 : nearLake.level], target * 2);
         }
     }
@@ -1008,7 +1010,7 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             put(target, planetRadius + (heights[top] ?? 0) - skirtDepth);
             for (const array of [normals, tilts, colours]) {array?.copyWithin(target * 3, top * 3, top * 3 + 3);}
             warps.copyWithin(target * 4, top * 4, top * 4 + 4);
-            climate.copyWithin(target * 2, top * 2, top * 2 + 2);
+            climate.copyWithin(target * 4, top * 4, top * 4 + 4);
             water.copyWithin(target * 2, top * 2, top * 2 + 2);
         });
     });

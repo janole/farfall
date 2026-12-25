@@ -125,7 +125,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
     {
         const detail = attribute<"vec3">("detail", "vec3").toVar();
         const traits = attribute<"vec3">("traits", "vec3");
-        const climate = attribute<"vec2">("climate", "vec2");
+        const climate = attribute<"vec4">("climate", "vec4");
         const fields = climate.x;
         const up = direction.normalize().toVar();
         /** The ground a pixel covers, in metres, along its longer side. */
@@ -148,14 +148,14 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y });
+        const { colour, water, sea, wooded, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
             down: siteVector(dFdy(positionWorld)).toVar(),
         };
-        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), moisture, footprint, mean, away: positionWorld.length(), detail, ...site });
-        if (floor) {colour.assign(mix(colour.mul(floor.lumps), floor.colour, floor.share));}
+        const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), tint: climate.w.sub(moisture.sub(0.75).mul(0.4)).clamp(0, 1), moisture, footprint, mean, away: positionWorld.length(), detail, ...site });
+        if (floor) {colour.assign(mix(colour.mul(floor.crowned), floor.colour, floor.share));}
 
         const bump = vec3(0).toVar();
         const tint = float(0).toVar();

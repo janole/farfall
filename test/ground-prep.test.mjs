@@ -140,7 +140,7 @@ test("a patch over a site stands on the ground the ship does, and meets its neig
                     assert.ok(Math.abs(patch.origin[c] + patch.positions[a * 3 + c] - next.origin[c] - next.positions[b * 3 + c]) < 0.01);
                     assert.equal(patch.normals[a * 3 + c], next.normals[b * 3 + c]);
                 }
-                assert.equal(patch.climate[a * 2 + 1], next.climate[b * 2 + 1]);
+                assert.equal(patch.climate[a * 4 + 1], next.climate[b * 4 + 1]);
             }
         }
     }
@@ -159,9 +159,9 @@ test("from the colour level down a site's ground is levelled as much on every le
             {
                 const k = j * side + i;
                 const c = ((fine.y - 4 * coarse.y) * patchQuads / 4 + j / 4) * side + (fine.x - 4 * coarse.x) * patchQuads / 4 + i / 4;
-                assert.ok(Math.abs(fine.climate[k * 2 + 1] - coarse.climate[c * 2 + 1]) < 1e-6, `${name} ${site.kind}`);
+                assert.ok(Math.abs(fine.climate[k * 4 + 1] - coarse.climate[c * 4 + 1]) < 1e-6, `${name} ${site.kind}`);
                 assert.ok(Math.abs(fine.water[k * 2] - coarse.water[c * 2]) < 1e-2, `${name} ${site.kind}`);
-                if (fine.climate[k * 2 + 1] < 0.5) {levelledPoints++;}
+                if (fine.climate[k * 4 + 1] < 0.5) {levelledPoints++;}
             }
         }
     }
@@ -202,7 +202,7 @@ test("normals follow the levelled ground, and best where nothing natural is left
             {
                 const patch = patchAt(body.terrain, beside(body.terrain, site, out * site.radius, 0), 13);
                 const dry = k => body.terrain.seaLevel === null || patch.water[k * 2] < -50;
-                const left = k => patch.climate[k * 2 + 1];
+                const left = k => patch.climate[k * 4 + 1];
                 for (const [name, counts] of [["land", k => dry(k) && left(k) < 1], ["smooth", k => dry(k) && left(k) < 1e-6]])
                 {
                     const found = normalErrors(patch, counts);
@@ -257,6 +257,6 @@ test("a road cuts and fills its way over hills, level across, without a step", (
     }
 
     const patch = patchAt(terrain, points[20], maxLevel);
-    const { error, flat, checked } = normalErrors(patch, k => patch.climate[k * 2 + 1] < 1);
+    const { error, flat, checked } = normalErrors(patch, k => patch.climate[k * 4 + 1] < 1);
     assert.ok(checked > 20 && error < flat / 2, `normals miss ${(error / flat * 100).toFixed(0)}% of the slope on ${checked} points`);
 });

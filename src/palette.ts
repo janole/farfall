@@ -20,6 +20,7 @@ const roles = {
     dryland: 0xc2a170,
     savanna: 0x9a9455,
     grassland: 0x4f8a3a,
+    meadow: 0x4c6236,
     forest: 0x2e5628,
     taiga: 0x2b4632,
     tundra: 0x7b785c,

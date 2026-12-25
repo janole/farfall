@@ -150,7 +150,7 @@ export function buildTile(terrain: Terrain, request: TileRequest): TileData
     for (let n = 0; n < tileCapacity; n++)
     {
         const next = random(spotSeed(terrain.seed, layer.seed, request.size, face, x, y, n));
-        const [roughly, jitterX, jitterY, size, yaw, roll, tint] = [next(), next(), next(), next(), next(), next(), next()] as [number, number, number, number, number, number, number];
+        const [roughly, jitterX, jitterY, size, yaw, roll, shade] = [next(), next(), next(), next(), next(), next(), next()] as [number, number, number, number, number, number, number];
         const up = [...direction(x * tileSpots + n % tileSpots + jitterX, y * tileSpots + Math.floor(n / tileSpots) + jitterY)] as [number, number, number];
         const chance = roughly / sizeClass.share;
         if (chance >= layer.cover(terrain, up)) {continue;}
@@ -160,7 +160,7 @@ export function buildTile(terrain: Terrain, request: TileRequest): TileData
         const slope = slopeAt(terrain, up, height, Math.max(2 * spacing, rolled), works);
         const spot: Spot = { at: up, height, steepness: Math.hypot(...slope), biome: terrain.kind === "earth" ? biomeAt(terrain, ...up, height - (terrain.seaLevel ?? 0)) : null, cleared: cleared(up) };
         if (chance >= layer.density(terrain, spot)) {continue;}
-        const { shape, size: share, sunk, lean, frost } = layer.place(terrain, spot, roll);
+        const { shape, size: share, sunk, lean, frost, tint } = layer.place(terrain, spot, { radius: rolled, roll, tint: shade });
         const r = rolled * share;
         const offset = count++ * objectFloats;
         const standing = up.map((c, k) => c - lean * (slope[k] ?? 0));
