@@ -69,11 +69,23 @@ export function linesRect(pen: HudPen, lines: string[], x: number, y: number, s:
     return { left, right: left + width, top: y - height / 2 - (plates ? 3 * plateLift * s : 0), bottom: y + height / 2 };
 }
 
-/** How far lines have to go down to stay below the arc of a trip, or up to stay above an instrument at the bottom. */
-export function outOfTheWay(rect: Rect, { arc, foot }: EdgeLimits, s: number): number
+/** How far a mark or its lines have to go down to stay below the key prompts. */
+function belowPrompts(rect: Rect, { prompts }: EdgeLimits, s: number): number
 {
-    if (arc && overlap(rect, arc)) {return arc.bottom + 6 * s - rect.top;}
+    return prompts && overlap(rect, prompts) ? prompts.bottom + 6 * s - rect.top : 0;
+}
+
+/** How far a mark or its lines have to go up to stay above an instrument at the bottom, as a negative number. */
+function aboveFoot(rect: Rect, { foot }: EdgeLimits, s: number): number
+{
     return foot && overlap(rect, foot) ? foot.top - 6 * s - rect.bottom : 0;
+}
+
+/** How far lines have to go down to stay below the arc of a trip, or up to stay above an instrument at the bottom. */
+export function outOfTheWay(rect: Rect, edge: EdgeLimits, s: number): number
+{
+    const { arc } = edge;
+    return arc && overlap(rect, arc) ? arc.bottom + 6 * s - rect.top : aboveFoot(rect, edge, s);
 }
 
 // The height to centre the lines beside the mark on, moved above the nose mark (below when that
@@ -106,7 +118,8 @@ export function writeBeside(pen: HudPen, lines: string[], px: number, py: number
     const height = linesHeight(pen, lines, s);
     const under = py + half + 10 * s + height / 2;
     const free = under + height / 2 < innerHeight / 2 - edge.bottom * s && !(edge.foot && overlap(linesRect(pen, lines, px, under, s, "center"), edge.foot));
-    const y = free ? under : py - (half + 10 * s + height / 2);
+    const beside = free ? under : py - (half + 10 * s + height / 2);
+    const y = beside + belowPrompts(linesRect(pen, lines, px, beside, s, "center"), edge, s);
     writeLines(pen, lines, px, y, "center", s, role);
     return linesRect(pen, lines, px, y, s, "center");
 }
@@ -159,12 +172,13 @@ function drawArrow(pen: HudPen, x: number, y: number, angle: number, s: number, 
     });
 }
 
-/** Where names and edge arrows may go: how far above the window's lower edge arrows stay and a lower left corner they keep out of, in HUD units, the box of a trip's arc, which both stay below, and that of an instrument at the bottom, which arrows stay above, in CSS pixels from the window's centre. */
+/** Where names and edge arrows may go: how far above the window's lower edge arrows stay and a lower left corner they keep out of, in HUD units, the box of a trip's arc and that of the key prompts at the top left, which both stay below, and that of an instrument at the bottom, which arrows stay above, in CSS pixels from the window's centre. */
 export interface EdgeLimits {
     bottom: number;
     corner: { right: number; top: number } | null;
     arc: Rect | null;
     foot: Rect | null;
+    prompts: Rect | null;
 }
 
 /** An arrow at the window's edge with its lines, placed but not drawn yet. */
@@ -195,9 +209,10 @@ function markAt(pen: HudPen, x: number, y: number, angle: number, lines: string[
 }
 
 // Places a mark within the limits: the arrow out of the corner along the edge it was on, right along
-// the bottom, up the left side; and it and its lines off the arc and the foot.
-function withinLimits(pen: HudPen, x: number, y: number, angle: number, lines: string[], s: number, { bottom, corner, arc, foot }: EdgeLimits): EdgeMark
+// the bottom, up the left side; and it and its lines off the arc, the key prompts and the foot.
+function withinLimits(pen: HudPen, x: number, y: number, angle: number, lines: string[], s: number, edge: EdgeLimits): EdgeMark
 {
+    const { bottom, corner, arc, foot } = edge;
     const low = innerHeight / 2 - bottom * s;
     if (corner && x < -innerWidth / 2 + corner.right * s && y > innerHeight / 2 - corner.top * s)
     {
@@ -207,8 +222,8 @@ function withinLimits(pen: HudPen, x: number, y: number, angle: number, lines: s
     if (arc && x > arc.left && x < arc.right && y < arc.bottom) {y = arc.bottom + 16 * s;}
     if (foot && x > foot.left && x < foot.right && y > foot.top - 16 * s) {y = foot.top - 16 * s;}
     const mark = markAt(pen, x, y, angle, lines, s);
-    if (!foot || !overlap(mark.rect, foot)) {return mark;}
-    return markAt(pen, x, y - (mark.rect.bottom - foot.top + 6 * s), angle, lines, s);
+    const shift = belowPrompts(mark.rect, edge, s) || aboveFoot(mark.rect, edge, s);
+    return shift === 0 ? mark : markAt(pen, x, y + shift, angle, lines, s);
 }
 
 /** Draws an arrow at the window's edge towards a point seen at px, py from the centre (behind the camera included), with lines next to it, and returns the room both take. Where that would run into `taken`, it moves along its edge towards the middle and keeps only its first line. */

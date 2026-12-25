@@ -49,8 +49,9 @@
         <pre id="debug" aria-live="off" hidden></pre>
         <button type="button" id="open-menu" class="open-menu" aria-haspopup="dialog" hidden><kbd>Esc</kbd> Menu</button>
         <dialog id="menu" class="menu" aria-label="Pause menu" tabindex="-1"></dialog>
+        <ul id="prompts" class="prompts" role="list" aria-label="Keys" aria-live="polite"></ul>
         <div class="instructions">
-            <span id="status">Starting…</span>
+            <span id="status" role="status">Starting…</span>
         </div>
     </main>
     <script type="module" src="src/main.ts"></script>

@@ -159,8 +159,8 @@ export function resetHudState(): void
     times.reset();
 }
 
-/** Draws the HUD for the ship's drawn pose; call once per frame, with the scene's time in seconds, after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron. */
-export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, time: number): void
+/** Draws the HUD for the ship's drawn pose; call once per frame, with the scene's time in seconds, after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron; the marks' names and arrows keep off the room the key prompts take, in CSS pixels from the window's centre. */
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, time: number, prompts: Rect | null = null): void
 {
     const started = performance.now();
     const flight = readFlight(ship, throttle, settings);
@@ -177,7 +177,7 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     const plain = hudSize(innerWidth, innerHeight, devicePixelRatio);
     fitOverlay(marks, plain);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
-    if (mode !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places);}
+    if (mode !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts);}
     times.add(performance.now() - started);
 }
 
@@ -200,7 +200,7 @@ function moveInstruments(unit: number, sweep: number): void
     mount.style.opacity = String(shown);
 }
 
-function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null): void
+function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, prompts: Rect | null): void
 {
     const full = mode === "full";
     if (flight.near > 0) {drawHorizon(pen, upAt(ship), flight.near * (full ? 0.9 : 0.6), s, full);}
@@ -211,10 +211,10 @@ function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: read
     const sight = drawNose(pen, ship, s);
     drawVelocity(pen, ship, s);
     const instruments = instrumentRects();
-    const edge = edgeLimits(instruments, s);
+    const edge = edgeLimits(instruments, prompts, s);
     // Down at the target there is nothing left to point at: its centre is below the ground.
     const target = targetBody() !== referenceBody() || flight.near < 1 ? drawTarget(pen, ship, s, !full, edge) : null;
-    if (places) {drawPlaces(pen, places, s, full, edge, sight, target, Object.values(instruments));}
+    if (places) {drawPlaces(pen, places, s, full, edge, sight, target, [...Object.values(instruments), ...prompts ? [prompts] : []]);}
     if (!lock) {return;}
     drawLock(pen, lock, s, full, edge, sight);
     if (features.combatHud) {drawLead(pen, lock, ship.orientation, s, full);}
@@ -231,7 +231,7 @@ function instrumentRects(): Record<string, Rect>
 
 // Where names and edge arrows may go: not over the arc of a trip, and the arrows not into the corner
 // with the scanner and the ship's state.
-function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, s: number): EdgeLimits
+function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, prompts: Rect | null, s: number): EdgeLimits
 {
     // Where the ship's state is round the middle instead, the arrows stay above it.
     const foot = status && status.left < 0 && status.right > 0 ? status : null;
@@ -239,5 +239,5 @@ function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, s:
         right: (Math.max(scanner.right, foot ? scanner.right : status.right) + innerWidth / 2) / s + cornerRoom.beside,
         top: (innerHeight / 2 - Math.min(scanner.top, foot ? scanner.top : status.top)) / s + cornerRoom.above,
     };
-    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, foot };
+    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, foot, prompts };
 }

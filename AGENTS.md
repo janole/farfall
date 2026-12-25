@@ -34,7 +34,7 @@ ground and keep out of water and fields, each climate has its own trees and
 undergrowth, layers that grow nowhere on a planet are never asked for there, a tile that finds the store full waits for the next survey,
 and the WebGL 2 picker draws exactly the objects its rings call for, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
-from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other, the arc of a climb or landing shows on the way to and from space but not on flights between towns, and the modules in `src/stillpine/` import nothing from the game.
+from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other and for the key prompts, each key prompt shows when it helps and names the key that does it, the arc of a climb or landing shows on the way to and from space but not on flights between towns, and the modules in `src/stillpine/` import nothing from the game.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
@@ -43,9 +43,10 @@ rather than while iterating, and not in parallel with other sessions' checks:
 
 - `pnpm run test:browser` - every browser check together.
 - `boot:check` - when a change touches startup, the renderer setup, the page,
-  the pause menu or the build. It opens the built page, served locally with every other
+  the pause menu, the key prompts or the build. It opens the built page, served locally with every other
   request blocked, on the default backend and on the forced WebGL 2 fallback. It also
-  checks that the pause menu stops the ship and the scene clock and keeps its keys to itself.
+  checks that the pause menu stops the ship and the scene clock and keeps its keys to itself,
+  and that the key prompts show at the start and go once used.
 - `descent:check` - when a change touches the flight model, the planet, its
   worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
   down to 50 m on WebGL 2 and fails on page errors, a state that is not a

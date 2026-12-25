@@ -1,8 +1,11 @@
-import type { Action } from "./controls.ts";
+import type { Action, Held } from "./controls.ts";
 
-// Every key and gamepad button in one table: src/controls.ts takes its actions from here and the
-// menu lists it, so the two can't drift apart. Keys are `KeyboardEvent.code`s and gamepad buttons
+// Every key and gamepad button in one table: src/controls.ts takes its actions from here, the menu
+// lists it and the key prompts take their caps from it, so they can't drift apart. Keys are `KeyboardEvent.code`s and gamepad buttons
 // are indexes in the standard mapping; anything else is written out as it should read.
+
+/** What a prompt can name the key for: an action, something held down, or the click that captures the mouse. */
+export type Ask = Action | Held | "capture";
 
 /** One line of the table: something the pilot can do and what does it. */
 export interface Control {
@@ -11,6 +14,8 @@ export interface Control {
     pad?: readonly (number | string)[];
     /** What each key asks for, in the keys' order, and each gamepad button in theirs; left out for what is held or belongs to the HUD or the menu. */
     actions?: readonly Action[];
+    /** The same for what is held, where a prompt names it; a stick has one entry for both its ways. */
+    holds?: readonly (Held | "capture")[];
 }
 
 /** Controls that belong together. */
@@ -27,13 +32,13 @@ export const controlGroups: readonly ControlGroup[] = [
     {
         title: "Flying",
         controls: [
-            { does: "Steer with the mouse", keys: ["Click"] },
+            { does: "Steer with the mouse", keys: ["Click"], holds: ["capture"] },
             { does: "Pitch and turn", keys: ["Mouse", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"], pad: ["Right stick"] },
-            { does: "Roll left / right", keys: ["KeyQ", "KeyE"], pad: [4, 5] },
-            { does: "Throttle up / down", keys: ["KeyW", "KeyS"], pad: [7, 6] },
+            { does: "Roll left / right", keys: ["KeyQ", "KeyE"], pad: [4, 5], holds: ["rollLeft", "rollRight"] },
+            { does: "Throttle up / down", keys: ["KeyW", "KeyS"], pad: [7, 6], holds: ["throttleUp", "throttleDown"] },
             { does: "Throttle to zero", keys: ["KeyX"], pad: [2], actions: ["zeroThrottle"] },
             { does: "Slide left / right", keys: ["KeyA", "KeyD"], pad: ["Left stick ↔"] },
-            { does: "Rise / sink", keys: ["KeyR", "KeyF"], pad: ["Left stick ↕"] },
+            { does: "Rise / sink", keys: ["KeyR", "KeyF"], pad: ["Left stick ↕"], holds: ["rise", "sink"] },
             { does: "Flight assist on / off", keys: ["KeyM"], pad: [0], actions: ["mode"] },
             { does: "Cruise / combat drive", keys: ["KeyZ"], pad: [11], actions: ["drive"] },
             { does: "Boost in the combat drive, hold", keys: ["Shift"], pad: [10] },
@@ -89,6 +94,19 @@ export function padName(button: number | string): string
 }
 
 const controls = controlGroups.flatMap(group => group.controls);
+
+/** What is printed on the key, or with `onPad` on the gamepad's button, that asks for something; a gamepad without a button for it leaves it to the key. */
+export function capOf(ask: Ask, onPad: boolean): string
+{
+    for (const { keys, pad, actions, holds } of controls)
+    {
+        const i = (actions ?? holds ?? []).findIndex(each => each === ask);
+        if (i < 0) {continue;}
+        if (!onPad || !pad) {return keyName(keys[i] ?? "");}
+        return padName(pad[i] ?? pad[0] ?? "").replace("↕", i === 0 ? "↑" : "↓");
+    }
+    throw new Error(`No key asks for ${ask}.`);
+}
 
 /** The action of each key that has one. */
 export const actionKeys: ReadonlyMap<string, Action> = new Map(controls.flatMap(({ keys, actions = [] }) =>

@@ -164,8 +164,14 @@ export function padLights(terrain: Terrain, site: Site, { middle, radius, headin
     return [...ring, ...line];
 }
 
-/** Whether a position relative to the planet's centre is over a pad, at any height. */
-export function overPad({ at, radius }: Pick<PadGround, "at" | "radius">, planet: number, position: WorldVec): boolean
+/** How far along the ground a position relative to the planet's centre is from a pad's middle, in the pad's radii. */
+export function padRadiiAway({ at, radius }: Pick<PadGround, "at" | "radius">, planet: number, position: WorldVec): number
 {
-    return angleBetween(at, unit(position)) * planet <= radius;
+    return angleBetween(at, unit(position)) * planet / radius;
+}
+
+/** Whether a position relative to the planet's centre is over a pad, at any height. */
+export function overPad(pad: Pick<PadGround, "at" | "radius">, planet: number, position: WorldVec): boolean
+{
+    return padRadiiAway(pad, planet, position) <= 1;
 }

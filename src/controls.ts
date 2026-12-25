@@ -17,6 +17,9 @@ import { capture } from "./stillpine/pointer-lock.ts";
 /** A one-shot action from a key or a gamepad button. */
 export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}` | "jumpTarget";
 
+/** What the pilot holds down to fly, by keys or gamepad, as far as the key prompts name it. */
+export type Held = "throttleUp" | "throttleDown" | "rollLeft" | "rollRight" | "rise" | "sink";
+
 const steerKeys = ["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const translateKeys = ["KeyA", "KeyD", "KeyR", "KeyF"];
 const boostKeys = ["ShiftLeft", "ShiftRight"];
@@ -47,6 +50,8 @@ let mouseMoved = 0;
 let lever = 0;
 let intent: PilotIntent = { steer: false, translate: false };
 let padPressed: boolean[] = [];
+let padUsed = false;
+let heldNow: Held[] = [];
 
 function clamp(v: number): number
 {
@@ -106,6 +111,18 @@ export function gamepadName(): string | null
     return firstPad()?.id ?? null;
 }
 
+/** Whether the connected gamepad has been used, which is when the prompts name its buttons. */
+export function padInUse(): boolean
+{
+    return padUsed;
+}
+
+/** What the pilot held down in the last read. */
+export function heldControls(): readonly Held[]
+{
+    return heldNow;
+}
+
 /** Takes the actions pressed since the last call. */
 export function takeActions(): Action[]
 {
@@ -138,6 +155,7 @@ export function releaseControls(): void
     actions.length = 0;
     centreMouse();
     mouseMoved = 0;
+    heldNow = [];
     padPressed = firstPad()?.buttons.map(b => b.pressed) ?? [];
 }
 
@@ -147,10 +165,21 @@ export function pilotIntent(): PilotIntent
     return intent;
 }
 
+/** Whether a stick is pushed beyond its noise. */
+function beyond(v: number | undefined): boolean
+{
+    return Math.abs(v ?? 0) > intentZone;
+}
+
+function heldWay(value: number, more: Held, less: Held): Held[]
+{
+    if (value === 0) {return [];}
+    return [value > 0 ? more : less];
+}
+
 // What the pilot deliberately touched since the last read, past the noise of a resting stick or mouse.
 function readIntent(axes: readonly number[], buttons: readonly GamepadButton[]): PilotIntent
 {
-    const beyond = (v: number | undefined): boolean => Math.abs(v ?? 0) > intentZone;
     const pad = [2, 3].some(i => beyond(axes[i])) || [padLT, padRT].some(i => beyond(buttons[i]?.value)) || [padLB, padRB].some(i => buttons[i]?.pressed === true);
     const moved = mouseMoved > intentPixels;
     mouseMoved = 0;
@@ -173,10 +202,12 @@ export function readInput(dt: number, banking: number, planePitch: boolean): Fli
         if (pressed[i] && !padPressed[i]) {actions.push(action);}
     }
     padPressed = pressed;
+    padUsed = pad !== null && (padUsed || pressed.includes(true) || axes.slice(0, 4).some(beyond));
 
     intent = readIntent(axes, buttons);
 
-    lever = clamp(lever + (key("KeyW") - key("KeyS") + button(padRT) - button(padLT)) * leverRate * dt);
+    const push = key("KeyW") - key("KeyS") + button(padRT) - button(padLT);
+    lever = clamp(lever + push * leverRate * dt);
     const stickUp = clamp(mouseStick.y - padAxis(axes[3]) + key("ArrowUp") - key("ArrowDown"));
     const input: FlightInput = {
         pitch: planePitch ? -stickUp : stickUp,
@@ -187,6 +218,7 @@ export function readInput(dt: number, banking: number, planePitch: boolean): Fli
         throttle: lever,
         boost: boostKeys.some(code => held.has(code)) || buttons[padBoost]?.pressed === true,
     };
+    heldNow = [...heldWay(push, "throttleUp", "throttleDown"), ...heldWay(input.roll, "rollRight", "rollLeft"), ...heldWay(input.lift, "rise", "sink")];
     mouseStick.x *= Math.exp(-dt / (mouseReturn + (bankTuning.mouseReturn - mouseReturn) * banking));
     mouseStick.y *= Math.exp(-dt / mouseReturn);
     return input;
