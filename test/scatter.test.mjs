@@ -15,6 +15,7 @@ import { treeKinds, trees } from "../src/scatter/trees.ts";
 import { undergrowth, undergrowthKinds } from "../src/scatter/undergrowth.ts";
 import { biomeAt } from "../src/surface.ts";
 import { giant, groundHeight, landable } from "../src/system.ts";
+import { canopyAt, standAt } from "../src/stands.ts";
 import { surfaceAt } from "../src/terrain.ts";
 
 const [home] = landable;
@@ -169,6 +170,43 @@ test("each climate has its own trees, thick in forests and thin on the savanna",
     assert.ok(share("taiga", "spruce", "pine") > 0.7);
     assert.ok(share("savanna", "acacia") > 0.9);
     assert.ok(found.savanna.length > 0 && found.savanna.length < found.taiga.length / 5);
+});
+
+test("forests have some glades, and stands of every age and tone", () =>
+{
+    const stands = Array.from({ length: 4000 }, (_, n) =>
+    {
+        const [x, y, z] = unit({ x: Math.sin(n * 12.9), y: Math.cos(n * 7.7), z: Math.sin(n * 3.1 + 1) });
+        const stand = standAt(home.terrain, x, y, z, 0);
+        assert.equal(canopyAt(home.terrain, [x, y, z]), stand.closed);
+        return stand;
+    });
+    const open = stands.reduce((sum, { closed }) => sum + 1 - closed, 0) / stands.length;
+    assert.ok(open > 0.05 && open < 0.16, `${open} of the woods are open`);
+    for (const key of ["age", "tone"])
+    {
+        assert.ok(stands.filter(stand => stand[key] < 0.35).length > 400, `few of low ${key}`);
+        assert.ok(stands.filter(stand => stand[key] > 0.75).length > 400, `few of high ${key}`);
+    }
+});
+
+test("trees are low in young stands, with giants only in old ones", () =>
+{
+    const biome = { temperature: 0.7, moisture: 0.75 };
+    const tallest = { young: 0, old: 0 };
+    for (let n = 0; n < 4000; n++)
+    {
+        const at = unit({ x: Math.sin(n) * 0.2, y: 1, z: Math.cos(n * 1.7) * 0.2 });
+        const stand = standAt(home.terrain, ...at, 0);
+        const age = stand.age === 0 ? "young" : stand.age > 0.95 && stand.inside === 1 ? "old" : undefined;
+        if (!age) {continue;}
+        const spot = { at, steepness: 0, biome, cleared: 0 };
+        const { size, tint } = trees.place(home.terrain, spot, { radius: 16, roll: n * 0.618 % 1, tint: n * 0.377 % 1 });
+        assert.ok(tint >= 0 && tint <= 1);
+        tallest[age] = Math.max(tallest[age], size * 16);
+    }
+    assert.ok(tallest.young > 0 && tallest.young < 8.5, `${tallest.young} m in young stands`);
+    assert.ok(tallest.old > 14.5, `${tallest.old} m in old ones`);
 });
 
 test("bilberry grows under trees and straw where it is dry", () =>

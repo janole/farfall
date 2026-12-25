@@ -89,7 +89,8 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 - `src/planet.ts` - the planets on screen: one set of quadtrees each, culling, requests to the worker (all the ground above the horizon, what is in view first), the patch cache, what is drawn and the cross-fades between patches over the same ground.
 - `src/site-frame.ts` - a plane fixed to the ground near the camera, for what moves by its place: waves, wind and the forest floor's texture hold still under a moving camera.
 - `src/surroundings.ts` - which way is up, where the sun is and how light the sky is at the camera, in TSL, for whatever stands on the ground.
-- `src/forest-floor.ts` - the ground of a forest (the `forests` feature): humus, needles and moss near the camera, and past the last trees drawn the lumps of their crowns.
+- `src/stands.ts` - how a forest varies from place to place (`forests`): glades, stands of one age, and the tone of their leaves. The trees and the ground's `climate` attribute both read it, so the ground past the last trees shows the same forest. No three.js.
+- `src/forest-floor.ts` - the ground of a forest (the `forests` feature): humus, needles and moss near the camera, and past the last trees drawn the lumps of their crowns, in the tone of their stand.
 - `src/water.ts` - open water near the camera (the `livingWater` feature): moving waves, the bed seen through it, and the sky and a lake's dark banks mirrored in it.
 
 ### From Stillpine
@@ -100,7 +101,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 
 - `src/scatter/layers.ts` - the seam for whatever is scattered on the ground: a layer's sizes, shapes, the distances it is drawn to each way, and its rules for where its objects stand and how. No three.js.
 - `src/scatter/rocks.ts` - the rocks' layer: thick on high, steep, cold and dry ground, in fields with gaps between. No three.js.
-- `src/scatter/trees.ts` - the trees' layer (the `forests` feature): thick in forest and taiga, in groves on grassland, single on the savanna, with glades, a treeline and kinds by climate that keep together in stands. No three.js.
+- `src/scatter/trees.ts` - the trees' layer (the `forests` feature): thick in forest and taiga, in groves on grassland, single on the savanna, with a treeline and kinds by climate that keep together; how tall they grow, how they clump and their leaves' tone come from the stand. No three.js.
 - `src/scatter/undergrowth.ts` - the undergrowth's layer (`forests`): grass, bilberry under trees, straw where it is dry. No three.js.
 - `src/scatter/cleared.ts` - how far a settlement and its fields have cleared the ground at a point. No three.js.
 - `src/scatter/tiles.ts` - the tiles round a place and what stands on one: a jittered lattice of spots, each rolled from a hash of its place, kept off water, roads and levelled land, packed for the GPU. No three.js.

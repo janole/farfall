@@ -81,11 +81,18 @@ function sunward({ axis }: Terrain, up: Vec3): Vec3
     return pole.mul(sign(dot(up, pole)));
 }
 
+// How much of the ground broad crowns hide where trees stand on a share of it.
+function canopy(share: Float): Float
+{
+    const open = share.oneMinus();
+    return open.mul(open).oneMinus().toVar();
+}
+
 // The Earth-like planet. Temperature falls towards the poles and with height; moisture is a noise
 // field, drier in the subtropics, wetter along the creases between hills. Below sea level the colour
 // is the water's, tinted by depth over the sea floor; lakes the same at their own level. Where the
 // water is cold enough it freezes.
-function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): GroundColour
+function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { closed }: Pixel): GroundColour
 {
     const { polarPower, polarCold, warmthSpread, coolingHeight, moistureBase, moistureSpread, dryBelt, coast } = earthClimate;
     const above = relief.height.sub(relief.level).toVar();
@@ -117,11 +124,13 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): Groun
     const land = new Paint("dryland");
     land.lay("savanna", smoothstep(0.26, 0.36, moisture));
     land.lay("grassland", smoothstep(0.42, 0.5, moisture));
-    const forest = smoothstep(...woods.forest, moisture).toVar();
+    const forest = canopy(smoothstep(...woods.forest, moisture));
     const taiga = smoothstep(...woods.taiga.cold, temperature).mul(smoothstep(...woods.taiga.wet, moisture)).toVar();
     const tundra = smoothstep(...woods.tundra, temperature).toVar();
-    land.lay("forest", forest);
-    land.lay("taiga", taiga);
+    // Glades are meadows.
+    land.lay("meadow", forest.max(taiga));
+    land.lay("forest", forest.mul(closed));
+    land.lay("taiga", taiga.mul(closed));
     land.lay("tundra", tundra);
     // Sand in some bays and not in others; a beach narrower than a pixel only tints it.
     const sandy = smoothstep(0.02, -0.06, crease).toVar();
@@ -129,7 +138,7 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float): Groun
     const bare = steep.max(smoothstep(2600, 4200, altitude).mul(0.8)).toVar();
     land.lay("rock", bare);
     land.lay("snow", smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus()));
-    const wooded = forest.max(taiga).mul(tundra.oneMinus()).mul(bare.oneMinus());
+    const wooded = forest.max(taiga).mul(closed).mul(tundra.oneMinus()).mul(bare.oneMinus());
 
     const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
@@ -251,11 +260,12 @@ function volcanic(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprin
     return { ...dry(colour.toVar()), flat: pool, glow: mix(walls, burning, molten).toVar() };
 }
 
-/** What else a pixel's colour may need: its place in the detail noise, the metres it covers and the share of the natural ground that earthworks left. */
+/** What else a pixel's colour may need: its place in the detail noise, the metres it covers, the share of the natural ground that earthworks left, and how closed a forest is there, 0 in a glade to 1. */
 interface Pixel {
     detail: Vec3;
     footprint: Float;
     natural: Float;
+    closed: Float;
 }
 
 /** A pixel's ground colour by its body's kind; `fields` is the home planet's second climate field. */
@@ -265,5 +275,5 @@ export function groundColour(terrain: Terrain, up: Vec3, relief: Relief, fields:
     if (terrain.kind === "volcanic") {return volcanic(terrain, up, relief, pixel);}
     if (terrain.kind === "moon") {return moon(relief);}
     if (terrain.kind === "desert") {return desert(terrain, up, relief);}
-    return earth(terrain, up, relief, fields);
+    return earth(terrain, up, relief, fields, pixel);
 }

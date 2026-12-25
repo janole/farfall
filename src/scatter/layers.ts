@@ -43,11 +43,18 @@ export interface Casts {
     radii: number;
 }
 
+/** What is rolled for a spot's object: its radius in metres, and two numbers from 0 to 1 for its shape and its shade. */
+export interface Chance {
+    radius: number;
+    roll: number;
+    tint: number;
+}
+
 /** What a layer puts at a spot. */
 export interface Placement {
     /** Which of the layer's shapes. */
     shape: number;
-    /** Its size as a share of the one rolled for it, up to 1. */
+    /** Its size as a share of the one rolled for it; no larger than its class allows. */
     size: number;
     /** How much of the object is below the ground, as a share of its radius. */
     sunk: number;
@@ -55,6 +62,8 @@ export interface Placement {
     lean: number;
     /** How much snow or frost lies on it, 0 to 1. */
     frost: number;
+    /** Its shade among its kind, 0 to 1. */
+    tint: number;
 }
 
 /** A family of scattered objects. */
@@ -74,6 +83,6 @@ export interface ScatterLayer {
     cover: (terrain: Terrain, at: Spot["at"]) => number;
     /** The chance that a spot holds an object, 0 to 1, no more than `cover`. */
     density: (terrain: Terrain, spot: Spot) => number;
-    /** What stands at a spot that passed; `roll` is 0 to 1. */
-    place: (terrain: Terrain, spot: Spot, roll: number) => Placement;
+    /** What stands at a spot that passed. */
+    place: (terrain: Terrain, spot: Spot, chance: Chance) => Placement;
 }

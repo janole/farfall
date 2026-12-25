@@ -1,7 +1,8 @@
+import { canopyAt } from "../stands.ts";
 import type { Terrain } from "../terrain.ts";
 import { fieldAt, smoothstep } from "../terrain.ts";
 import type { ScatterLayer, Spot } from "./layers.ts";
-import { canopyAt, woodland } from "./trees.ts";
+import { woodland } from "./trees.ts";
 
 // What covers the ground near the camera on the home planet: patches of grass on grassland and in
 // glades, bilberry under the trees and straw where it is dry. No three.js.
@@ -44,7 +45,7 @@ export const undergrowth: ScatterLayer = {
     foundOn: ({ kind }) => kind === "earth",
     cover,
     density,
-    place: (terrain, spot, roll) =>
+    place: (terrain, spot, { roll, tint }) =>
     {
         const { temperature = 0, moisture = 0 } = spot.biome ?? {};
         const shaded = spot.biome ? woodland(spot.biome) * canopyAt(terrain, spot.at) : 0;
@@ -55,6 +56,7 @@ export const undergrowth: ScatterLayer = {
             sunk: 0,
             lean: 1,
             frost: smoothstep(0.26, 0.14, temperature),
+            tint,
         };
     },
 };

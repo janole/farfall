@@ -62,11 +62,12 @@ export const rocks: ScatterLayer = {
     foundOn: ({ kind }) => kind !== "gas",
     cover,
     density,
-    place: ({ kind }, { steepness, biome }, roll) => ({
+    place: ({ kind }, { steepness, biome }, { roll, tint }) => ({
         shape: Math.floor(roll * shapes),
         size: 1,
         sunk: 0.45 + 0.35 * Math.min(1, steepness),
         lean: 1,
         frost: biome ? 1 - smoothstep(0.05, 0.16, biome.temperature) : kind === "ice" ? 0.8 : 0,
+        tint,
     }),
 };
