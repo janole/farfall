@@ -24,7 +24,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
 - `src/preferences.ts` - pitch, steering, the HUD's mode, size and look and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
-- `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it and the menu lists it.
+- `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it, the menu lists it and the key prompts take their caps from it.
 - `src/view.ts` - the chase and cockpit camera.
 
 ### HUD
@@ -66,6 +66,11 @@ Grouped by feature, so each feature's modules sit together.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
 - `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
+
+#### Key prompts (the `keyPrompts` feature)
+
+- `src/prompts.ts` - which keys are worth naming right now and what each prompt says: the click for the mouse, one for the moment (landing, taking off, following) and the first seconds' flying keys, each until it has been used. No page, so it runs in Node.
+- `src/prompt-list.ts` - shows them as a list in the page under the Menu button, touched only when they change, and reports the room it takes, which the marks' names and arrows keep off.
 
 ### Pause menu
 
