@@ -157,9 +157,6 @@ const roles = {
     hudDanger: 0xff5264,
     hudBright: 0xeafff2,
     hudEdge: 0x02100a,
-    cockpitFrame: 0x14181f,
-    cockpitShade: 0x07090d,
-    cockpitRim: 0x4b5666,
 } as const;
 
 /** A colour's role name. */

@@ -1,6 +1,5 @@
 import { Vector3 } from "three/webgpu";
 
-import { showCockpit } from "./cockpit.ts";
 import { features } from "./features.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
 import { boostMeter, heightAboveGround, isLanded, referenceBody, shipTopSpeed } from "./flight.ts";
@@ -32,7 +31,6 @@ import { createPen } from "./stillpine/hud-pen.ts";
 import { centreDistance, relative } from "./system.ts";
 import { targetBody } from "./target.ts";
 import type { Contact } from "./traffic.ts";
-import { viewMode } from "./view.ts";
 import { ownVitals } from "./vitals.ts";
 
 // The flight HUD, on two 2D canvases over the picture, so the page never lays anything out for it.
@@ -61,8 +59,8 @@ const ladderReach = [190, 260] as const;
 const rungStep = 5;
 /** The radar altimeter shows below this height above the ground, in metres. */
 const radarTop = 1500;
-/** How far the target's edge arrow stays above the window's lower edge, clear of the hint or of the glareshield. */
-const edgeInset = { chase: 100, cockpit: 190 };
+/** How far the target's edge arrow stays above the window's lower edge, clear of the hint. */
+const edgeInset = 100;
 /** With the combat HUD, the edge arrows keep out of the scanner's corner, in HUD units from the lower left. */
 const scannerCorner = { right: 680, top: 220 };
 
@@ -505,7 +503,6 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
 {
     const started = performance.now();
     const size = hudSize(innerWidth, innerHeight, devicePixelRatio);
-    showCockpit(viewMode() === "cockpit" && mode !== "off", size);
     fitOverlay(marks, size);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
     drawMarks(size.unit, ship, throttle, settings, contacts, lock, places);
@@ -552,7 +549,7 @@ function drawFound(places: PlacesView | null, lock: LockView | null, s: number, 
 // Where the edge arrows may go.
 function edgeLimits(): EdgeLimits
 {
-    return { bottom: edgeInset[viewMode()], corner: features.combatHud ? scannerCorner : null };
+    return { bottom: edgeInset, corner: features.combatHud ? scannerCorner : null };
 }
 
 // The combat HUD's parts: the lead on the lock, the scanner and the ship's own state.
