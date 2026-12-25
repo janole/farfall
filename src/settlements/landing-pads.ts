@@ -13,7 +13,7 @@ import { relative, sun } from "../system.ts";
 import type { Body, WorldVec } from "../world.ts";
 import { addBody, removeBody } from "../world.ts";
 import type { PadGround, PadLight } from "./pads.ts";
-import { overPad } from "./pads.ts";
+import { overPad, padRadiiAway } from "./pads.ts";
 import { unit } from "./sites.ts";
 
 // The landing pads round the ship, the `landingPads` feature: their lights, and what happens when
@@ -134,6 +134,15 @@ export function arriveAtPad(position: WorldVec, landed: boolean): string | null
     restingAt = pad.site;
     const isNew = deliver({ site: pad.site, body: planet.name, pad: pad.name, at: Date.now() });
     return `${isNew ? "DELIVERED" : "LANDED"} · ${pad.name.toUpperCase()}`;
+}
+
+/** How far along the ground a world position is from the middle of the nearest pad, in the pad's radii; Infinity without one around. */
+export function nearestPad(position: WorldVec): number
+{
+    if (!near) {return Infinity;}
+    const { planet, pads } = near;
+    const at = relative(planet, position);
+    return Math.min(...pads.map(pad => padRadiiAway(pad, planet.radius, at)));
 }
 
 /** The pads round the ship, nearest first, for the checks. */
