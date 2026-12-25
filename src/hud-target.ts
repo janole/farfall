@@ -1,9 +1,9 @@
 import { Vector3 } from "three/webgpu";
 
 import type { Ship } from "./flight.ts";
-import { fill, stroke, turned, write } from "./hud-pen.ts";
+import type { HudPen } from "./looks.ts";
 import { toScene } from "./origin.ts";
-import type { Role } from "./palette.ts";
+import type { HudRole } from "./palette.ts";
 import { clockTime, closingSpeed, distanceReading, signed, speedReading } from "./readings.ts";
 import { focalLength, viewBearing } from "./renderer.ts";
 import { centreDistance } from "./system.ts";
@@ -37,11 +37,11 @@ function targetLines(pose: Ship, brief: boolean): string[]
 }
 
 /** Writes a mark's lines, the first larger, centred on a height. */
-function writeLines(lines: string[], x: number, y: number, align: CanvasTextAlign, s: number, role: Role = "hudTarget"): void
+function writeLines(pen: HudPen, lines: string[], x: number, y: number, align: CanvasTextAlign, s: number, role: HudRole = "hudTarget"): void
 {
     lines.forEach((line, i) =>
     {
-        write(line, x, y + (i - (lines.length - 1) / 2) * lineHeight * s, { role, size: (i === 0 ? 15 : 13) * s, align });
+        pen.text(line, x, y + (i - (lines.length - 1) / 2) * lineHeight * s, (i === 0 ? 15 : 13) * s, role, { align });
     });
 }
 
@@ -88,28 +88,28 @@ function clearOfSight(lines: string[], left: number, y: number, sight: { x: numb
  * tapes, clear of the ship below it and of the nose mark at `sight`; out past the tapes, under the
  * mark (over it near the bottom), so the lines never cross a tape.
  */
-export function writeBeside(lines: string[], px: number, py: number, half: number, s: number, { bottom }: EdgeLimits, sight: { x: number; y: number } | null, role: Role): Rect
+export function writeBeside(pen: HudPen, lines: string[], px: number, py: number, half: number, s: number, { bottom }: EdgeLimits, sight: { x: number; y: number } | null, role: HudRole): Rect
 {
     if (Math.abs(px) < middle * s)
     {
         const left = px + half + 12 * s;
         const y = clearOfSight(lines, left, py, sight, s);
-        writeLines(lines, left, y, "left", s, role);
+        writeLines(pen, lines, left, y, "left", s, role);
         return linesRect(lines, left, y, s);
     }
     const height = lines.length * lineHeight * s;
     const below = py + half + 10 * s + height < innerHeight / 2 - bottom * s;
     const y = py + (below ? 1 : -1) * (half + 10 * s + height / 2);
-    writeLines(lines, px, y, "center", s, role);
+    writeLines(pen, lines, px, y, "center", s, role);
     const { left, right, ...rows } = linesRect(lines, px, y, s);
     return { left: left - (right - left) / 2, right: right - (right - left) / 2, ...rows };
 }
 
 /** Draws corner brackets in the target's colour. */
-export function drawBrackets(x: number, y: number, half: number, s: number): void
+export function drawBrackets(pen: HudPen, x: number, y: number, half: number, s: number): void
 {
     const corner = half * 0.45;
-    stroke(path =>
+    pen.line(path =>
     {
         for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const)
         {
@@ -117,33 +117,33 @@ export function drawBrackets(x: number, y: number, half: number, s: number): voi
             path.lineTo(x + sx * half, y + sy * half);
             path.lineTo(x + sx * (half - corner), y + sy * half);
         }
-    }, { role: "hudTarget", size: 1.8 * s });
+    }, "hudTarget", 1.8 * s);
 }
 
-function drawBox(x: number, y: number, half: number, lines: string[], s: number): void
+function drawBox(pen: HudPen, x: number, y: number, half: number, lines: string[], s: number): void
 {
-    drawBrackets(x, y, half, s);
+    drawBrackets(pen, x, y, half, s);
     const side = x + half + 190 * s > innerWidth / 2 ? -1 : 1;
-    writeLines(lines, x + side * (half + 12 * s), y, side > 0 ? "left" : "right", s);
+    writeLines(pen, lines, x + side * (half + 12 * s), y, side > 0 ? "left" : "right", s);
 }
 
-function drawArrow(x: number, y: number, angle: number, lines: string[], s: number, role: Role): void
+function drawArrow(pen: HudPen, x: number, y: number, angle: number, lines: string[], s: number, role: HudRole): void
 {
-    turned(x, y, angle, () =>
+    pen.turned(x, y, angle, () =>
     {
-        fill(path =>
+        pen.fill(path =>
         {
             path.moveTo(14 * s, 0);
             path.lineTo(-9 * s, 11 * s);
             path.lineTo(-3 * s, 0);
             path.lineTo(-9 * s, -11 * s);
             path.closePath();
-        }, { role });
+        }, role);
     });
     // On the side away from the edge, so it stays on screen.
     const [across, down] = [Math.cos(angle), Math.sin(angle)];
     const align = across > 0.4 ? "right" : across < -0.4 ? "left" : "center";
-    writeLines(lines, x - across * 22 * s, y - down * (18 * s + lines.length / 2 * lineHeight * s), align, s, role);
+    writeLines(pen, lines, x - across * 22 * s, y - down * (18 * s + lines.length / 2 * lineHeight * s), align, s, role);
 }
 
 /** Where edge arrows may go: how far above the window's lower edge they stay, and a lower left corner they keep out of, in HUD units. */
@@ -153,7 +153,7 @@ export interface EdgeLimits {
 }
 
 /** Draws the target where it is seen from the camera, its edge arrow within the limits. */
-export function drawTarget(pose: Ship, s: number, brief: boolean, edge: EdgeLimits): void
+export function drawTarget(pen: HudPen, pose: Ship, s: number, brief: boolean, edge: EdgeLimits): void
 {
     const target = targetBody();
     const { x, y, ahead } = viewBearing(toScene(target.position, scenePosition));
@@ -163,14 +163,14 @@ export function drawTarget(pose: Ship, s: number, brief: boolean, edge: EdgeLimi
     {
         const distance = centreDistance(target, pose.position);
         const disc = focalLength() * target.radius / Math.sqrt(Math.max(distance * distance - target.radius * target.radius, 1));
-        drawBox(px, py, Math.min(Math.max(disc * 1.1, smallestBox * s), largestBox * s), lines, s);
+        drawBox(pen, px, py, Math.min(Math.max(disc * 1.1, smallestBox * s), largestBox * s), lines, s);
         return;
     }
-    drawEdge(px, py, lines, s, edge, "hudTarget");
+    drawEdge(pen, px, py, lines, s, edge, "hudTarget");
 }
 
 /** Draws an arrow at the window's edge towards a point seen at px, py from the centre (behind the camera included), with lines next to it. */
-export function drawEdge(px: number, py: number, lines: string[], s: number, { bottom, corner }: EdgeLimits, role: Role): void
+export function drawEdge(pen: HudPen, px: number, py: number, lines: string[], s: number, { bottom, corner }: EdgeLimits, role: HudRole): void
 {
     const reachX = innerWidth / 2 - 48 * s;
     const top = innerHeight / 2 - 100 * s;
@@ -185,5 +185,5 @@ export function drawEdge(px: number, py: number, lines: string[], s: number, { b
         if (y >= low - 1) {x = -innerWidth / 2 + corner.right * s;}
         else {y = innerHeight / 2 - corner.top * s;}
     }
-    drawArrow(x, y, Math.atan2(dy, dx), lines, s, role);
+    drawArrow(pen, x, y, Math.atan2(dy, dx), lines, s, role);
 }

@@ -1,6 +1,6 @@
-import { fill, stroke, write } from "./hud-pen.ts";
+import type { HudPart } from "./hud-part.ts";
 import { scannerCentre } from "./hud-scanner.ts";
-import type { Role } from "./palette.ts";
+import type { HudRole } from "./palette.ts";
 import type { OwnVitals } from "./vitals.ts";
 
 // The player's own shields, hull and heat as three bars right of the scanner. Each turns amber at
@@ -10,7 +10,7 @@ import type { OwnVitals } from "./vitals.ts";
 interface Gauge {
     name: string;
     read: (vitals: OwnVitals) => number;
-    role: Role;
+    role: HudRole;
     caution: number;
     critical: number;
     rising: boolean;
@@ -22,15 +22,15 @@ const gauges: readonly Gauge[] = [
     { name: "HEAT", read: v => v.heat, role: "hud", caution: 0.75, critical: 0.9, rising: true },
 ];
 
-// In HUD units: the bars' left end from the scanner's centre, their size and spacing.
+// In HUD units: the names' left end from the scanner's centre, the bars' size and the rows' spacing.
 const barStart = 175;
+/** Where the bars begin, right of their names. */
+const barLeft = 46;
 const barWidth = 130;
 const barHeight = 7;
 const rowSpacing = 24;
 /** How long a gauge blinks after it changes level, in milliseconds. */
 const blinkTime = 900;
-
-const levels = gauges.map(() => ({ level: 0, since: -Infinity }));
 
 function level(gauge: Gauge, share: number): number
 {
@@ -38,26 +38,45 @@ function level(gauge: Gauge, share: number): number
     return share < gauge.critical ? 2 : share < gauge.caution ? 1 : 0;
 }
 
-/** Draws the player's shields, hull and heat. */
-export function drawOwnStatus(vitals: OwnVitals, s: number): void
-{
-    const now = performance.now();
-    const left = -innerWidth / 2 + (scannerCentre.left + barStart) * s;
-    const middle = innerHeight / 2 - scannerCentre.bottom * s;
-    gauges.forEach((gauge, i) =>
+/** The steps a bar moves in, too fine to see. */
+const barSteps = 500;
+
+/** The player's shields, hull and heat. */
+export const statusPart: HudPart = {
+    name: "status",
+    create: () =>
     {
-        const share = Math.max(0, Math.min(1, gauge.read(vitals)));
-        const state = levels[i];
-        if (!state) {return;}
-        const next = level(gauge, share);
-        if (next !== state.level) {Object.assign(state, { level: next, since: now });}
-        const role: Role = state.level === 2 ? "hudDanger" : state.level === 1 ? "hudCaution" : gauge.role;
-        const blink = now - state.since < blinkTime && Math.floor((now - state.since) / 150) % 2 === 1 ? 0.35 : 1;
-        const y = middle + (i - 1) * rowSpacing * s;
-        const bar = left + 46 * s;
-        write(gauge.name, left, y, { role, alpha: blink, size: 13.5 * s });
-        if (share > 0) {fill(path => { path.rect(bar, y - barHeight / 2 * s, barWidth * share * s, barHeight * s); }, { role, alpha: 0.85 * blink });}
-        stroke(path => { path.rect(bar, y - barHeight / 2 * s, barWidth * s, barHeight * s); }, { role, alpha: 0.7 * blink, size: 1.1 * s });
-        write(`${String(Math.round(share * 100))}%`, bar + (barWidth + 8) * s, y, { role, alpha: blink, size: 13.5 * s });
-    });
-}
+        const levels = gauges.map(() => ({ level: 0, since: -Infinity }));
+        let bars: { name: string; role: HudRole; share: number; alpha: number }[] = [];
+        return {
+            origin: ({ height }) => [scannerCentre.left + barStart, height - scannerCentre.bottom],
+            box: [-4, -rowSpacing - 14, barLeft + barWidth + 50, rowSpacing + 14],
+            read: ({ mode, vitals, now }) =>
+            {
+                if (mode === "off") {return undefined;}
+                bars = gauges.map((gauge, i) =>
+                {
+                    const share = Math.max(0, Math.min(1, gauge.read(vitals)));
+                    const next = level(gauge, share);
+                    let state = levels[i];
+                    if (state?.level !== next) {levels[i] = state = { level: next, since: now };}
+                    const role = next === 2 ? "hudDanger" : next === 1 ? "hudCaution" : gauge.role;
+                    const blink = now - state.since < blinkTime && Math.floor((now - state.since) / 150) % 2 === 1;
+                    return { name: gauge.name, role, share: Math.round(share * barSteps) / barSteps, alpha: blink ? 0.35 : 1 };
+                });
+                return JSON.stringify(bars);
+            },
+            draw: pen =>
+            {
+                bars.forEach(({ name, role, share, alpha }, i) =>
+                {
+                    const y = (i - 1) * rowSpacing;
+                    pen.text(name, 0, y, 13.5, role, { align: "left", alpha });
+                    if (share > 0) {pen.fill(path => { path.rect(barLeft, y - barHeight / 2, barWidth * share, barHeight); }, role, 0.85 * alpha);}
+                    pen.line(path => { path.rect(barLeft, y - barHeight / 2, barWidth, barHeight); }, role, 1.1, { alpha: 0.7 * alpha });
+                    pen.text(`${String(Math.round(share * 100))}%`, barLeft + barWidth + 8, y, 13.5, role, { align: "left", alpha });
+                });
+            },
+        };
+    },
+};

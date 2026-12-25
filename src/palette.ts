@@ -165,6 +165,9 @@ const roles = {
 /** A colour's role name. */
 export type Role = keyof typeof roles;
 
+/** The roles the HUD draws with, which a look of the HUD gives values. */
+export type HudRole = Extract<Role, `hud${string}`>;
+
 /** The colour for a role, as a 0xRRGGBB number. */
 export function color(role: Role): number
 {

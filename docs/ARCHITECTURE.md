@@ -29,9 +29,15 @@ Grouped by feature, so each feature's modules sit together.
 
 ### HUD
 
-- `src/hud.ts` - the flight HUD: horizon and pitch ladder, nose and velocity marks, heading, speed and altitude tapes, throttle, radar altimeter and flight state; its own keys and short notices.
+- `src/hud.ts` - the flight HUD on two canvases: marks in the world (horizon and pitch ladder, nose and velocity) and, still with them, the heading, speed and altitude tapes, throttle, radar altimeter and flight state, wiped every frame; and the list of parts on the second one. Its own keys and short notices, and its times for the checks.
+- `src/hud-part.ts` - the seam for instruments with a fixed place: where a part sits, the box it stays in, what it reads and how it draws that.
+- `src/hud-layer.ts` - the parts' canvas: places each one and redraws it only when what it shows, its place or the look has changed. No page, so it runs in Node.
+- `src/hud-notice.ts` - the part that shows a short notice, also with the HUD off.
+- `src/looks.ts` - the HUD's look as data: a colour for every HUD role, lettering and line ends; loads a look's typeface once there is one.
+- `src/hud-overlay.ts` - finds the canvases over the picture and fits them to the window.
+- `src/frame-times.ts` - mean and slowest main-thread times per frame, for `farfall.hudState()`. Runs in Node.
 - `src/hud-modes.ts` - the full, minimal and off modes. No DOM, so it runs in Node.
-- `src/hud-pen.ts` - the HUD's 2D canvas and its lines and text with a dark edge.
+- `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text and figures with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
 - `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not; and what every mark shares: its brackets, its edge arrow and where its lines go.
 - `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
@@ -39,7 +45,7 @@ Grouped by feature, so each feature's modules sit together.
 #### Combat HUD (the `combatHud` feature)
 
 - `src/hud-scanner.ts` - the 3D scanner in the lower left corner: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring with its name.
-- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels.
+- `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, a part of its own, amber and red at their caution and critical levels.
 - `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
 - `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
@@ -95,7 +101,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the HUD's colours.
 
 ### From Stillpine
 
-- `src/stillpine/` - trees, forest floor, water and the pause menu's shell made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
+- `src/stillpine/` - trees, forest floor, water, the pause menu's shell and the HUD's pen made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
 
 ### Scatter (the `scatter` feature)
 
