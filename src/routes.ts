@@ -1,7 +1,7 @@
-import { Vector3 } from "three/webgpu";
+import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import type { Planet } from "./system.ts";
-import { desert, home, moon } from "./system.ts";
+import { desert, home, moon, sun } from "./system.ts";
 
 // Circles and narrow return loops share one clock. A route has no state to catch up
 // when it comes back into range.
@@ -9,10 +9,10 @@ const turn = Math.PI * 2;
 const north = new Vector3(0, 1, 0);
 
 /** What flies a route. */
-export type TrafficKind = "Satellite" | "Relay" | "Freighter" | "Aircraft";
+export type TrafficKind = "Satellite" | "Relay" | "Freighter" | "Aircraft" | "Drone";
 
 /** Each kind's size across, in metres, for HUD marks and keeping clear of it. */
-export const trafficSpans: Readonly<Record<TrafficKind, number>> = { Aircraft: 12, Freighter: 280, Satellite: 208, Relay: 520 };
+export const trafficSpans: Readonly<Record<TrafficKind, number>> = { Aircraft: 12, Freighter: 280, Satellite: 208, Relay: 520, Drone: 13 };
 
 /** The two axes include their radii in metres; `id` is the route's place in the timetable, the same on every visit. */
 export interface Route {
@@ -107,6 +107,37 @@ export function sampleRoute(route: Route, seconds: number, position: Vector3, he
     heading?.copy(route.b).multiplyScalar(x).addScaledVector(route.a, -y).normalize();
 }
 
+const axes = new Matrix4();
+const origin = new Vector3();
+const facing = new Vector3();
+const top = new Vector3();
+const backwards = new Vector3(0, 0, 1);
+const roll = new Quaternion();
+
+/** How steeply a contact on a round course banks into its turn, in radians. */
+function turnBank({ rate, a }: Route): number
+{
+    return Math.atan(rate ** 2 * a.length() / home.gravity);
+}
+
+/** Samples a world position at a scene time and how the contact is turned there. */
+export function samplePose(route: Route, seconds: number, position: Vector3, orientation: Quaternion): void
+{
+    const { kind, a, b } = route;
+    sampleRoute(route, seconds, position, facing);
+    if (kind === "Aircraft") {top.subVectors(position, home.position).normalize();}
+    else if (kind === "Freighter") {top.crossVectors(a, b).normalize();}
+    else if (kind === "Drone") {top.crossVectors(b, a).normalize();}
+    else
+    {
+        // Solar panels face the sun.
+        top.subVectors(sun.position, position).normalize();
+        facing.projectOnPlane(top);
+    }
+    orientation.setFromRotationMatrix(axes.lookAt(origin, facing, top));
+    if (kind === "Aircraft" || kind === "Drone") {orientation.multiply(roll.setFromAxisAngle(backwards, -turnBank(route)));}
+}
+
 /** A route's state at a moment: world position, velocity and acceleration, and a local frame of unit vectors. */
 export interface RouteMotion {
     position: Vector3;
@@ -129,7 +160,7 @@ const unitB = new Vector3();
 // The frame's forward is the velocity plus a tenth of the route's top speed along the same turn on a
 // round circle. On circles that is the velocity's direction; on a freighter's narrow loop it keeps
 // the frame from flipping round in a split second at each end, turning it over a few seconds instead.
-/** Samples a route's motion and frame at a scene time. Up is away from Home, or for a freighter the normal of its loop. */
+/** Samples a route's motion and frame at a scene time. Up is away from Home, or for a freighter or drone the normal of its loop. */
 export function sampleMotion(route: Route, seconds: number, motion: RouteMotion): RouteMotion
 {
     const { centre, a, b, rate } = route;
@@ -144,6 +175,7 @@ export function sampleMotion(route: Route, seconds: number, motion: RouteMotion)
     unitB.copy(b).normalize();
     motion.forward.copy(unitB).multiplyScalar(x * steady).addScaledVector(unitA, -y * steady).add(motion.velocity).normalize();
     if (route.kind === "Freighter") {motion.up.crossVectors(a, b);}
+    else if (route.kind === "Drone") {motion.up.crossVectors(b, a);}
     else {motion.up.subVectors(motion.position, home.position);}
     motion.up.addScaledVector(motion.forward, -motion.up.dot(motion.forward) / motion.forward.lengthSq()).normalize();
     motion.right.crossVectors(motion.forward, motion.up);

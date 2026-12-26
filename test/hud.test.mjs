@@ -67,7 +67,7 @@ const homeWay = { space: 150_000, air: 60_000, clouds: 2200 };
 const climbing = height => ({ kind: "climb", shown: 1, height, way: homeWay, steps: [["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000], ["Space", 150_000]].map(([name, at]) => tripStep(name, at, height >= at, 0.1)) });
 const landing = height => ({ kind: "landing", shown: 1, height, way: homeWay, steps: [["Approach", 1500], ["Clouds", 2200], ["Max-Q", 20_000], ["Edge of the air", 60_000]].map(([name, at]) => tripStep(name, at, height <= at, 0.1)) });
 const moonClimb = height => ({ kind: "climb", shown: 1, height, way: { space: 42_500, air: null, clouds: null }, steps: [tripStep("Space", 42_500, height >= 42_500)] });
-const quiet = { mode: "full", now: 10_000, flight, scanner, ground: null, trip: noTrip, calm: false, sweep: 1, vitals, notice: { text: "", at: -Infinity } };
+const quiet = { mode: "full", now: 10_000, flight, scanner, ground: null, trip: noTrip, calm: false, sweep: 1, vitals, weapons: { gun: "laser", overheated: false, missiles: 6, flares: 4, seeker: 0 }, notice: { text: "", at: -Infinity } };
 /** The ground map 1500 m up, with a town flown to at a place in metres from the ship, and settlements all round it. */
 const frame = layFrame({ x: 1, y: 0.2, z: 0.1 }, [0, 1, 0], 200_000);
 const groundAt = (x = 1000, y = 2000, changes = {}) =>
@@ -164,8 +164,9 @@ test("in every look the full HUD shows every instrument, the minimal one two num
         };
         const columns = { green: ["throttle", "radar"], hologram: ["throttle"] }[name] ?? [];
         const lines = { green: ["state", "climb", "body"], hologram: ["limit", "state", "climb", "body"] }[name] ?? ["state", "climb"];
-        assert.deepEqual(visible({}), ["heading", "speed", "altitude", ...columns, ...lines, "scanner", "status"], name);
-        assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status"], name);
+        assert.deepEqual(visible({}), ["heading", "speed", "altitude", ...columns, ...lines, "scanner", "status", "weapons"], name);
+        assert.deepEqual(visible({ mode: "minimal" }), ["readouts", "scanner", "status", "weapons"], name);
+        assert.ok(!visible({ weapons: null }).includes("weapons"), name);
         assert.deepEqual(visible({ mode: "off" }), [], name);
         const space = visible({ flight: { ...flight, near: 0, height: 2e6 } });
         assert.ok(!space.includes("heading") && !space.includes("radar"), name);
@@ -311,6 +312,7 @@ const extremes = [
     ].map(change => ({ flight: { ...flight, ...change } })),
     ...trips.map(trip => ({ trip: { trip, word: { text: "Touchdown", age: 1 } } })),
     ...[{ shield: 0, hull: 0.2, heat: 0.95 }, { shield: 0.2, hull: 0.4, heat: 0.8 }].map(low => ({ vitals: low })),
+    { weapons: { gun: "cannon", overheated: false, missiles: 0, flares: 0, seeker: 1 } }, { weapons: { gun: "cannon", overheated: true, missiles: 3, flares: 1, seeker: 0 } },
     { sweep: 0.5 },
     ...Array.from({ length: 24 }, (_, i) => i * Math.PI / 12).flatMap(turn => [[1000, 2000], [0, 5700], [0, 30_000]].map(([x, y]) => ({ ground: groundAt(x, y, { turn, north: { turn: turn * 1.5, sure: 1 }, shown: 6000 }) }))),
 ];

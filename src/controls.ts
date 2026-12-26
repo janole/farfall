@@ -1,14 +1,14 @@
 import { bankTuning } from "./bank.ts";
 import type { FlightInput } from "./flight.ts";
 import type { PilotIntent } from "./follow.ts";
-import { actionKeys, padActions } from "./key-table.ts";
+import { actionKeys, armedPadActions, padActions } from "./key-table.ts";
 import { capture } from "./stillpine/pointer-lock.ts";
 import type { WalkInput } from "./stillpine/walker.ts";
 
 // Keyboard, mouse and gamepad onto one set of flight axes. The mouse, with pointer lock, deflects
 // a virtual stick that springs back to the centre when the mouse stops, so it commands a turn rate
 // like a real stick; the arrow keys stand in for it without a mouse. In the
-// plane style, pushing any of them up or forward puts the nose down; otherwise it lifts it. W and S, or the triggers, move a throttle lever that stays where it is left; Shift or a click of the left stick boosts while held. Toggles come
+// plane style, pushing any of them up or forward puts the nose down; otherwise it lifts it. W and S, or the triggers, move a throttle lever that stays where it is left; Shift or a click of the left stick boosts while held. The space bar or the captured mouse's button fires. Toggles come
 // out as a queue of actions, read once per frame; src/key-table.ts says which key asks for which.
 // What the pilot deliberately touched in a frame
 // (stick, keys, fresh mouse movement, throttle, slide) is kept apart from the axes, so automatic
@@ -16,19 +16,21 @@ import type { WalkInput } from "./stillpine/walker.ts";
 // don't count.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}` | "jumpTarget" | "door";
+export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}` | "jumpTarget" | "door" | "gun" | "missile" | "flares" | "drone";
 
 /** What the pilot holds down to fly, by keys or gamepad, as far as the key prompts name it. */
-export type Held = "throttleUp" | "throttleDown" | "rollLeft" | "rollRight" | "rise" | "sink";
+export type Held = "throttleUp" | "throttleDown" | "rollLeft" | "rollRight" | "rise" | "sink" | "fire";
 
 const steerKeys = ["KeyW", "KeyS", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 const translateKeys = ["KeyA", "KeyD", "KeyR", "KeyF"];
 const boostKeys = ["ShiftLeft", "ShiftRight"];
 const flightKeys = new Set([...steerKeys, ...translateKeys, ...boostKeys]);
+const fireKey = "Space";
 
 // Standard-mapping gamepad buttons that act while held.
 /** The left stick's click. */
 const padBoost = 10;
+const padFire = 1;
 const padLB = 4;
 const padRB = 5;
 const padLT = 6;
@@ -58,6 +60,10 @@ let intent: PilotIntent = { steer: false, translate: false };
 let padPressed: boolean[] = [];
 let padUsed = false;
 let heldNow: Held[] = [];
+/** Whether the left mouse button is held since a press with the mouse already captured, so the capturing click doesn't fire. */
+let mouseFire = false;
+/** How far the wheel has turned towards the next switch of guns, in pixels. */
+let wheel = 0;
 
 function clamp(v: number): number
 {
@@ -81,6 +87,34 @@ export function firstPad(): Gamepad | null
     return navigator.getGamepads().find(pad => pad?.connected) ?? null;
 }
 
+/** What the captured mouse's other buttons ask for. */
+const mouseActions: Partial<Record<number, Action>> = { 1: "flares", 2: "missile" };
+/** How far the wheel turns for one switch, in pixels. */
+const wheelStep = 60;
+
+// The captured mouse's buttons and wheel are the weapons'.
+function startMouseButtons(canvas: HTMLCanvasElement): void
+{
+    canvas.addEventListener("mousedown", event =>
+    {
+        if (document.pointerLockElement !== canvas) {return;}
+        event.preventDefault();
+        if (event.button === 0) {mouseFire = true;}
+        const action = mouseActions[event.button];
+        if (action) {actions.push(action);}
+    });
+    window.addEventListener("mouseup", event => { if (event.button === 0) {mouseFire = false;} });
+    canvas.addEventListener("contextmenu", event => { event.preventDefault(); });
+    canvas.addEventListener("wheel", event =>
+    {
+        if (document.pointerLockElement !== canvas) {return;}
+        wheel = Math.sign(event.deltaY) === Math.sign(wheel) ? wheel + event.deltaY : event.deltaY;
+        if (Math.abs(wheel) < wheelStep) {return;}
+        wheel = 0;
+        actions.push("gun");
+    }, { passive: true });
+}
+
 /** Starts listening to the keyboard and mouse; clicking the canvas captures the mouse. */
 export function startControls(canvas: HTMLCanvasElement): void
 {
@@ -88,13 +122,19 @@ export function startControls(canvas: HTMLCanvasElement): void
     {
         const action = actionKeys.get(event.code);
         if (action && !event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey) {actions.push(action);}
-        if (!flightKeys.has(event.code)) {return;}
+        // A focused button keeps its own space bar.
+        if (event.code === fireKey ? (event.target as Element | null)?.tagName === "BUTTON" : !flightKeys.has(event.code)) {return;}
         event.preventDefault();
         // A key still down from before the menu or another window counts again only once pressed anew.
         if (!event.repeat) {held.add(event.code);}
     });
     window.addEventListener("keyup", event => held.delete(event.code));
-    window.addEventListener("blur", () => { held.clear(); });
+    window.addEventListener("blur", () =>
+    {
+        held.clear();
+        mouseFire = false;
+    });
+    startMouseButtons(canvas);
     canvas.addEventListener("click", () => { void capture(canvas); });
     document.addEventListener("mousemove", event =>
     {
@@ -160,6 +200,7 @@ export function centreMouse(): void
 export function releaseControls(): void
 {
     held.clear();
+    mouseFire = false;
     actions.length = 0;
     centreMouse();
     mouseMoved = 0;
@@ -217,15 +258,15 @@ function readIntent(axes: readonly number[], buttons: readonly GamepadButton[]):
     };
 }
 
-/** Reads every device into one flight input; call once per frame with the frame's duration, how much left/right banks the ship, from 0 to 1, and whether up puts the nose down, as in a plane. */
-export function readInput(dt: number, banking: number, planePitch: boolean): FlightInput
+/** Reads every device into one flight input; call once per frame with the frame's duration, how much left/right banks the ship, from 0 to 1, whether up puts the nose down, as in a plane, and whether the weapons are at hand, which some gamepad buttons are for then. */
+export function readInput(dt: number, banking: number, planePitch: boolean, armed = false): FlightInput
 {
     const pad = firstPad();
     const axes = pad?.axes ?? [];
     const buttons = pad?.buttons ?? [];
     const button = (i: number): number => buttons[i]?.value ?? 0;
     const pressed = buttons.map(b => b.pressed);
-    for (const [i, action] of padActions)
+    for (const [i, action] of armed ? armedPadActions : padActions)
     {
         if (pressed[i] && !padPressed[i]) {actions.push(action);}
     }
@@ -245,8 +286,9 @@ export function readInput(dt: number, banking: number, planePitch: boolean): Fli
         lift: clamp(key("KeyR") - key("KeyF") - padAxis(axes[1])),
         throttle: lever,
         boost: boostKeys.some(code => held.has(code)) || buttons[padBoost]?.pressed === true,
+        fire: key(fireKey) > 0 || (mouseFire && mouseCaptured()) || (armed && buttons[padFire]?.pressed === true),
     };
-    heldNow = [...heldWay(push, "throttleUp", "throttleDown"), ...heldWay(input.roll, "rollRight", "rollLeft"), ...heldWay(input.lift, "rise", "sink")];
+    heldNow = [...input.fire ? ["fire" as const] : [], ...heldWay(push, "throttleUp", "throttleDown"), ...heldWay(input.roll, "rollRight", "rollLeft"), ...heldWay(input.lift, "rise", "sink")];
     mouseStick.x *= Math.exp(-dt / (mouseReturn + (bankTuning.mouseReturn - mouseReturn) * banking));
     mouseStick.y *= Math.exp(-dt / mouseReturn);
     return input;

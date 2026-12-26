@@ -14,6 +14,7 @@ import { blendStatus, rallyStatus, statusPart } from "./hud-status.ts";
 import { altitudePart, speedPart } from "./hud-tapes.ts";
 import type { ArcPlace } from "./hud-trip.ts";
 import { arcAtTop, tripPart, tripShade, tripWordPart } from "./hud-trip.ts";
+import { weaponsPart } from "./hud-weapons.ts";
 import { looks } from "./looks.ts";
 import type { LookName } from "./palette.ts";
 
@@ -34,6 +35,9 @@ function mapOf(name: LookName): Instruments
     return features.groundMap ? mapParts(looks[name]) : { backdrop: [], parts: [] };
 }
 
+/** The weapons, the same in every look. */
+const armament: readonly HudPart[] = features.combat ? [weaponsPart] : [];
+
 /** The new looks' instruments: their own for the flight and the ship's state, the rest shared, with the arc of a trip at its place. */
 function dressed(name: LookName, flight: Instruments, status: Instruments, arc: ArcPlace = arcAtTop): Instruments
 {
@@ -41,7 +45,7 @@ function dressed(name: LookName, flight: Instruments, status: Instruments, arc: 
     const map = mapOf(name);
     return {
         backdrop: [...flight.backdrop, ...features.combatHud ? [...scanner.backdrop, ...status.backdrop] : [], ...map.backdrop, tripShade(arc)],
-        parts: [...flight.parts, ...features.combatHud ? [...scanner.parts, ...status.parts] : [], ...map.parts, tripPart(arc), tripWordPart, noticePart(arc)],
+        parts: [...flight.parts, ...features.combatHud ? [...scanner.parts, ...status.parts] : [], ...armament, ...map.parts, tripPart(arc), tripWordPart, noticePart(arc)],
     };
 }
 
@@ -55,6 +59,7 @@ export const instruments: Readonly<Record<LookName, Instruments>> = {
         parts: [
             headingPart, speedPart, altitudePart, throttlePart, radarPart, statePart, climbPart, bodyPart, readoutsPart,
             ...features.combatHud ? [...scannerParts(looks.green, false).parts, statusPart] : [],
+            ...armament,
             ...mapOf("green").parts,
             tripPart(arcAtTop), tripWordPart, noticePart(arcAtTop),
         ],

@@ -1,3 +1,4 @@
+import type { WeaponsView } from "./combat/combat.ts";
 import type { FlightReadings } from "./hud-flight.ts";
 import type { GroundView } from "./hud-map.ts";
 import type { HudMode } from "./hud-modes.ts";
@@ -25,6 +26,8 @@ export interface HudFrame {
     /** The ground below for the map, or null while there is none to show. */
     ground: GroundView | null;
     vitals: Readonly<OwnVitals>;
+    /** The ship's weapons, or null where they don't work. */
+    weapons: WeaponsView | null;
     /** The climb to space or landing the ship is on. */
     trip: TripView;
     /** Whether the player asked for less motion. */

@@ -1,6 +1,6 @@
 import { diffuseColor, Fn, materialColor, materialEnvIntensity, mix, normalView, positionViewDirection, renderGroup, smoothstep, uniform, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
-import { Color, MathUtils, MeshStandardNodeMaterial, SpotLight, Vector3 } from "three/webgpu";
+import { Color, Group, MathUtils, MeshStandardNodeMaterial, SpotLight, Vector3 } from "three/webgpu";
 
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
@@ -28,10 +28,18 @@ let lastAir = false;
  * A soft forward light on the flown ship, lit only where the sun is down. It falls off with
  * distance, so it shows on the ground in low flight and barely on traffic a few hundred metres off.
  */
-export const headlight = new SpotLight(color("sunlight"), 0, 3000, 0.5, 1, 2);
+const headlight = new SpotLight(color("sunlight"), 0, 3000, 0.5, 1, 2);
 headlight.position.set(0, 0, -5);
 headlight.target.position.set(0, 0, -100);
 const headlightPower = 8000;
+/** Carries the headlight at the ship's pose, but not in the ship's model: hiding a light with it would have every material compiled anew. */
+export const headlightMount = new Group().add(headlight, headlight.target);
+
+/** Turns the headlight off, as with the ship destroyed, or on again. */
+export function switchHeadlight(on: boolean): void
+{
+    headlight.color.set(on ? color("sunlight") : 0);
+}
 
 /** What the hull mirrors by kind of body: the ground below and the sky by day. */
 const reflected: Record<SurfaceKind, { below: Role; above: Role }> = {

@@ -6,7 +6,7 @@ import { createPrompts, promptParts } from "../src/prompts.ts";
 
 // Which key prompts show when, and that each names the key and the gamepad button that does it.
 
-const flying = { mode: "full", captured: true, onPad: false, flying: false, used: [], landed: false, approach: null, lock: "none", step: 0.1 };
+const flying = { mode: "full", captured: true, onPad: false, flying: false, used: [], landed: false, approach: null, lock: "none", armed: false, threatened: false, step: 0.1 };
 const over = { away: 0.5, height: 60, drift: 5 };
 
 /** One visit: call it with what changes from flying along and for how many seconds. */
@@ -130,6 +130,17 @@ test("a lock asks to follow, following to fly alongside, each until used", () =>
     assert.deepEqual(run({ lock: "lock" }), []);
 });
 
+test("in a fight: fire at a lock, flares when a missile comes, and on a gamepad nothing about following", () =>
+{
+    const run = later({ armed: true });
+    assert.deepEqual(run(), []);
+    assert.deepEqual(run({ lock: "lock" }), ["fire"]);
+    assert.deepEqual(run({ lock: "lock", threatened: true, approach: over }), ["flares"]);
+    assert.deepEqual(run({ lock: "lock", used: ["fire"] }), ["follow"]);
+    assert.deepEqual(run({ lock: "lock", onPad: true }), []);
+    assert.deepEqual(run({ threatened: true, used: ["flares"] }), []);
+});
+
 test("the minimal HUD keeps the landing's prompts, and none show without it", () =>
 {
     const states = [[{ approach: over }, "sink"], [{ landed: true }, "takeOff"], [{ lock: "lock" }], [{ lock: "follow" }], [{}]];
@@ -143,8 +154,8 @@ test("the minimal HUD keeps the landing's prompts, and none show without it", ()
 test("each prompt names its keys and its gamepad buttons", () =>
 {
     const caps = onPad => Object.fromEntries(Object.entries(promptParts).map(([id, parts]) => [id, parts.flatMap(({ asks }) => asks.map(ask => capOf(ask, onPad))).join(" ")]));
-    assert.deepEqual(caps(false), { click: "Click", sink: "F", takeOff: "W R", follow: "J", alongside: "U", throttle: "W S X", roll: "Q E" });
-    assert.deepEqual(caps(true), { click: "Click", sink: "Left stick ↓", takeOff: "RT Left stick ↑", follow: "D-pad ↑", alongside: "D-pad ↓", throttle: "RT LT X", roll: "LB RB" });
+    assert.deepEqual(caps(false), { click: "Click", sink: "F", takeOff: "W R", follow: "J", alongside: "U", fire: "Space", flares: "O", throttle: "W S X", roll: "Q E" });
+    assert.deepEqual(caps(true), { click: "Click", sink: "Left stick ↓", takeOff: "RT Left stick ↑", follow: "D-pad ↑", alongside: "D-pad ↓", fire: "B", flares: "D-pad ↓", throttle: "RT LT X", roll: "LB RB" });
 });
 
 test("the controls answer to the keys, buttons and stick the prompts name", async () =>
@@ -162,15 +173,15 @@ test("the controls answer to the keys, buttons and stick the prompts name", asyn
     {
         const { heldControls, padInUse, readInput, startControls } = await import("../src/controls.ts");
         startControls({ addEventListener: () => {} });
-        const read = () =>
+        const read = armed =>
         {
-            readInput(1 / 60, 0, true);
+            readInput(1 / 60, 0, true, armed);
             return heldControls();
         };
         const connect = (axes, ...down) => ({ connected: true, axes, buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: down.includes(i), value: Number(down.includes(i)) })) });
         const held = controlGroups.flatMap(({ controls }) => controls).filter(({ holds = [] }) => holds.length > 0 && !holds.includes("capture"));
-        assert.equal(held.length, 3);
-        for (const { keys, pad: buttons, holds } of held)
+        assert.equal(held.length, 4);
+        for (const { keys, pad: buttons, holds, armed } of held)
         {
             for (const [i, hold] of holds.entries())
             {
@@ -179,7 +190,8 @@ test("the controls answer to the keys, buttons and stick the prompts name", asyn
                 listeners.keyup({ code: keys[i] });
                 if (typeof buttons[i] !== "number") {continue;}
                 pad = connect([0, 0, 0, 0], buttons[i]);
-                assert.deepEqual(read(), [hold]);
+                assert.deepEqual(read(armed), [hold]);
+                if (armed) {assert.deepEqual(read(false), []);}
                 pad = null;
                 assert.deepEqual(read(), []);
             }

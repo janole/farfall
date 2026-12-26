@@ -3,6 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 import { airShare, bankedTurn, bankTuning, smoothstep, wantedBank } from "./bank.ts";
 import type { Drive, Thrusters } from "./drive.ts";
 import { commandThrust, driveTuning, fitThrust, makeBoost, stepBoost, thrusters, topSpeed } from "./drive.ts";
+import { features } from "./features.ts";
 import { horizonShare } from "./readings.ts";
 import type { Planet } from "./system.ts";
 import { centreDistance, chooseReference, groundHeight, home, relative } from "./system.ts";
@@ -19,7 +20,8 @@ import type { WorldVec } from "./world.ts";
 // the ground until throttle or lift take it off again. With flight assist off ("newtonian") the
 // ship keeps its velocity until thrust changes it, while the stick still commands turn rates, flat
 // and without a bank turn, so the nose can swing round while the ship drifts on. Hitting the ground
-// too fast is a bump that stops the ship, never a crash.
+// too fast is a bump that stops the ship; what that costs it is up to combat (src/combat/combat.ts).
+// With combat a fast ship meets the slope it flies into rather than level ground.
 //
 // The drive (src/drive.ts) sets the speed limit and the thrusters: the cruise drive's grow with the
 // height above the ground, the combat drive caps the speed, boosts above the cap and thrusts harder
@@ -61,6 +63,8 @@ export interface FlightInput {
     throttle: number;
     /** Whether the boost is held; only the combat drive boosts. */
     boost?: boolean;
+    /** Whether the trigger is held; the flight model leaves it to combat. */
+    fire?: boolean;
 }
 
 /** What a guidance computer asks of assisted flight for one step, in world terms: the velocity to fly, an acceleration to add on top, the attitude to turn to and how fast that attitude itself turns, in rad/s. */
@@ -117,6 +121,9 @@ const lookAhead = [0.5, 1, 1.5];
 const lookFurthest = 1.5;
 /** Faster than this into the ground is a bump that stops the ship; slower and it slides, in m/s. */
 const bumpSpeed = 6;
+/** Faster than this the slope of the ground counts, measured over this far, in m/s and metres. */
+const slopeSpeed = 12;
+const slopeReach = 8;
 /** How quickly a landed ship turns to sit level on the ground, in seconds. */
 const sitLag = 0.5;
 /** Sideways and vertical target speeds in assisted mode, as a share of the speed limit. */
@@ -126,6 +133,8 @@ let reference: Planet = home;
 let landed = false;
 const boost = makeBoost();
 let boosting = false;
+/** How fast the ship hit the ground in the last step, square to it, in m/s; 0 without a hit. */
+let impact = 0;
 
 /** The boost meter: its charge from 0 to 1 and whether it is cooling down. */
 export function boostMeter(): { charge: number; cooling: boolean; active: boolean }
@@ -137,6 +146,12 @@ export function boostMeter(): { charge: number; cooling: boolean; active: boolea
 export function shipTopSpeed(position: WorldVec, settings: FlightSettings): number
 {
     return topSpeed(heightAboveGround(position), settings.drive ?? "cruise", boosting);
+}
+
+/** How fast the last step ran the ship into the ground, square to its slope, in m/s; 0 when it didn't. */
+export function groundImpact(): number
+{
+    return impact;
 }
 
 /** Whether the ship sits on the ground. */
@@ -200,6 +215,7 @@ const right = new Vector3();
 const shipUp = new Vector3();
 const forward = new Vector3();
 const turnAxis = new Vector3();
+const slope = new Vector3();
 const level = new Quaternion();
 const sitting = new Quaternion();
 const matrix = new Matrix4();
@@ -492,6 +508,7 @@ export function stepShip(ship: Ship, input: FlightInput, settings: FlightSetting
     settleReference(ship.position);
     const assisted = settings.mode === "assisted";
     const guided = assisted ? steer : undefined;
+    impact = 0;
     landed &&= !guided && staysLanded(ship, input, assisted);
     boosting = stepBoost(boost, settings.drive === "combat" && input.boost === true && !guided && !landed, dt);
     if (landed)
@@ -526,15 +543,33 @@ function liftOut(ship: Ship): Vector3 | null
     return up;
 }
 
+/** The unit vector square to the ground at a world position, from its height a few metres around. */
+function slopeAt(position: WorldVec): Vector3
+{
+    const here = groundHeight(reference, position);
+    right.set(up.y, up.z, up.x).cross(up).normalize();
+    forward.crossVectors(up, right);
+    slope.copy(up);
+    for (const way of [right, forward])
+    {
+        ahead.x = position.x + way.x * slopeReach;
+        ahead.y = position.y + way.y * slopeReach;
+        ahead.z = position.z + way.z * slopeReach;
+        slope.addScaledVector(way, (here - groundHeight(reference, ahead)) / slopeReach);
+    }
+    return slope.normalize();
+}
+
 // The ground stops the ship. Slow and idle, it settles there; hard, it bumps to a stop; otherwise it
 // loses its speed into the ground and slides on.
 function touch(ship: Ship, idle: boolean): void
 {
-    const normal = liftOut(ship);
-    if (!normal) {return;}
+    if (!liftOut(ship)) {return;}
+    const normal = features.combat && ship.velocity.length() > slopeSpeed ? slopeAt(ship.position) : up;
     const into = -ship.velocity.dot(normal);
     if (into > bumpSpeed)
     {
+        impact = into;
         ship.velocity.copy(normal).multiplyScalar(0.2 * into);
         ship.spin.set(0, 0, 0);
         ship.turnRate = 0;

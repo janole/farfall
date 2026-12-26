@@ -1,42 +1,58 @@
+import type { Health, Vitals } from "./combat/damage.ts";
+import { mend, ownStrength, strengths, whole } from "./combat/damage.ts";
 import type { TrafficKind } from "./routes.ts";
 
-// Shields, hull and heat as the combat HUD reads them, each a share from 0 to 1. There is no
-// damage yet: the player's shields and hull stay full and contacts are whole, unless a check sets
-// them (window.farfall.setVitals) to show the HUD as it will look in a fight; weapons and damage
-// will write here later. Heat is real already: it climbs with thrust and more with the boost and
-// cools off when the engines rest. No three.js, so it runs in Node.
+// Shields, hull and heat of the player's ship and of the contacts, each a share from 0 to 1: what
+// weapons and collisions (src/combat/) write to and the combat HUD reads. Contacts are whole until
+// something hits them. Heat climbs with thrust, more with the boost and with every shot, and cools
+// off when they rest. No three.js, so it runs in Node.
 
-/** How whole a ship is: shields (null for a hull without any) and hull, 0 to 1. */
-export interface Vitals {
-    shield: number | null;
-    hull: number;
-}
-
-/** The player's own state: shields, hull and the heat of its engines, 0 to 1. */
+/** The player's own state: shields, hull and the heat of its engines and guns, 0 to 1. */
 export interface OwnVitals extends Vitals {
     shield: number;
     heat: number;
 }
 
-/** Which traffic carries shields: freighters, aircraft and the stations in orbit fly without. */
-const shielded: Readonly<Record<TrafficKind, boolean>> = { Satellite: false, Relay: true, Freighter: true, Aircraft: false };
-
 /** Heat at rest, at full thrust and while boosting, and how fast it moves towards them, per second. */
 export const heatTuning = { rest: 0.12, thrust: 0.4, boost: 0.95, rise: 0.35, fall: 0.18 };
 
-const own: OwnVitals = { shield: 1, hull: 1, heat: heatTuning.rest };
-const contacts = new Map<number, Vitals>();
+const own: OwnVitals & Health = { shield: 1, hull: 1, heat: heatTuning.rest, sinceHit: Infinity };
+/** The contacts that have been hit, by their route's id. */
+const contacts = new Map<number, Health>();
 
-/** The player's shields, hull and heat. */
-export function ownVitals(): Readonly<OwnVitals>
+/** The player's shields, hull and heat, for combat to change. */
+export function ownVitals(): OwnVitals & Health
 {
     return own;
+}
+
+/** Makes the player's ship as good as new. */
+export function renewOwn(): void
+{
+    Object.assign(own, whole(ownStrength), { heat: heatTuning.rest });
 }
 
 /** A contact's shields and hull by its route's id and kind. */
 export function contactVitals(id: number, kind: TrafficKind): Readonly<Vitals>
 {
-    return contacts.get(id) ?? { shield: shielded[kind] ? 1 : null, hull: 1 };
+    const { shield, hull } = contacts.get(id) ?? whole(strengths[kind]);
+    return { shield, hull };
+}
+
+/** A contact's condition for a hit to change. */
+export function contactHealth(id: number, kind: TrafficKind): Health
+{
+    const known = contacts.get(id);
+    if (known) {return known;}
+    const health = whole(strengths[kind]);
+    contacts.set(id, health);
+    return health;
+}
+
+/** Forgets what happened to a contact, so it is whole again. */
+export function renewContact(id: number): void
+{
+    contacts.delete(id);
 }
 
 /** Moves the heat towards what the engines make: `thrust` is the throttle's share, 0 to 1. */
@@ -48,17 +64,19 @@ export function stepHeat(vitals: OwnVitals, thrust: number, boosting: boolean, d
     vitals.heat = Math.abs(goal - vitals.heat) <= step ? goal : vitals.heat + Math.sign(goal - vitals.heat) * step;
 }
 
-/** Steps the player's heat by one flight step. */
-export function stepOwnVitals(thrust: number, boosting: boolean, dt: number): void
+/** Steps everyone's shields and the player's heat by one flight step. */
+export function stepVitals(thrust: number, boosting: boolean, dt: number): void
 {
     stepHeat(own, thrust, boosting, dt);
+    mend(own, dt);
+    for (const health of contacts.values()) {mend(health, dt);}
 }
 
-/** Sets the player's or a contact's numbers, for the checks until there is damage; a contact's are cleared with null. */
+/** Sets the player's or a contact's numbers, for the checks; a contact's are cleared with null. */
 export function setVitals(change: { own?: Partial<OwnVitals>; contact?: { id: number; vitals: Vitals | null } }): void
 {
     Object.assign(own, change.own);
     if (!change.contact) {return;}
-    if (change.contact.vitals) {contacts.set(change.contact.id, { ...change.contact.vitals });}
+    if (change.contact.vitals) {contacts.set(change.contact.id, { ...change.contact.vitals, sinceHit: Infinity });}
     else {contacts.delete(change.contact.id);}
 }
