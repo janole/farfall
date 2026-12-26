@@ -47,10 +47,11 @@ export function creditsPanel(): HTMLElement
 {
     return element("div", "credits", [
         element("h2", "", ["Credits"]),
-        element("p", "", [link("Farfall", "https://github.com/janole/farfall"), " is made by janole. Everything in it but its typefaces is made in code: no models, no images."]),
+        element("p", "", [link("Farfall", "https://github.com/janole/farfall"), " is made by janole. Everything in it but its typefaces and the grain of its ground is made in code."]),
         element("p", "", ["Drawn with ", link("three.js", "https://threejs.org"), ", under the MIT License."]),
         element("p", "", ["The trees, the forest floor, the water and this menu come from ", link("Stillpine", "https://github.com/janole/stillpine"), ", a walk through a Finnish forest."]),
         element("p", "", ["The colour of clear water follows ", link("Sierra Water", "https://patch.gg/rehan/sierra-water"), " by rehan, under the MIT License."]),
+        element("p", "", ["The grain of turf, soil, gravel, rock and sand comes from scans by ", link("ambientCG", "https://ambientcg.com"), ", in the public domain under CC0."]),
         element("p", "", ["The HUD and this menu are set in ", link("Saira", "./saira-license.txt"), ", ", link("Barlow", "./barlow-license.txt"), " or ", link("Overpass", "./overpass-license.txt"), ", each under the SIL Open Font License."]),
     ]);
 }

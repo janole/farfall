@@ -1,6 +1,6 @@
-import { float, mix, smoothstep, texture, vec2 } from "three/tsl";
+import { float, int, mix, smoothstep, texture, vec2 } from "three/tsl";
 import type { Node } from "three/webgpu";
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from "three/webgpu";
+import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from "three/webgpu";
 
 import { createRandom } from "./random.ts";
 
@@ -25,16 +25,18 @@ export interface DuffColours {
 export interface Duff {
     colour: Vec3;
     slope: Vec2;
+    /** How it clumps, about -0.5 to 0.5, to fray its edge by. */
+    grain: Float;
 }
 
 /** Makes the floor by place (metres on a plane that lies still), how that changes to the next pixel across and down, wetness, from 0 to 1 and on to 2 for peat, and how thick broad leaves lie, 0 to 1. */
 export function makeDuff(seed: number, colours: DuffColours): (place: Vec2, across: Vec2, down: Vec2, wet: Float, leafy: Float) => Duff
 {
-    const map = duffMap(seed);
-    const fallen = leafMap(seed);
+    // One texture of two layers, as a shader can only read so many.
+    const map = tiled([duffMap(seed), leafMap(seed)]);
     return (place, across, down, wet, leafy) =>
     {
-        const read = (at: Vec2, scale: number, from = map): Node<"vec4"> => texture(from, at.mul(scale)).grad(across.mul(scale), down.mul(scale));
+        const read = (at: Vec2, scale: number, layer = 0): Node<"vec4"> => texture(map, at.mul(scale)).depth(int(layer)).grad(across.mul(scale), down.mul(scale));
         const fine = read(place, 0.56).toVar();
         const coarse = read(place.yx, 0.113).toVar();
         const cushion = read(place, 0.031).toVar();
@@ -44,23 +46,26 @@ export function makeDuff(seed: number, colours: DuffColours): (place: Vec2, acro
         const green = mix(...colours.moss, cushion.b);
         const floor = mix(humus, green, cover).mul(tuft.mul(0.76).add(0.94).max(0.28));
         const needles = fine.a.mul(coarse.g.add(0.35)).mul(cover.mul(-0.55).add(1));
-        const flakes = read(place, 0.41, fallen).toVar();
+        const flakes = read(place, 0.41, 1).toVar();
         // They lie in drifts, and thinner on the moss.
         const lain = flakes.g.mul(leafy).mul(smoothstep(-0.35, 0.25, coarse.b.add(cushion.g).sub(1).sub(cover.mul(0.35))));
         const litter = mix(mix(floor, colours.needles, needles.mul(leafy.mul(-0.7).add(1))), mix(...colours.leaves, flakes.r), lain);
         const peat = colours.peat.mul(coarse.g.add(0.65));
         return {
+            grain: tuft,
             colour: mix(litter, peat, smoothstep(1, 2, wet)),
             slope: vec2(fine.g.add(coarse.b), fine.b.add(coarse.g)).sub(float(1)).mul(0.39),
         };
     };
 }
 
+/** Texels along a side of the maps. */
+const size = 512;
+
 // Leaves of 5 to 9 cm at 2.4 m a tile, one over the other: how light each is, and where any lies.
-function leafMap(seed: number): DataTexture
+function leafMap(seed: number): Uint8Array
 {
     const random = createRandom(seed + 911);
-    const size = 512;
     const pixels = new Uint8Array(size * size * 4);
     for (let i = 0; i < 1500; i++)
     {
@@ -80,14 +85,13 @@ function leafMap(seed: number): DataTexture
             }
         }
     }
-    return tiled(pixels, size);
+    return pixels;
 }
 
 // Mip-filter the grain and slender needles together. Wrap strokes crossing a tile edge.
-function duffMap(seed: number): DataTexture
+function duffMap(seed: number): Uint8Array
 {
     const random = createRandom(seed + 317);
-    const size = 512;
     const pixels = new Uint8Array(size * size * 4);
     for (let i = 0; i < pixels.length; i += 4)
     {
@@ -109,12 +113,14 @@ function duffMap(seed: number): DataTexture
             pixels[4 * (u + v * size) + 3] = tone;
         }
     }
-    return tiled(pixels, size);
+    return pixels;
 }
 
-function tiled(pixels: Uint8Array<ArrayBuffer>, size: number): DataTexture
+function tiled(layers: readonly Uint8Array[]): DataArrayTexture
 {
-    const map = new DataTexture(pixels, size, size);
+    const pixels = new Uint8Array(size * size * 4 * layers.length);
+    layers.forEach((layer, i) => { pixels.set(layer, i * layer.length); });
+    const map = new DataArrayTexture(pixels, size, size, layers.length);
     map.wrapS = map.wrapT = RepeatWrapping;
     map.magFilter = LinearFilter;
     map.minFilter = LinearMipmapLinearFilter;

@@ -96,7 +96,7 @@ Farfall is one browser game in a single root package, not a workspace:
 - **The experience wins over realism.** When they pull apart, choose what
   looks better, runs faster or plays better over what is physically or
   naturally correct, within the hard limits: the frame and GPU budgets,
-  both renderers, everything made in code. Use physical models where they
+  both renderers, everything made in code but for the exceptions below. Use physical models where they
   make things consistent (sky and ground agree, nothing jumps), not for
   their own sake.
 - **A static site, sized for playability.** `pnpm run build` writes a
@@ -112,9 +112,12 @@ Farfall is one browser game in a single root package, not a workspace:
   and checks are ours. No other runtime dependencies (no physics engine)
   without the operator's say.
 - Everything is made in code: no model, image or audio files, no network
-  dependencies. The one exception is the typefaces of the HUD's looks: small
-  subsets in `src/fonts/` under a free licence that ships with them, loaded
-  only for the chosen look, with system fonts until then.
+  dependencies. There are two exceptions. The typefaces of the HUD's looks are
+  small subsets in `src/fonts/` under a free licence that ships with them, loaded
+  only for the chosen look, with system fonts until then. Surfaces may use
+  scans under CC0, kept small and without colour, which comes from the palette:
+  they load after the start, a script in `tools/` rebuilds them, and the
+  game looks complete without them.
 - The canvas fills the window at the display's resolution, capped at two
   device pixels per CSS pixel, or at the player's own lower limit.
 - Only `src/renderer.ts` talks to the GPU and owns the camera's projection.

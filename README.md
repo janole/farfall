@@ -69,4 +69,4 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 
 Farfall is licensed under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE) (FSL-1.1-ALv2). Each release becomes available under Apache 2.0 two years after it is published.
 
-Third-party software: [three.js](https://github.com/mrdoob/three.js), MIT License. Typefaces: [Saira](public/saira-license.txt), [Barlow](public/barlow-license.txt) and [Overpass](public/overpass-license.txt), SIL Open Font License 1.1.
+Third-party software: [three.js](https://github.com/mrdoob/three.js), MIT License. Typefaces: [Saira](public/saira-license.txt), [Barlow](public/barlow-license.txt) and [Overpass](public/overpass-license.txt), SIL Open Font License 1.1. The ground's scanned surfaces (Grass004, Ground067, Gravel022, Rock026 and Ground080) are from [ambientCG](https://ambientcg.com), CC0 1.0.
