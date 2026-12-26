@@ -5,6 +5,7 @@ import type { FlightSettings, Ship } from "./flight.ts";
 import { referenceBody } from "./flight.ts";
 import type { FrameTimes } from "./frame-times.ts";
 import { createFrameTimes } from "./frame-times.ts";
+import { createGroundMap } from "./ground-map.ts";
 import type { EdgeLimits, Rect } from "./hud-callouts.ts";
 import type { FlightReadings } from "./hud-flight.ts";
 import { readFlight, upAt } from "./hud-flight.ts";
@@ -40,8 +41,8 @@ import { ownVitals } from "./vitals.ts";
 // lock and its lead. The instruments, listed per look in src/hud-instruments.ts, are on a canvas over
 // a backdrop, each redrawn only when it changes (src/hud-part.ts has the contract), and the marks'
 // names keep off the boxes they report. Both sway with the ship by a transform, which draws nothing
-// again. This module puts it all together and draws nothing itself. H cycles full, minimal and off,
-// I shows the debug numbers.
+// again, and so does the ground map's picture between them (src/ground-map.ts). This module puts it
+// all together and draws nothing itself. H cycles full, minimal and off, I shows the debug numbers.
 
 /** How far edge arrows stay above the window's lower edge, in HUD units. */
 const edgeInset = 100;
@@ -55,6 +56,8 @@ const pen = createPen<HudRole, Look>(marks, look);
 const mount = overlayElement("#hud-instruments");
 const backdrop = createHudLayer(overlayContext("#hud-backdrop"), instruments[look.name].backdrop, look);
 const layer = createHudLayer(overlayContext("#hud-parts"), instruments[look.name].parts, look);
+/** The ground between the two, for the map. */
+const groundMap = createGroundMap();
 
 function restyle(): void
 {
@@ -151,6 +154,9 @@ export function hudState(): { mode: HudMode; look: LookName; parts: Record<strin
     return { mode, look: look.name, parts: { ...backdrop.state(), ...layer.state() }, ...times.read() };
 }
 
+/** For the checks: what the ground map showed in the last frame, or null. */
+export const groundMapState = groundMap.state;
+
 /** Starts hudState's counts and times afresh. */
 export function resetHudState(): void
 {
@@ -169,8 +175,10 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     const size = hudSize(innerWidth, innerHeight, devicePixelRatio, scale);
     const calm = lessMotion.matches;
     motion.step(ship, time, started, calm);
+    if (mode !== "full") {groundMap.hide();}
+    const ground = mode === "full" ? groundMap.update(ship, flight.height, places, look, size, started) : null;
     const sweep = look.moves && !calm ? motion.sweep() : 1;
-    const frame = { mode, now: started, flight, scanner, vitals: ownVitals(), trip: watchTrip(flight, time), calm, sweep, notice };
+    const frame = { mode, now: started, flight, scanner, ground, vitals: ownVitals(), trip: watchTrip(flight, time), calm, sweep, notice };
     backdrop.update(frame, size);
     layer.update(frame, size);
     moveInstruments(size.unit, sweep);
@@ -231,7 +239,7 @@ function instrumentRects(): Record<string, Rect>
 
 // Where names and edge arrows may go: not over the arc of a trip, and the arrows not into the corner
 // with the scanner and the ship's state.
-function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, prompts: Rect | null, s: number): EdgeLimits
+function edgeLimits({ scanner, status, trip, map }: Partial<Record<string, Rect>>, prompts: Rect | null, s: number): EdgeLimits
 {
     // Where the ship's state is round the middle instead, the arrows stay above it.
     const foot = status && status.left < 0 && status.right > 0 ? status : null;
@@ -239,5 +247,5 @@ function edgeLimits({ scanner, status, trip }: Partial<Record<string, Rect>>, pr
         right: (Math.max(scanner.right, foot ? scanner.right : status.right) + innerWidth / 2) / s + cornerRoom.beside,
         top: (innerHeight / 2 - Math.min(scanner.top, foot ? scanner.top : status.top)) / s + cornerRoom.above,
     };
-    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, foot, prompts };
+    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, feet: [foot, map ?? null].filter(rect => rect !== null), prompts };
 }

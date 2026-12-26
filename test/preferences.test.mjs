@@ -4,11 +4,11 @@ import { test } from "node:test";
 import { hudModes, nextHudMode } from "../src/hud-modes.ts";
 import { loadPreferences, readPreferences, readVisit, savePreferences } from "../src/preferences.ts";
 
-const defaults = { planePitch: true, steering: "plane", hud: "full", hudSize: 100, look: "hologram", pixels: 2 };
+const defaults = { planePitch: true, steering: "plane", hud: "full", hudSize: 100, map: true, look: "hologram", pixels: 2 };
 
 test("stored settings come back as they were", () =>
 {
-    const chosen = { planePitch: false, steering: "classic", hud: "minimal", hudSize: 110, look: "rally", pixels: 1.5 };
+    const chosen = { planePitch: false, steering: "classic", hud: "minimal", hudSize: 110, map: false, look: "rally", pixels: 1.5 };
     assert.deepEqual(readPreferences(JSON.stringify(chosen)), chosen);
 });
 

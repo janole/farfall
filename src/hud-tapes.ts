@@ -17,6 +17,9 @@ const readoutWidth = 88;
 /** The marks move in steps of this many HUD units, too fine to see. */
 const finest = 0.05;
 
+/** What a tape's marks say, kept since setting up a format takes longer than drawing its text. */
+const [grouped, plain] = [new Intl.NumberFormat("en"), new Intl.NumberFormat("en", { useGrouping: false })];
+
 /** Where the tape on a side has its line at mid height, in a window measured in HUD units; what belongs to a tape starts from here. */
 export function tapeOrigin({ width, height }: HudSize, side: -1 | 1): readonly [x: number, y: number]
 {
@@ -97,7 +100,7 @@ function tapePart({ name, label, side, value: valueOf, reading: readingOf, least
                     {
                         const y = place(mark);
                         if (Math.abs(y) < gap + 5) {continue;}
-                        const figures = Number((mark * minor / reading.size).toFixed(3)).toLocaleString("en", { useGrouping: reading.size > 1 });
+                        const figures = (reading.size > 1 ? grouped : plain).format(mark * minor / reading.size || 0);
                         pen.text(figures, side * 18, y, 13, "hud", { align });
                     }
                     pen.text(reading.value, side * (10 + readoutWidth / 2), 1, 19, "hud");

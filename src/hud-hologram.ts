@@ -249,7 +249,7 @@ const throttlePart: HudPart = {
 const under = { x: 372, y: 182, spacing: 21 };
 
 /** The top and the bottom of the box of lines under an arc, counted from 0, `last` not included; those of the next lines begin below it. */
-const rowsBox = (side: Side, first: number, last: number): HudDrawing["box"] => sideBox(side, under.x - 4, 600, under.y + first * under.spacing - 9.5, under.y + last * under.spacing - 12);
+const rowsBox = (side: Side, first: number, last: number, wide = 228): HudDrawing["box"] => sideBox(side, under.x - 4, under.x + wide, under.y + first * under.spacing - 9.5, under.y + last * under.spacing - 12);
 
 /** The speed limit under the left arc, which changes with every climb, apart from the flight's state. */
 const limitPart: HudPart = {
@@ -330,7 +330,8 @@ const bodyPart: HudPart = {
         let row = 0;
         return {
             ...centred,
-            get box() { return rowsBox(1, row, row + 1); },
+            // Only as wide as the names, clear of the ground map.
+            get box() { return rowsBox(1, row, row + 1, 70); },
             read: ({ mode, flight }) =>
             {
                 if (mode !== "full") {return undefined;}

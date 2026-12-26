@@ -1,4 +1,5 @@
 import type { FlightReadings } from "./hud-flight.ts";
+import type { GroundView } from "./hud-map.ts";
 import type { HudMode } from "./hud-modes.ts";
 import type { ScannerView } from "./hud-scanner.ts";
 import type { HudPen } from "./looks.ts";
@@ -21,6 +22,8 @@ export interface HudFrame {
     flight: FlightReadings;
     /** What the scanner has in view. */
     scanner: ScannerView;
+    /** The ground below for the map, or null while there is none to show. */
+    ground: GroundView | null;
     vitals: Readonly<OwnVitals>;
     /** The climb to space or landing the ship is on. */
     trip: TripView;

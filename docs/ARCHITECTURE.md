@@ -24,7 +24,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
-- `src/preferences.ts` - pitch, steering, the HUD's mode, size and look and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
+- `src/preferences.ts` - pitch, steering, the HUD's mode, size, look and map and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
 - `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it, the menu lists it and the key prompts take their caps from it.
 - `src/view.ts` - the chase and cockpit camera.
 
@@ -43,7 +43,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/hud-rally.ts` - the rally sign's own: large figures over flat rulers, states on plates.
 - `src/hud-tapes.ts` - the green look's speed and altitude tapes, and where a window has room for them.
 - `src/hud-columns.ts` - its throttle and the radar altimeter outside the tapes.
-- `src/hud-state.ts` - its lines under the tapes: speed limit, flight state and boost; rate of climb, body and height.
+- `src/hud-state.ts` - its lines under the tapes: speed limit, flight state and boost; rate of climb; body and height.
 - `src/hud-heading.ts` - its heading strip at the top.
 - `src/trip.ts` - when the ship is on a climb to space or a landing, the steps on the way and which it has reached, where the air pressure really peaked, and the moments of liftoff and touchdown. No page, so it runs in Node.
 - `src/hud-trip.ts` - draws that as an arc under the heading, which notices and marks' names make way for, and the words at liftoff and touchdown.
@@ -182,13 +182,17 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 
 ### Map
 
-What a map needs, without drawing anything; nothing runs until a map or `window.farfall.mapSheet()` asks.
+The sheets a map needs, and the ground map on the HUD (the `groundMap` feature), which shows low over a planet with ground. Nothing runs until it asks. `window.farfall.groundMap()` gives the checks what it shows.
 
 - `src/map/frame.ts` - a sheet's flat frame: places at their true distance and direction from its middle and back, how a ship is turned on it, and north, also at the poles. No three.js.
 - `src/map/outlines.ts` - the outlines of water on a grid of depths as closed rings, and lines packed into flat arrays. No three.js.
 - `src/map/sheet.ts` - the ground round a place on a sheet: settlements, landing pads, roads and shores. No three.js.
 - `src/map/map-view.ts` - what a map reads each frame: its sheet, the ship on it and north; asks for the next sheet before the map comes to the edge. No page, so it runs in Node.
-- `src/map/map-worker.ts` - draws up the sheets off the main thread; `src/map/ask.ts` is the main thread's end of it.
+- `src/map/map-worker.ts` - draws up the sheets off the main thread; `src/map/ask.ts` is the main thread's end of it and of the next one.
+- `src/map/paint.ts`, `src/map/paint-worker.ts` - paint a sheet's water and roads as a picture, off the main thread.
+- `src/map/ground-map.ts` - what the ground map decides: how far it reaches, when it shows, which way is up, how far it has moved, when its picture is painted again and which settlements are named. No page, so it runs in Node.
+- `src/ground-map.ts` - the ground map's picture: moves, turns and scales it under the ship by a CSS transform in a round clip, so no frame draws the ground, and has the next one made.
+- `src/hud-map.ts` - what stands upright over it, as instruments: rim, settlements, names, pad, ship, north, range and the arrow to a target beyond the rim.
 
 ### Industry (the `industry` feature)
 

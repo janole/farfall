@@ -20,8 +20,12 @@ import type { SiteKind, SiteState } from "./sites.ts";
 
 /** Something with a name on the ground, as the HUD sees it. */
 export interface PlaceMark {
+    /** The settlement's, also for its landing pad. */
+    id: number;
     name: string;
     kind: SiteKind | "landing pad";
+    /** Relative to the planet's centre, in metres. */
+    centre: WorldVec;
     /** Relative to the camera, in metres. */
     position: Vector3;
     /** From the ship, in metres. */
@@ -128,12 +132,12 @@ export function updatePlaces(ship: Ship): PlacesView | null
     const chosen = near.find(({ id }) => id === picked);
     if (!chosen) {return null;}
 
-    const mark = ({ place: { site, name }, distance }: typeof chosen): PlaceMark => ({ name, kind: site.kind, position: toScene(worldOf(body, site.centre)), distance, radius: site.radius });
+    const mark = ({ place: { site, name }, distance }: typeof chosen): PlaceMark => ({ id: site.id, name, kind: site.kind, centre: site.centre, position: toScene(worldOf(body, site.centre)), distance, radius: site.radius });
     const pad = chosen.distance < chosen.radius + padAsked ? padOf(body, chosen.place) : null;
     const padAway = pad ? gap(pad.position, at) : Infinity;
     return {
         picked: mark(chosen),
-        pad: pad && padAway < padShown ? { name: pad.name, kind: "landing pad", position: toScene(worldOf(body, pad.position)), distance: padAway, radius: pad.radius } : null,
+        pad: pad && padAway < padShown ? { id: chosen.id, name: pad.name, kind: "landing pad", centre: pad.position, position: toScene(worldOf(body, pad.position)), distance: padAway, radius: pad.radius } : null,
         others: near.filter(({ id }) => id !== picked).sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.distance - b.distance).map(mark),
     };
 }
