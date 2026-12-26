@@ -28,6 +28,8 @@ export interface SheetGround {
     reach: number;
     /** The cells along a side of the grid the water is looked for on; what it costs goes by their square. */
     cells: number;
+    /** The ids of settlements that show however small they are for a wide sheet. */
+    always?: readonly number[];
 }
 
 /** A settlement on a sheet, with what ranks its name against others. */
@@ -124,7 +126,7 @@ function waterOn(terrain: Terrain, frame: SheetFrame, { reach, cells }: SheetGro
 /** Draws up the sheet of some ground on a planet. */
 export function mapSheet(terrain: Terrain, ground: SheetGround): MapSheet
 {
-    const { at, reach } = ground;
+    const { at, reach, always = [] } = ground;
     const frame = layFrame(at, terrain.axis, terrain.radius);
     const none = packLines([]);
     const water = waterOn(terrain, frame, ground);
@@ -140,12 +142,13 @@ export function mapSheet(terrain: Terrain, ground: SheetGround): MapSheet
     const largest = siteCells(terrain.kind)[0]?.largest ?? 0;
     const near = settled.map.sitesNear(at, reach + padWithin * largest, reach > wide ? smallestAfar(terrain.kind) : undefined)
         .filter(({ centre, radius }) => angleBetween(frame.middle, unit(centre)) * terrain.radius < reach + padWithin * radius);
+    const small = reach > wide && always.length > 0 ? settled.map.sitesWithIds(at, reach, new Set(always)).filter(({ id }) => near.every(other => other.id !== id)) : [];
     const roads = (rank: RoadRank): Lines => roadsOn(frame, reach, settled.roads?.net.linesNear(frame.middle, reach, rank) ?? []);
     const withPad = settled.pads && reach <= wide ? near.filter(({ radius }) => radius >= padFrom * reach) : [];
     return {
         frame,
         reach,
-        sites: near.map(site => ({ id: site.id, name: siteName(terrain, site), kind: site.kind, state: site.state, radius: site.radius, ...place(unit(site.centre)) })),
+        sites: [...near, ...small].map(site => ({ id: site.id, name: siteName(terrain, site), kind: site.kind, state: site.state, radius: site.radius, ...place(unit(site.centre)) })),
         pads: withPad.map(site =>
         {
             const { middle, radius } = layoutOf(settled, site).pad;

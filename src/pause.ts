@@ -37,8 +37,8 @@ export function dressPage({ name, colours, family, menu }: Look): void
     dataset.look = name;
 }
 
-/** Builds the menu into the page, with the settings page it is given, and starts listening for what opens it. */
-export function startPause(canvas: HTMLCanvasElement, settings: { panel: HTMLElement; refresh: () => void }): Pause
+/** Builds the menu into the page, with the settings page and the map it is given, and starts listening for what opens it. */
+export function startPause(canvas: HTMLCanvasElement, settings: { panel: HTMLElement; refresh: () => void }, map: MenuEntry): Pause
 {
     const page = mainOf();
     const opener = document.querySelector<HTMLButtonElement>("#open-menu");
@@ -53,6 +53,7 @@ export function startPause(canvas: HTMLCanvasElement, settings: { panel: HTMLEle
     let resumeSteering = false;
     const entries: MenuEntry[] = [
         { id: "continue", title: "Continue", act: () => { menu.close(); } },
+        map,
         { id: "settings", title: "Settings", panel: settings.panel, show: settings.refresh },
         { id: "controls", title: "Controls", panel: controlsPanel() },
         { id: "credits", title: "Credits", panel: creditsPanel() },

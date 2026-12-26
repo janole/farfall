@@ -29,6 +29,8 @@ import type { IndustryStats } from "./industry/industry.ts";
 import { industryStats, setIndustry, updateIndustry } from "./industry/industry.ts";
 import { updateLamps } from "./lamps.ts";
 import { looks } from "./looks.ts";
+import type { MenuMapState } from "./menu-map.ts";
+import { createMenuMap } from "./menu-map.ts";
 import type { Setting } from "./menu-settings.ts";
 import { createSettingsPanel } from "./menu-settings.ts";
 import { placeBodies, toScene } from "./origin.ts";
@@ -169,6 +171,8 @@ interface CheckHandle {
     groundMap: () => GroundMapState | null;
     /** Turns the ground map on or off without remembering it. */
     setGroundMap: (on: boolean) => void;
+    /** The map in the pause menu as it is drawn now, or null while it isn't open or has nothing to show yet. */
+    menuMap: () => MenuMapState | null;
     /** The top speed at a height above the ground, in m/s. */
     speedLimit: (height: number) => number;
     /** The target's name, the distance to its ground and the time to arrive above it at full throttle, from the ship. */
@@ -228,6 +232,7 @@ function abovePole(body: Planet, height: number): WorldVec
     return { x: body.position.x, y: body.position.y + body.radius + height, z: body.position.z };
 }
 
+const menuMap = createMenuMap(() => pose, () => looks[hudLook()]);
 const preferences = loadPreferences();
 const settings: FlightSettings = { mode: "assisted", drive: "cruise", steering: preferences.steering, gravity: true, air: true };
 const ship = makeShip(abovePole(home, jumpHeights[4]), noseDown);
@@ -343,10 +348,14 @@ function chooseHud(hud: HudMode): void
 }
 
 /** Dresses the HUD and the menu in a look; resolves once its typeface is in or can't be had. */
-function wearLook(name: LookName): Promise<void>
+async function wearLook(name: LookName): Promise<void>
 {
     dressPage(looks[name]);
-    return setHudLook(name);
+    const worn = setHudLook(name);
+    menuMap.refresh();
+    await worn;
+    // Its texts are measured, so the typeface matters.
+    menuMap.refresh();
 }
 
 function chooseLook(look: LookName): Promise<void>
@@ -583,7 +592,7 @@ const pause = startPause(canvas, createSettingsPanel({
         setPixelLimit(pixels);
         remember({ pixels });
     }),
-}));
+}), menuMap.entry);
 const backendName = backend === "webgpu" ? "WebGPU" : "WebGL 2";
 
 function distance(metres: number): string
@@ -866,6 +875,7 @@ window.farfall = {
     placeShown: () => places,
     groundMap: groundMapState,
     setGroundMap,
+    menuMap: menuMap.state,
     speedLimit,
     target: () => ({ name: targetBody().name, ...targetRange(ship.position) }),
     setTarget,

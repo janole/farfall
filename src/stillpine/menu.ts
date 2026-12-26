@@ -17,6 +17,12 @@ export interface MenuEntry
     panel?: HTMLElement;
     /** Called when the panel comes up, and again whenever something may have changed. */
     show?: () => void;
+    /** Called when the panel goes, for another one or with the menu. */
+    away?: () => void;
+    /** Takes a key while the entry is chosen, wherever the focus is; whether it did. */
+    key?: (event: KeyboardEvent) => boolean;
+    /** Whether the entry is there, asked each time the menu opens; it always is without this. */
+    there?: () => boolean;
     /** For an entry without a panel: what pressing it does. */
     act?: () => void;
 }
@@ -74,15 +80,22 @@ const rowControl = (row: Element): HTMLElement | null => row.querySelector<HTMLE
 export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntry[], chosen: string, hooks: MenuHooks)
 {
     const { svg, point } = ruledArc();
-    const middle = (entries.length - 1) / 2;
-    const buttons = entries.map(({ id, title }, i) =>
+    const buttons = entries.map(({ id, title }) =>
     {
         const made = button(title);
         made.dataset.entry = id;
-        const y = (i - middle) * arc.spacing;
-        made.style.setProperty("--x", (Math.sqrt(arc.radius ** 2 - y ** 2) - arc.radius).toFixed(1));
         return made;
     });
+    const buttonsThere = (): HTMLButtonElement[] => buttons.filter(made => !made.hidden);
+    /** How far down the arc an entry's button hangs from its middle. */
+    const hangs = (made: HTMLButtonElement | undefined, all: readonly HTMLButtonElement[]): number => (all.findIndex(each => each === made) - (all.length - 1) / 2) * arc.spacing;
+    /** Hangs the entries that are there now on the arc. */
+    const hang = (): void =>
+    {
+        entries.forEach(({ there }, i) => { buttons[i]?.toggleAttribute("hidden", there?.() === false); });
+        const all = buttonsThere();
+        for (const made of all) {made.style.setProperty("--x", (Math.sqrt(arc.radius ** 2 - hangs(made, all) ** 2) - arc.radius).toFixed(1));}
+    };
     const list = element("nav", "entries", buttons);
     list.ariaLabel = "Menu";
     list.prepend(svg);
@@ -92,6 +105,8 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
     dialog.append(list, panel, hint("by-key", ["↑ ↓", "choose"], ["Enter", "open"], ["Esc", "back to the game"]), hint("by-pad", ["D-pad", "choose"], ["A", "open"], ["B", "back"]));
 
     let current = entries.find(({ id }) => id === chosen);
+    /** The entry whose panel is up. */
+    let up: MenuEntry | undefined;
     let openedAt = 0;
     let live: HTMLElement | undefined;
     let dragging = false;
@@ -100,6 +115,8 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
     const choose = (entry: MenuEntry): void =>
     {
         current = entry;
+        if (up !== entry) {up?.away?.();}
+        up = entry;
         entries.forEach((each, i) =>
         {
             const made = buttons[i];
@@ -108,7 +125,7 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
             // One stop for Tab, so it goes on to the panel; the arrow keys move along the list.
             made.tabIndex = each === entry ? 0 : -1;
         });
-        point((entries.indexOf(entry) - middle) * arc.spacing);
+        point(hangs(buttons[entries.indexOf(entry)], buttonsThere()));
         panel.hidden = !entry.panel;
         panel.ariaLabel = entry.title;
         panel.replaceChildren(...entry.panel ? [entry.panel] : []);
@@ -139,6 +156,8 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
         openedAt = performance.now();
         hooks.opened();
         dialog.showModal();
+        hang();
+        if (current?.there?.() === false) {current = entries.find(({ id }) => id === chosen);}
         const entry = current ?? entries[0];
         if (entry) {choose(entry);}
         buttons.find(made => made.ariaCurrent === "true")?.focus();
@@ -201,7 +220,7 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
         {
             if (vertical)
             {
-                step(buttons, here, by, true);
+                step(buttonsThere(), here, by, true);
                 const entry = entries[buttons.findIndex(made => made === document.activeElement)];
                 if (entry) {choose(entry);}
             }
@@ -280,6 +299,16 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
         }
         else if (here instanceof HTMLElement && here !== dialog) {here.click();}
     };
+    /** Keeps Tab inside: without this the browser's own toolbar is part of the round. */
+    const onTab = (event: KeyboardEvent): void =>
+    {
+        const all = stops(dialog);
+        const here = document.activeElement ?? dialog;
+        const further = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+        if (here !== dialog && all.some(stop => here.compareDocumentPosition(stop) & further)) {return;}
+        event.preventDefault();
+        (event.shiftKey ? all.at(-1) : all[0])?.focus();
+    };
     const onKey = (event: KeyboardEvent): void =>
     {
         // The game listens on the window; what is pressed in the menu is not for it.
@@ -294,16 +323,10 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
         }
         if (event.key === "Tab")
         {
-            // Without this the browser's own toolbar is part of the round.
-            const all = stops(dialog);
-            const here = document.activeElement ?? dialog;
-            const further = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
-            if (here !== dialog && all.some(stop => here.compareDocumentPosition(stop) & further)) {return;}
-            event.preventDefault();
-            (event.shiftKey ? all.at(-1) : all[0])?.focus();
+            onTab(event);
             return;
         }
-        if (event.key.startsWith("Arrow") && move(event.key)) {event.preventDefault();}
+        if (current?.key?.(event) || event.key.startsWith("Arrow") && move(event.key)) {event.preventDefault();}
     };
     dialog.addEventListener("keydown", onKey);
     // A focused control that goes away leaves the focus on the page, where the game would take the keys.
@@ -317,6 +340,8 @@ export function createMenu(dialog: HTMLDialogElement, entries: readonly MenuEntr
     {
         cover();
         dragging = false;
+        up?.away?.();
+        up = undefined;
         // Pressing Continue is no reason to open there next time.
         if (current?.act) {current = entries.find(({ id }) => id === chosen);}
         hooks.closed();

@@ -79,6 +79,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 
 - `src/pause.ts` - the menu's entries, its dress in the HUD's look, what opens it, and pausing: letting go of the mouse and the controls. A new page is one more entry here.
 - `src/menu-pages.ts` - the controls and the credits.
+- `src/menu-map.ts` - the page with the map of the surroundings (the `menuMap` feature); the rest of it is under [Map](#map).
 - `src/menu-settings.ts` - the settings in tabs for flying, HUD and picture. `src/main.ts` hands in how to read and change each one, the same way its key does.
 - `src/menu-pad.ts` - the gamepad's buttons as presses in the menu, repeating while a direction is held. No DOM, so it runs in Node.
 - `src/stillpine/menu.ts`, `src/stillpine/menu-rows.ts` - the shell (entries, panels, focus, keys) and the rows a page of settings is made of: slider, choice, switch and buttons.
@@ -182,7 +183,7 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 
 ### Map
 
-The sheets a map needs, and the ground map on the HUD (the `groundMap` feature), which shows low over a planet with ground. Nothing runs until it asks. `window.farfall.groundMap()` gives the checks what it shows.
+The sheets a map needs, the ground map on the HUD (the `groundMap` feature), which shows low over a planet with ground, and the map in the pause menu (`menuMap`). Nothing runs until one of them asks. `window.farfall.groundMap()` and `window.farfall.menuMap()` give the checks what they show.
 
 - `src/map/frame.ts` - a sheet's flat frame: places at their true distance and direction from its middle and back, how a ship is turned on it, and north, also at the poles. No three.js.
 - `src/map/outlines.ts` - the outlines of water on a grid of depths as closed rings, and lines packed into flat arrays. No three.js.
@@ -190,9 +191,14 @@ The sheets a map needs, and the ground map on the HUD (the `groundMap` feature),
 - `src/map/map-view.ts` - what a map reads each frame: its sheet, the ship on it and north; asks for the next sheet before the map comes to the edge. No page, so it runs in Node.
 - `src/map/map-worker.ts` - draws up the sheets off the main thread; `src/map/ask.ts` is the main thread's end of it and of the next one.
 - `src/map/paint.ts`, `src/map/paint-worker.ts` - paint a sheet's water and roads as a picture, off the main thread.
+- `src/map/picture.ts` - has a sheet painted in a look's colours at the size a map needs.
+- `src/map/marks.ts` - the shapes of settlements and of the ship on a map.
 - `src/map/ground-map.ts` - what the ground map decides: how far it reaches, when it shows, which way is up, how far it has moved, when its picture is painted again and which settlements are named. No page, so it runs in Node.
 - `src/ground-map.ts` - the ground map's picture: moves, turns and scales it under the ship by a CSS transform in a round clip, so no frame draws the ground, and has the next one made.
 - `src/hud-map.ts` - what stands upright over it, as instruments: rim, settlements, names, pad, ship, north, range and the arrow to a target beyond the rim.
+- `src/map/menu-map.ts` - what the menu's map decides: where it is there, its zoom steps, its scale, how the wheel steps and where names fit. No page, so it runs in Node.
+- `src/map/map-pictures.ts` - the menu's map's sheets and pictures per zoom step while it is open: asks for one at a time and lets another step's picture stand in meanwhile. No page, so it runs in Node.
+- `src/menu-map.ts` - draws the menu's map: the picture in a round clip with settlements, names and ship over it, the legend beside it, and the keys, buttons and wheel that zoom.
 
 ### Industry (the `industry` feature)
 

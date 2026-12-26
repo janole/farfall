@@ -37,7 +37,7 @@ This is the flight test: a placeholder ship starts 2,000 km above a 600 km plane
 | L | D-pad left | Lock the traffic nearest the sight, then the next one in view, then clear |
 | J | D-pad up | Follow the lock (locking first if there is none) / hand back |
 | U | D-pad down | While following: trail behind or fly alongside; A / D and R / F move the place alongside |
-| Esc or the Menu button | Start | Pause, with a menu for the settings and the controls |
+| Esc or the Menu button | Start | Pause, with a menu for a map, the settings and the controls |
 | H | | HUD: full, minimal, off (clean view) |
 | I | | Debug numbers on / off |
 | T | | Move the sun on by 15° (day, sunset, night at the home planet's pole) |
@@ -49,6 +49,8 @@ The cruise drive is for travel: its top speed grows with the height as above. Th
 Traffic (satellites, relays, freighters and aircraft) can be locked: a diamond marks it, or an arrow at the screen's edge. With flight assist on the ship then flies to it and holds station behind it, or alongside it in formation, through its turns. Steering, throttle or zero throttle takes over again with the lock kept, as does sliding or rising while trailing. Contacts faster than the ship may fly there are turned down, and the lock is lost when the contact gets out of range. The combat HUD adds a 3D scanner in the lower left corner (contacts by bearing and range, on stalks to their height above or below the ship), the ship's shields, hull and heat beside it, shield and hull bars over the lock and, within 3 km, a lead pipper where to aim.
 
 Low over the ground, below about 10 km, a map in the lower right corner of the full HUD shows what is round the ship, turned so that its nose points up: seas and lakes (or lava and ice), roads, settlements with the names of a few, the landing pad flown to and north. It reaches four times the ship's height, from 2 to 40 km; a target further away is an arrow on its rim. The menu's HUD settings switch it off.
+
+The pause menu has a larger map, north up, with the ship in the middle and the places you have delivered to ticked off. The wheel, + and − or its two buttons zoom from 10 km out to half the planet's radius, at most 300 km. In space, and over the gas giant, the menu leaves it out.
 
 It runs in a desktop browser and everything in it but its typefaces is made in code. To play locally, run `pnpm install`, then `pnpm run dev`, or `pnpm run build && pnpm run preview` for the built game.
 
