@@ -1,4 +1,4 @@
-import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, fwidth, If, length, mix, positionGeometry, positionView, positionWorld, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
+import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, If, length, mix, positionGeometry, positionView, positionWorld, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
 import type { Mesh, Node, Object3D } from "three/webgpu";
 import { Color, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 
@@ -10,6 +10,7 @@ import { color } from "./palette.ts";
 import { dissolve, valueNoise } from "./pixel-noise.ts";
 import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
 import { sitePlace, siteVector } from "./site-frame.ts";
+import { soilOn } from "./soil.ts";
 import { colourLevel, earthClimate, woods } from "./surface.ts";
 import type { Planet } from "./system.ts";
 import { relative, sun } from "./system.ts";
@@ -42,6 +43,8 @@ const waveBump = [0, 0, 0, 0, 0.025, 0.025, 0.025];
 const tintPerOctave = [0.04, 0.07, 0.12, 0.1, 0.07, 0.05, 0.04];
 /** The finest octaves fold into grain rather than smooth blobs. */
 const grainFrom = 5;
+/** The scans have shape of their own from this octave on, and from further off the broader ones' as well. */
+const scannedFrom = 3;
 /** The octave whose cells hold foam along the shore. */
 const foamOctave = 4;
 
@@ -129,27 +132,29 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const climate = attribute<"vec4">("climate", "vec4");
         const fields = climate.x;
         const up = direction.normalize().toVar();
+        const [right, under] = [dFdx(detail).toVar(), dFdy(detail).toVar()];
         /** The ground a pixel covers, in metres, along its longer side. */
-        const footprint = fwidth(detail).length().max(1e-4).toVar();
+        const footprint = right.abs().add(under.abs()).length().max(1e-4).toVar();
         // Seen at a slant a pixel is long and narrow; going by its mean side keeps far ground sharp.
-        const [across, down] = [length(dFdx(detail)), length(dFdy(detail))];
+        const [across, down] = [length(right), length(under)];
         const mean = sqrt(across.mul(down)).max(across.max(down).mul(0.4)).max(1e-4).toVar();
 
         const warp = attribute<"vec4">("warp", "vec4");
         const below = attribute<"vec2">("water", "vec2");
         const level = below.y;
+        const carried = slopeOf(attribute<"vec3">("normal", "vec3"), up).toVar();
         const here = relief({ up, footprint: mean, fineness, shapeFineness, warp: warp.xyz, eroded: warp.w }, {
             land: traits.x,
             ridge: traits.y,
             climate: traits.z,
             height: level.sub(below.x),
             level,
-            slope: slopeOf(attribute<"vec3">("normal", "vec3"), up),
+            slope: carried,
             tilt: slopeOf(attribute<"vec3">("tilt", "vec3"), up),
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, broad, moisture, bed, flat, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, frozen, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
@@ -158,6 +163,16 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const floor = forestFloor?.({ wooded: wooded.mul(sea.oneMinus()), broad, tint: climate.w.sub(moisture.sub(0.75).mul(0.4)).clamp(0, 1), moisture, footprint, mean, at: positionWorld, detail, ...site });
         if (floor) {colour.assign(mix(colour.mul(floor.crowned), floor.colour, floor.share));}
 
+        // From afar the ground of a forest stands for its crowns.
+        const ground = soil ? soilOn({
+            shares: soil, open: sea.max(frozen).oneMinus().mul(climate.y).mul(floor ? floor.share.oneMinus().mul(wooded.mul(smoothstep(0.1, 0.6, mean)).oneMinus()) : 1),
+            mean, place: detail, across: right, down: under, normal: up.sub(carried),
+        }) : null;
+        if (ground) {colour.mulAssign(ground.light);}
+        // What stands out of the ground sticks out of thin snow, and little of the ground's shape shows through deep snow.
+        const white = features.snowyPeaks && watered ? smoothstep(0.35, 0.65, snow.mul(1.5).sub(0.25).sub(ground ? ground.height.mul(0.6) : 0)).toVar() : null;
+        if (white) {colour.assign(mix(colour, tone("snow").mul(ground ? ground.light.sub(1).mul(0.2).add(1) : 1), white));}
+
         const bump = vec3(0).toVar();
         const tint = float(0).toVar();
         const hue = float(0).toVar();
@@ -165,7 +180,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const foamShown = float(0).toVar();
         cells.forEach((cell, o) =>
         {
-            const shown = smoothstep(2, 8, float(cell).div(footprint)).toVar();
+            const shown = smoothstep(2, 8, float(cell).div(footprint)).mul(ground && o > 0 ? ground.share.mul(o >= scannedFrom ? 1 : smoothstep(cell / 400, cell / 200, mean)).oneMinus() : 1).toVar();
             If(shown.greaterThan(0), () =>
             {
                 const { value, slope } = valueNoise(detail.div(cell), detailPeriod / cell);
@@ -185,17 +200,20 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const sunHeight = dot(up, toSun).toVar();
         const land = colour.mul(clamp(tint.mul(float(1).sub(sea.mul(0.85))).add(1), 0.75, 1.25)).mul(vec3(hue.add(1), 1, float(1).sub(hue))).toVar();
         surfaceGlow.assign(glow ?? vec3(0));
+        const laidOver = float(1).toVar();
         if (cover)
         {
             const laid = cover({ up, rise: direction.length(), footprint: mean, sunHeight, colour: land, sea });
             land.assign(laid.colour);
             bump.mulAssign(laid.smooth.oneMinus());
+            laidOver.assign(laid.smooth.oneMinus());
             surfaceGlow.addAssign(laid.glow);
         }
         // Open water lies flat, whatever the sea floor under it does, and so do frozen seas and lava.
         const slope = here.slope.mul(flat.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).toVar();
         if (floor) {lit.subAssign(floor.slope);}
+        if (ground) {lit.subAssign(ground.slope.sub(up.mul(dot(ground.slope, up))).mul(cover ? laidOver : 1).mul(white ? white.mul(0.7).oneMinus() : 1));}
         lit.assign(lit.normalize());
         const living = alive ? livingWater({
             up, towards: positionWorld.normalize().negate(), depth: water.max(0), bed, slope: here.slope,
