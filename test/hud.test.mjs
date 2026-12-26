@@ -186,6 +186,15 @@ test("flying straight and level draws nothing again in any look, and a climb onl
     }
 });
 
+test("the scanner names the place ahead only while no ground map does", () =>
+{
+    const { show } = setUp(instruments.rally.parts, looks.rally);
+    const named = changes => show(changes).some(([call, text]) => call === "fillText" && text === scanner.place.caption);
+    assert.ok(named({}));
+    assert.ok(!named({ ground: groundAt() }));
+    assert.ok(named({ ground: null }));
+});
+
 test("the ground map shows on the full HUD only, and draws again only for another view", () =>
 {
     for (const name of lookNames)

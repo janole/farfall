@@ -174,7 +174,7 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
             return {
                 origin,
                 box: [-halfWidth - 12, -reach - 12, halfWidth + 12, reach + 12],
-                read: ({ mode, scanner: { contacts, ship, orientation, locked, place: ground } }) =>
+                read: ({ mode, ground: map, scanner: { contacts, ship, orientation, locked, place: ground } }) =>
                 {
                     if (mode === "off") {return undefined;}
                     full = mode === "full";
@@ -185,7 +185,8 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
                     right.set(1, 0, 0).applyQuaternion(orientation);
                     ahead.set(0, 0, -1).applyQuaternion(orientation);
                     up.set(0, 1, 0).applyQuaternion(orientation);
-                    found = ground && { ...place(ground.position, ship), caption: ground.caption };
+                    // The ground map names the place where it lies.
+                    found = ground && { ...place(ground.position, ship), caption: map ? "" : ground.caption };
                     // Behind first, so marks nearer the viewer cover those further off.
                     marks = contacts.map(contact => ({ ...place(contact.position, ship), locked: contact === lockedContact })).sort((a, b) => a.y - b.y);
                     return JSON.stringify([full, scale, found, marks]);
@@ -198,8 +199,8 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
                     {
                         drawPlace(pen, found.x, found.y, found.rise, found.alpha);
                         const under = depth + 24;
-                        if (pen.style().plates) {pen.plate(found.caption, 0, under, caption, "hudTarget");}
-                        else {pen.text(found.caption, 0, under, caption, "hudTarget", { kept: discBelow });}
+                        if (found.caption && pen.style().plates) {pen.plate(found.caption, 0, under, caption, "hudTarget");}
+                        else if (found.caption) {pen.text(found.caption, 0, under, caption, "hudTarget", { kept: discBelow });}
                     }
                     if (!discBelow) {drawOwnMark(pen);}
                     for (const mark of marks) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha);}

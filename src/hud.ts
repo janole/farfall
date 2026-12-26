@@ -185,7 +185,7 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     const plain = hudSize(innerWidth, innerHeight, devicePixelRatio);
     fitOverlay(marks, plain);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
-    if (mode !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts);}
+    if (mode !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts, ground !== null);}
     times.add(performance.now() - started);
 }
 
@@ -208,7 +208,7 @@ function moveInstruments(unit: number, sweep: number): void
     mount.style.opacity = String(shown);
 }
 
-function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, prompts: Rect | null): void
+function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, prompts: Rect | null, mapped: boolean): void
 {
     const full = mode === "full";
     if (flight.near > 0) {drawHorizon(pen, upAt(ship), flight.near * (full ? 0.9 : 0.6), s, full);}
@@ -220,8 +220,9 @@ function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: read
     drawVelocity(pen, ship, s);
     const instruments = instrumentRects();
     const edge = edgeLimits(instruments, prompts, s);
+    // Low enough for the ground map, the way to another planet is of no use yet, only its name and distance.
     // Down at the target there is nothing left to point at: its centre is below the ground.
-    const target = targetBody() !== referenceBody() || flight.near < 1 ? drawTarget(pen, ship, s, !full, edge) : null;
+    const target = targetBody() !== referenceBody() || flight.near < 1 ? drawTarget(pen, ship, s, !full || mapped, edge) : null;
     if (places) {drawPlaces(pen, places, s, full, edge, sight, target, [...Object.values(instruments), ...prompts ? [prompts] : []]);}
     if (!lock) {return;}
     drawLock(pen, lock, s, full, edge, sight);
