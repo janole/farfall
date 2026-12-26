@@ -9,6 +9,10 @@ import { drawFrame, resetCloudHistory } from "./cloud-pass.ts";
 import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { CloudDebug } from "./clouds.ts";
+import type { WeaponsView } from "./combat/combat.ts";
+import { blasts, clearCombat, incoming, isDown, markSpot, order, stepCombat, switchGun, takeEvents, toggleDrone, volley, weapons } from "./combat/combat.ts";
+import type { Vitals } from "./combat/damage.ts";
+import { drawCombat } from "./combat/effects.ts";
 import type { Action } from "./controls.ts";
 import { centreMouse, gamepadName, heldControls, mouseCaptured, padInUse, pilotIntent, readInput, readWalk, releaseControls, setThrottle, startControls, takeActions, takeLook, throttleLever } from "./controls.ts";
 import type { Delivery } from "./deliveries.ts";
@@ -23,6 +27,7 @@ import type { GroundMapState } from "./ground-map.ts";
 import { groundMapOn, setGroundMap } from "./ground-map.ts";
 import { announce, debugShown, drawHud, groundMapState, hudLook, hudMode, hudScale, hudState, resetHudState, restHud, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
 import { upAt } from "./hud-flight.ts";
+import type { IncomingView } from "./hud-incoming.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
 import type { IndustryStats } from "./industry/industry.ts";
@@ -62,7 +67,7 @@ import type { SiteStats } from "./settlements/site-overlay.ts";
 import { setSites, siteStats, updateSites } from "./settlements/site-overlay.ts";
 import type { SiteKind } from "./settlements/sites.ts";
 import { updateShadows } from "./shadows.ts";
-import { headlight, updateShipLight } from "./ship-light.ts";
+import { headlightMount, switchHeadlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
 import { updateSite } from "./site-frame.ts";
@@ -70,6 +75,7 @@ import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, 
 import { loadSoil } from "./soil.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
+import { updateStreaks } from "./streaks.ts";
 import { updateSurroundings } from "./surroundings.ts";
 import type { Planet } from "./system.ts";
 import { chooseReference, groundPoint, home, planets, relative } from "./system.ts";
@@ -78,8 +84,8 @@ import type { Contact } from "./traffic.ts";
 import { updateTraffic } from "./traffic.ts";
 import type { ViewMode } from "./view.ts";
 import { placeView, setView, viewMode } from "./view.ts";
-import type { OwnVitals, Vitals } from "./vitals.ts";
-import { contactVitals, setVitals, stepOwnVitals } from "./vitals.ts";
+import type { OwnVitals } from "./vitals.ts";
+import { contactVitals, setVitals, stepVitals } from "./vitals.ts";
 import { attendShip, onFoot, onFootState, placeWalkView, player, steerWalk, stepOnFoot, useDoor } from "./walking/on-foot.ts";
 import { startWarmUp } from "./warm-up.ts";
 import type { WorldVec } from "./world.ts";
@@ -90,7 +96,8 @@ import { addBody } from "./world.ts";
 // pole with its nose on the planet; 1-5 jump it to set heights over the spot it is above, 6-8 to
 // above Home's, the moon's and the desert planet's north pole, N picks the next target, 9 jumps to it, T moves the sun and K swaps the ship
 // for the next design. L, J and U lock onto traffic, follow it and fly alongside (src/follow.ts);
-// each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's.
+// each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's. The
+// fight (src/combat/combat.ts) steps after the flight model and is drawn from what it says happened.
 // On foot (src/walking/on-foot.ts) the walker steps instead of the ship, which stays as it was left.
 // While the menu is open (src/pause.ts) nothing steps, and frames are drawn only for a moment after
 // the window has changed size or a setting the picture.
@@ -207,8 +214,8 @@ interface CheckHandle {
     finish: () => Promise<void>;
     /** Presses lock, follow or formation as the keys do. */
     press: (action: "lock" | "follow" | "formation") => void;
-    /** The lock: its route's place in the timetable and kind, what it does, its range in metres, the distance to the guidance's station and the speed relative to the contact. */
-    lock: () => { id: number; kind: string; state: FollowState; range: number; error: number | null; drift: number | null; relative: number } | null;
+    /** The lock: its route's place in the timetable and kind, what it does, its place in the world and range in metres, the distance to the guidance's station and the speed relative to the contact. */
+    lock: () => { id: number; kind: string; state: FollowState; position: WorldVec; range: number; error: number | null; drift: number | null; relative: number } | null;
     /** Getting out and walking: gets out or in as the key does, and tells how the walk goes. */
     onFoot: {
         state: () => ReturnType<typeof onFootState>;
@@ -218,6 +225,12 @@ interface CheckHandle {
     };
     /** Sets the player's shields, hull and heat or a contact's shields and hull by route id, so the combat HUD can be seen as in a fight. */
     setVitals: (change: { own?: Partial<OwnVitals>; contact?: { id: number; vitals: Vitals | null } }) => void;
+    /** The fight: the weapons and whether the ship is destroyed, and ways to put many shots in flight and set off explosions ahead for timing them. */
+    combat: {
+        weapons: () => WeaponsView & { down: boolean };
+        volley: (count: number) => void;
+        blasts: (count: number) => void;
+    };
 }
 
 declare global
@@ -251,9 +264,9 @@ const pose = makeShip(ship.position);
 const models = new Map(shipDesignNames.map(name => [name, makeShipModel(name)]));
 let design: ShipDesignName = "kestrel";
 let model = models.get(design) ?? makeShipModel(design);
-scene.add(model.object);
-model.object.add(headlight, headlight.target);
+scene.add(model.object, headlightMount);
 const modelBody = addBody(model.object, ship.position);
+const headlightBody = addBody(headlightMount, ship.position);
 
 function setShipDesign(name: ShipDesignName): void
 {
@@ -263,7 +276,6 @@ function setShipDesign(name: ShipDesignName): void
     design = name;
     model = next;
     scene.add(model.object);
-    model.object.add(headlight, headlight.target);
     modelBody.object = model.object;
 }
 
@@ -283,7 +295,9 @@ function drawnPlayer(): Ship
 function placeShip(dt: number): void
 {
     modelBody.position = pose.position;
+    headlightBody.position = pose.position;
     model.object.quaternion.copy(pose.orientation);
+    headlightMount.quaternion.copy(pose.orientation);
     if (onFoot())
     {
         placeWalkView();
@@ -291,6 +305,8 @@ function placeShip(dt: number): void
     }
     else {placeView(pose, model.object, dt);}
     updateShipLight(referenceBody(), pose.position, atmosphereShown());
+    if (isDown()) {model.object.visible = false;}
+    switchHeadlight(!isDown());
     model.update(throttle, clock.play, toScene(pose.position).length());
 }
 
@@ -302,6 +318,8 @@ function stop(): void
     ship.lean = 0;
     setThrottle(0);
     copyShip(ship, previous);
+    clearCombat();
+    markSpot(ship);
 }
 
 function clearLock(): void
@@ -444,6 +462,7 @@ function toggleDrive(): void
         announce("CRUISE DRIVE");
         return;
     }
+    markSpot(ship);
     if (takeOver()) {handBack();}
     ship.velocity.clampLength(0, shipTopSpeed(ship.position, settings));
     setThrottle(Math.min(throttleLever(), leverFor(ship)));
@@ -497,6 +516,7 @@ function changeOver(change: () => string | null): void
     releaseControls();
     setThrottle(0);
     throttle = 0;
+    clearCombat();
     copyShip(ship, previous);
     copyShip(ship, pose);
     restHud(onFoot());
@@ -514,6 +534,25 @@ function allowedOnFoot(action: Action): boolean
     return action === "sun";
 }
 
+// The weapons' keys; returns whether it took the action. A destroyed ship takes none but jumps.
+function actInFight(action: Action): boolean
+{
+    if (action === "gun") {announce(switchGun());}
+    else if (action === "missile" || action === "flares") {order(action);}
+    else if (action === "drone") {callDrone();}
+    else {return isDown() && !action.startsWith("jump") && !action.startsWith("planet");}
+    return true;
+}
+
+// 0: the drone comes with the combat drive on, as that is what it is for.
+function callDrone(): void
+{
+    if (isDown()) {return;}
+    const { out, notice } = toggleDrone(ship, clock.play - accumulator);
+    if (out && settings.drive !== "combat") {toggleDrive();}
+    announce(notice);
+}
+
 function act(action: Action): void
 {
     if (action === "door")
@@ -523,6 +562,7 @@ function act(action: Action): void
     }
     if (onFoot() && !allowedOnFoot(action)) {return;}
     asked.push(action);
+    if (features.combat && actInFight(action)) {return;}
     if (actOnLock(action)) {return;}
     if (action === "gravity") {settings.gravity = !settings.gravity;}
     else if (action === "air") {settings.air = !settings.air;}
@@ -552,6 +592,20 @@ const lockOffset = new Vector3();
 const shipScene = new Vector3();
 const noIntent = { steer: false, translate: false };
 
+// Puts a destroyed ship back, whole, where it last dropped out.
+function comeBack(spot: Ship): void
+{
+    copyShip(spot, ship);
+    settleReference(ship.position);
+    ship.velocity.set(0, 0, 0);
+    ship.spin.set(0, 0, 0);
+    ship.turnRate = 0;
+    setThrottle(0);
+    copyShip(ship, previous);
+    resetCloudHistory();
+    announce("SHIP RENEWED");
+}
+
 // One fixed step at the scene time the ship's state is at; guidance flies it while engaged.
 function simulate(input: FlightInput, time: number, intent = noIntent): void
 {
@@ -564,9 +618,10 @@ function simulate(input: FlightInput, time: number, intent = noIntent): void
         input.throttle = throttleLever();
     }
     copyShip(ship, previous);
-    stepShip(ship, input, settings, fixedStep, steer);
+    if (!isDown()) {stepShip(ship, input, settings, fixedStep, steer);}
     throttle = steer ? leverFor(ship) : input.throttle;
-    stepOwnVitals(throttle, boostMeter().active, fixedStep);
+    stepVitals(throttle, boostMeter().active, fixedStep);
+    if (features.combat) {stepCombat({ ship, previous, input, settings, time: time + fixedStep, announce, comeBack });}
 }
 
 /** The locked contact for the HUD, seen from the drawn pose at the drawn time. */
@@ -584,7 +639,7 @@ function lockView(time: number): LockView | null
     const closing = -(toward.x * lockVelocity.x + toward.y * lockVelocity.y + toward.z * lockVelocity.z) / Math.max(Math.hypot(toward.x, toward.y, toward.z), 1);
     lockOffset.subVectors(lockPosition, toScene(pose.position, shipScene));
     const vitals = features.combatHud ? contactVitals(route.id, route.kind) : null;
-    return { route, position: lockPosition, distance, span: trafficSpans[route.kind], closing, relative: lockVelocity.length(), state, offset: lockOffset, velocity: lockVelocity, vitals };
+    return { route, position: lockPosition, distance, span: trafficSpans[route.kind], closing, relative: lockVelocity.length(), state, offset: lockOffset, velocity: lockVelocity, vitals, seeker: features.combat ? weapons().seeker : 0 };
 }
 
 startControls(canvas);
@@ -713,6 +768,17 @@ function overPads(): Approach | null
     return { away, height: heightAboveGround(ship.position), drift };
 }
 
+/** The missiles coming for the ship as they are drawn. */
+function incomingViews(): IncomingView[]
+{
+    if (!features.combat) {return [];}
+    return incoming().map(({ position, velocity }) =>
+    {
+        const at = toScene(position, new Vector3()).addScaledVector(velocity, accumulator - fixedStep);
+        return { position: at, distance: at.distanceTo(toScene(pose.position, shipScene)) };
+    });
+}
+
 function updatePrompts(dt: number): void
 {
     const used = [...asked.splice(0), ...heldControls()];
@@ -724,7 +790,7 @@ function updatePrompts(dt: number): void
     }
     const { steer, translate } = pilotIntent();
     const onPad = padInUse();
-    promptList.show(choosePrompts({ mode: hudMode(), captured: mouseCaptured(), onPad, flying: steer || translate, used, landed: isLanded(), approach: overPads(), lock: followState(), step: dt }), onPad);
+    promptList.show(choosePrompts({ mode: hudMode(), captured: mouseCaptured(), onPad, flying: steer || translate, used, landed: isLanded(), approach: overPads(), lock: followState(), armed: features.combat && settings.drive === "combat", threatened: features.combat && incoming().length > 0, step: dt }), onPad);
 }
 
 function draw(dt: number, time: number): void
@@ -735,13 +801,14 @@ function draw(dt: number, time: number): void
     const arrival = arriveAtPad(ship.position, isLanded());
     if (arrival) {announce(arrival);}
     updatePrompts(dt);
-    drawHud(drawn, throttle, settings, contacts, lockView(time), places, time, promptList?.room());
+    drawHud(drawn, throttle, settings, contacts, lockView(time), places, time, promptList?.room(), incomingViews());
     drawScene(dt);
 }
 
 function drawScene(dt: number): void
 {
     const { velocity, position } = drawnPlayer();
+    updateStreaks();
     updateSpaceFeel(velocity, heightAboveGround(position), dt);
     updatePlanet();
     updateNightLights();
@@ -753,6 +820,7 @@ function drawScene(dt: number): void
     updateScatter();
     updateIndustry();
     updateAsh();
+    if (features.combat) {drawCombat(clock.play - fixedStep, fixedStep - accumulator, takeEvents(), pose);}
     updateGiant();
     updateShadows();
     updateSites();
@@ -810,7 +878,7 @@ function walkOn(dt: number): void
 
 function flyOn(dt: number): void
 {
-    const input = readInput(dt, bankingShare(), preferences.planePitch);
+    const input = readInput(dt, bankingShare(), preferences.planePitch, features.combat && settings.drive === "combat");
     const intent = pilotIntent();
     while (accumulator >= fixedStep)
     {
@@ -970,9 +1038,10 @@ window.farfall = {
         sampleMotion(route, clock.play - accumulator, lockMotion);
         const { x, y, z } = ship.position;
         const range = Math.hypot(lockMotion.position.x - x, lockMotion.position.y - y, lockMotion.position.z - z);
-        return { id: route.id, kind: route.kind, state: followState(), range, error: stationError(), drift: stationDrift(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
+        return { id: route.id, kind: route.kind, state: followState(), position: lockMotion.position.clone(), range, error: stationError(), drift: stationDrift(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
     },
     onFoot: { state: () => onFootState(ship), door: () => { act("door"); }, steer: steerWalk },
     setVitals,
+    combat: { weapons: () => ({ ...weapons(), down: isDown() }), volley: count => { volley(ship, count); }, blasts: count => { blasts(ship, count, clock.play - accumulator); } },
 };
 requestAnimationFrame(frame);

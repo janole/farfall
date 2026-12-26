@@ -3,12 +3,12 @@ import type { HudMode } from "./hud-modes.ts";
 import type { Ask } from "./key-table.ts";
 
 // Which keys are worth naming right now: the click that captures the mouse, one key that fits the
-// moment (landing, taking off, following traffic) and the main flying keys for the first seconds. A
+// moment (landing, taking off, fighting, following traffic) and the main flying keys for the first seconds. A
 // prompt whose key has been used stays away for the rest of the visit. Only the choice is made here,
 // without a page; src/prompt-list.ts shows it.
 
 /** Everything that can be prompted for. */
-export type PromptId = "click" | "sink" | "takeOff" | "follow" | "alongside" | "throttle" | "roll";
+export type PromptId = "click" | "sink" | "takeOff" | "follow" | "alongside" | "fire" | "flares" | "throttle" | "roll";
 
 /** Keys and what they do together. */
 export interface PromptPart {
@@ -23,6 +23,8 @@ export const promptParts: Record<PromptId, readonly PromptPart[]> = {
     takeOff: [{ asks: ["throttleUp", "rise"], says: "Take off" }],
     follow: [{ asks: ["follow"], says: "Follow" }],
     alongside: [{ asks: ["formation"], says: "Fly alongside" }],
+    fire: [{ asks: ["fire"], says: "Fire" }],
+    flares: [{ asks: ["flares"], says: "Flares, missile coming" }],
     throttle: [{ asks: ["throttleUp", "throttleDown"], says: "Throttle" }, { asks: ["zeroThrottle"], says: "Zero" }],
     roll: [{ asks: ["rollLeft", "rollRight"], says: "Roll" }],
 };
@@ -32,7 +34,7 @@ export const startPrompts: readonly PromptId[] = ["throttle", "roll"];
 
 /** The prompts that fit a moment, of which the first one that applies shows. */
 const landing: readonly PromptId[] = ["sink", "takeOff"];
-const momentary: readonly PromptId[] = [...landing, "follow", "alongside"];
+const momentary: readonly PromptId[] = ["flares", ...landing, "fire", "follow", "alongside"];
 
 /** The most prompts at a time. */
 const most = 3;
@@ -65,15 +67,24 @@ export interface PromptState {
     /** Null with no pad around. */
     approach: Approach | null;
     lock: FollowState;
+    /** Whether the weapons work. */
+    armed: boolean;
+    /** Whether a missile is coming for the ship. */
+    threatened: boolean;
     /** Seconds since the last frame. */
     step: number;
 }
 
 /** The prompt that fits the moment, among those the HUD's mode allows. */
-function fitting({ mode, landed, lock }: PromptState, approaching: boolean, done: ReadonlySet<PromptId>): PromptId | undefined
+function fitting({ mode, onPad, landed, lock, armed, threatened }: PromptState, approaching: boolean, done: ReadonlySet<PromptId>): PromptId | undefined
 {
-    const applies: Partial<Record<PromptId, boolean>> = { sink: approaching, takeOff: landed, follow: lock === "lock", alongside: lock === "approach" || lock === "follow" };
-    const allowed = mode === "full" ? momentary : mode === "minimal" ? landing : [];
+    // While the weapons work, the gamepad's buttons for following are theirs.
+    const follows = !(armed && onPad);
+    const applies: Partial<Record<PromptId, boolean>> = {
+        flares: threatened, sink: approaching, takeOff: landed, fire: armed && !landed && lock !== "none",
+        follow: follows && lock === "lock", alongside: follows && (lock === "approach" || lock === "follow"),
+    };
+    const allowed = mode === "full" ? momentary : mode === "minimal" ? ["flares", ...landing] as const : [];
     return allowed.find(id => applies[id] && !done.has(id));
 }
 
@@ -120,7 +131,7 @@ export function createPrompts(): (state: PromptState) => readonly PromptId[]
         const asked = (id: PromptId): boolean => promptParts[id].some(({ asks }) => asks.some(ask => used.includes(ask)));
 
         everCaptured ||= captured;
-        for (const id of [...startPrompts, "follow", "alongside"] as const) {if (asked(id)) {done.add(id);}}
+        for (const id of [...startPrompts, "follow", "alongside", "fire", "flares"] as const) {if (asked(id)) {done.add(id);}}
         // Throttle, rise and sink do other things elsewhere, so they count only where they are
         // prompted for; taking off, the ship is no longer landed once its key has worked.
         if ((landed || wasLanded) && asked("takeOff")) {done.add("takeOff");}

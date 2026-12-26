@@ -1,5 +1,6 @@
 import type { Vector3 } from "three/webgpu";
 
+import type { Vitals } from "./combat/damage.ts";
 import type { FollowState } from "./follow.ts";
 import type { EdgeLimits } from "./hud-callouts.ts";
 import { drawEdge, inReach, writeBeside } from "./hud-callouts.ts";
@@ -9,13 +10,12 @@ import type { HudRole } from "./palette.ts";
 import { distanceReading, signed, speedReading } from "./readings.ts";
 import { focalLength, viewBearing } from "./renderer.ts";
 import type { Route } from "./routes.ts";
-import type { Vitals } from "./vitals.ts";
 
 // The locked contact on the HUD: a diamond of four ticks round it in the traffic colour with its
 // lines underneath, or an arrow at the window's edge when it is out of view; the lines give its
 // kind, what the lock is doing, its range, and in the full HUD the closing speed (positive when
 // nearing) and the speed relative to it. With the combat HUD, shield and hull bars sit over the
-// diamond and the full HUD adds them to the lines.
+// diamond and the full HUD adds them to the lines. A ring closes round it as the missiles lock on.
 
 /** The locked contact as the HUD sees it; `position` is camera-relative. */
 export interface LockView {
@@ -31,6 +31,8 @@ export interface LockView {
     velocity: Vector3;
     /** Its shields and hull, when the combat HUD shows them. */
     vitals: Vitals | null;
+    /** How far the missiles' seeker has locked on, from 0 to 1. */
+    seeker: number;
 }
 
 const labels = { lock: "Locked", approach: "Approach", follow: "Follow", formation: "Formation" } as const;
@@ -95,6 +97,17 @@ function drawDiamond(pen: HudPen, x: number, y: number, half: number, s: number)
     }, "hudTraffic", pen.style().marks.lockWidth * s);
 }
 
+/** How far outside the diamond the seeker's ring is, in HUD units. */
+const ringRoom = 9;
+
+// The missiles' seeker: a ring that closes round the diamond and turns bright once a missile may leave.
+function drawSeeker(pen: HudPen, x: number, y: number, half: number, share: number, s: number): void
+{
+    const locked = share >= 1;
+    const start = -Math.PI / 2;
+    pen.line(path => { path.arc(x, y, half + ringRoom * s, start, start + 2 * Math.PI * Math.min(share, 1)); }, locked ? "hudBright" : "hudInk", (locked ? 2.6 : 1.6) * s);
+}
+
 /** Draws the lock where the contact is seen, its lines kept off the nose mark at `sight` and its edge arrow within the limits. */
 export function drawLock(pen: HudPen, view: LockView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null): void
 {
@@ -105,8 +118,10 @@ export function drawLock(pen: HudPen, view: LockView, s: number, full: boolean, 
     {
         const half = Math.min(Math.max(focalLength() * view.span * 0.6 / Math.max(view.distance, 1), smallest * s), largest * s);
         drawDiamond(pen, px, py, half, s);
-        if (view.vitals) {drawBars(pen, view.vitals, px, py - half, s);}
-        writeBeside(pen, lines, px, py, half, s, edge, sight, "hudTraffic");
+        const room = view.seeker > 0 ? half + ringRoom * s : half;
+        if (view.seeker > 0) {drawSeeker(pen, px, py, half, view.seeker, s);}
+        if (view.vitals) {drawBars(pen, view.vitals, px, py - room, s);}
+        writeBeside(pen, lines, px, py, room, s, edge, sight, "hudTraffic");
         return;
     }
     drawEdge(pen, px, py, lines, s, edge, "hudTraffic");

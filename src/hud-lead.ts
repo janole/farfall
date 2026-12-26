@@ -1,14 +1,16 @@
 import type { Quaternion } from "three/webgpu";
 import { Vector3 } from "three/webgpu";
 
-import { cannonSpeed, gunRange, leadTime } from "./lead.ts";
+import type { Gun } from "./combat/guns.ts";
+import { aimPoint, onTarget } from "./combat/guns.ts";
 import type { HudPen } from "./looks.ts";
 import { viewBearing } from "./renderer.ts";
 
-// The lead indicator: a pipper where to point the nose so a cannon shot meets the locked contact,
-// shown within gun range. It sits in the direction of the meeting point from the ship, as the nose
-// mark does, so putting the nose mark on it aims; it turns bright when a shot along the nose would
-// pass within the contact's size. The full HUD joins it to the contact with a faint dashed line.
+// The lead indicator: a pipper where to point the nose so a shot of the gun in use meets the locked
+// contact, shown within the gun's range. It sits in the direction of the meeting point from the ship,
+// as the nose mark does, so putting the nose mark on it aims; it turns bright once the guns reach the
+// point on their swivels, by the rule they fire by. A beam is there at once, so its pipper is on the
+// contact. The full HUD joins it to the contact with a faint dashed line.
 
 /** What the lead needs: the contact's offset from the ship and velocity relative to it, and its size across, in metres. */
 export interface LeadView {
@@ -51,22 +53,20 @@ function drawLink(pen: HudPen, from: { x: number; y: number }, to: { x: number; 
     }, "hudInk", 1.5 * s, { alpha: 0.65 });
 }
 
-/** Draws the lead pipper for a contact and the ship's orientation. */
-export function drawLead(pen: HudPen, view: LeadView, orientation: Quaternion, s: number, full: boolean): void
+/** Draws the lead pipper of a gun for a contact and the ship's orientation. */
+export function drawLead(pen: HudPen, view: LeadView, gun: Gun, orientation: Quaternion, s: number, full: boolean): void
 {
-    if (view.offset.length() > gunRange) {return;}
-    if (leadTime(view.offset, view.velocity, cannonSpeed, meeting) === null) {return;}
+    if (!aimPoint(gun, view.offset, view.velocity, meeting)) {return;}
     const at = screen(nose.copy(meeting).normalize());
     if (!at) {return;}
     nose.set(0, 0, -1).applyQuaternion(orientation);
-    const miss = nose.angleTo(meeting) * meeting.length();
-    const onTarget = miss < view.span / 2;
+    const reached = onTarget(nose, meeting, view.span);
     if (full)
     {
         const contact = screen(view.position);
         if (contact) {drawLink(pen, contact, at, s);}
     }
-    const role = onTarget ? "hudBright" : "hudInk";
-    pen.line(path => { path.arc(at.x, at.y, radius * s, 0, 2 * Math.PI); }, role, (onTarget ? 2.4 : 1.8) * s);
+    const role = reached ? "hudBright" : "hudInk";
+    pen.line(path => { path.arc(at.x, at.y, radius * s, 0, 2 * Math.PI); }, role, (reached ? 2.4 : 1.8) * s);
     pen.fill(path => { path.arc(at.x, at.y, dot * s, 0, 2 * Math.PI); }, role);
 }

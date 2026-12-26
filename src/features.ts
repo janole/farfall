@@ -12,6 +12,8 @@ export interface Features {
     combatDrive: boolean;
     /** The combat HUD: the 3D scanner, own shields, hull and heat, the lock's bars and the lead indicator (src/hud-scanner.ts, src/hud-status.ts, src/hud-lead.ts). */
     combatHud: boolean;
+    /** Weapons, shields and hulls that take damage, collisions and what destroys a ship (src/combat/); needs `combatDrive`. Off, nothing can be hurt. */
+    combat: boolean;
     /** The keys that help right now, under the Menu button (src/prompts.ts, src/prompt-list.ts). */
     keyPrompts: boolean;
     /** Settlements on the planets (src/settlements/); their site map, its debug overlay, their levelled ground and their lights at night. */
@@ -48,7 +50,7 @@ export interface Features {
     onFoot: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, combat: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
 
 function fromPage(): Features
 {

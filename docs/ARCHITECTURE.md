@@ -56,21 +56,21 @@ Grouped by feature, so each feature's modules sit together.
 - `src/stillpine/hud-pen.ts`, `src/stillpine/hud-canvas.ts` - the pen (lines, text, figures and plates with a dark edge and, if the look has one, a glow) and the size of a HUD unit in a window.
 - `src/hud-target.ts` - the target on the HUD: a box when it is in view, an arrow at the edge when it is not.
 - `src/hud-callouts.ts` - what every mark shares: its brackets, its edge arrow and where its lines go, off the instruments and off each other. No renderer, so it runs in Node.
-- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars.
+- `src/hud-lock.ts` - the locked contact on the HUD: a diamond sized to it, or an arrow at the edge, with what the lock is doing, its range, closing and relative speed, kept off the nose mark; with the combat HUD, shield and hull bars, and the ring that closes as the missiles lock on.
 - `src/readings.ts` - what the HUD reads, as numbers and text: attitude, closing speed, tape steps, units and the scanner's range. No three.js, so it runs in Node.
 
 #### Combat HUD (the `combatHud` feature)
 
 - `src/hud-scanner.ts` - the 3D scanner in the lower left corner, an instrument of its own: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring, with its name while no ground map shows it.
 - `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels, with a warning sign in the looks after the green one; the hologram draws them on its visor.
-- `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
+- `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a shot of the gun in use meets the locked contact, bright when the guns reach it.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
-- `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull stay whole until there is damage, unless a check sets them.
+- `src/vitals.ts` - shields, hull and heat as the HUD reads them: heat follows thrust and boost; shields and hull are what the fight leaves of them, or what a check sets.
 - `src/target.ts` - the navigation target, its distance and time to arrive.
 
 #### Key prompts (the `keyPrompts` feature)
 
-- `src/prompts.ts` - which keys are worth naming right now and what each prompt says: the click for the mouse, one for the moment (landing, taking off, following) and the first seconds' flying keys, each until it has been used. No page, so it runs in Node.
+- `src/prompts.ts` - which keys are worth naming right now and what each prompt says: the click for the mouse, one for the moment (landing, taking off, fighting, following) and the first seconds' flying keys, each until it has been used. No page, so it runs in Node.
 - `src/prompt-list.ts` - shows them as a list in the page under the Menu button, touched only when they change, and reports the room it takes, which the marks' names and arrows keep off.
 
 ### Pause menu
@@ -90,9 +90,27 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 - `src/ship-paint.ts` - generates the panel and livery atlas in code and fades paint and roughness detail by pixel footprint.
 - `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
 
+### Combat (the `combat` feature)
+
+`src/combat/combat.ts` is the game's side of it and `src/combat/battle.ts` the fight itself, which knows neither the player nor traffic: whoever takes part is a `Body` with boxes, a pose at the start and end of the step, strength and health. Opponents join as more bodies, and fire, launch and drop flares through the same `Battle`. The simulation says what happened as events, and the picture is made from those alone.
+
+- `src/combat/combat.ts` - the player's weapons, collisions, being destroyed and coming back, stepped after the flight model, and what the HUD and the picture take from it. Runs in Node.
+- `src/combat/battle.ts` - shots, missiles and flares in flight, what they hit, and ships running into each other. Runs in Node.
+- `src/combat/guns.ts` - the laser and the cannon as data, where to point them, when they reach the aim point on their swivels, and the trigger with its heat. Runs in Node.
+- `src/combat/missiles.ts` - the seeker, a missile's flight, flares and how these fool it, and the racks that fill up again. Runs in Node.
+- `src/combat/damage.ts` - shields before hull, the pause before shields recharge, the strength of every kind of ship and what a crash costs. Runs in Node.
+- `src/combat/hulls.ts` - a few boxes per kind of ship, and where a moving point or ball first meets them within a step. Runs in Node.
+- `src/combat/targets.ts` - the traffic near enough to be hit, as bodies. Runs in Node.
+- `src/combat/drone.ts` - the practice drone: its circle ahead of the ship and how it shoots back. Runs in Node.
+- `src/combat/effects.ts` - turns the events of a fight into sparks, fire, smoke, debris, shield flashes and one light, and draws what is in flight.
+- `src/combat/effect-look.ts` - the four meshes and the light all of that is drawn with, each filled once a frame, with their shaders in TSL.
+- `src/hud-weapons.ts` - the gun in use, the missiles and the flares left, over the ship's bars.
+- `src/hud-incoming.ts` - the warning of missiles coming for the ship.
+
 ### Traffic and following
 
 - `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, with their velocity, acceleration and a smoothed frame along the way.
+- `src/traffic-roster.ts` - every route that can be met, the practice drone's among them, and which are away after being destroyed. No three.js drawing, so it runs in Node.
 - `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts, and those a little beyond for the lock.
 - `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
 - `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
@@ -234,7 +252,8 @@ Works are sites of their own kinds (plant, mine, geothermal) in a last grid of t
 
 - `src/scenery.ts` - the stars.
 - `src/lamps.ts` - points of light, many in one mesh, never smaller than a few pixels: the landing pads' and the works'.
-- `src/space-feel.ts` - what shows speed in space, as screen-space quads in TSL: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
+- `src/streaks.ts` - a streak between two places in the world a few pixels wide, as TSL, for the dust, the stars and the shots.
+- `src/space-feel.ts` - what shows speed in space, as streaks: dust wrapped in a box round the camera that streaks with speed, star streaks at cruise speed, and a beacon per far planet so it is a point before it is a disc.
 
 ### Air and sky
 
@@ -256,7 +275,7 @@ Works are sites of their own kinds (plant, mine, geothermal) in a last grid of t
 
 ## Frame
 
-Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose (on foot the ship rests, no step of the flight model runs, and the walker moves and places the camera instead), place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, place the ash columns and set how the gas giant is seen and lit, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, each followed by a step of the fight (shots, hits, collisions, weapons), interpolate the ship's pose between the last two steps, place the camera from that pose (on foot the ship rests, no step of the flight model runs, and the walker moves and places the camera instead), place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, place the ash columns, draw what the fight left behind since the last frame, set how the gas giant is seen and lit, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 

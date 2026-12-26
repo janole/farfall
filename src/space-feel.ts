@@ -1,6 +1,6 @@
-import { attribute, cameraProjectionMatrix, cameraViewMatrix, clamp, float, fract, max, mix, renderGroup, screenSize, smoothstep, uniform, varying, vec2, vec4 } from "three/tsl";
-import type { Node, UniformNode } from "three/webgpu";
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Mesh, MeshBasicNodeMaterial, Vector3 } from "three/webgpu";
+import { attribute, clamp, float, fract, max, mix, renderGroup, smoothstep, uniform, vec2, vec4 } from "three/tsl";
+import type { Mesh, UniformNode } from "three/webgpu";
+import { BufferAttribute, BufferGeometry, Color, Vector3 } from "three/webgpu";
 
 import { atmosphereTop, referenceBody } from "./flight.ts";
 import { eye, toScene } from "./origin.ts";
@@ -8,21 +8,16 @@ import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import { camera, canvas, scene } from "./renderer.ts";
 import { starPositions } from "./scenery.ts";
+import { additive, corner, pixelRatio, streak } from "./streaks.ts";
 import { planets, sun } from "./system.ts";
 
 // What makes speed show in space, where nothing is near: dust in a box round the camera that
 // streams past, star streaks at cruise speed, and a beacon for each far planet so it is a point
-// before it is a disc. All three are camera-facing quads a few pixels wide stretched between a
-// head and a tail in screen space, shaped in TSL, so they look the same on WebGPU and WebGL 2,
-// where points and lines are only ever one pixel wide.
+// before it is a disc. All three are streaks (src/streaks.ts).
 //
 // The dust is a fixed set of points in a unit cube, shifted by an offset and wrapped, so they never
 // run out. Above a cruising speed the offset moves on a logarithm of the speed, not the speed
 // itself: at 400,000 km/s real dust would cross the box a million times a frame and strobe.
-
-type Vec3 = Node<"vec3">;
-type Vec4 = Node<"vec4">;
-type Float = Node<"float">;
 
 /** The dust box's edge, in metres; the camera is at its centre. */
 const box = 400;
@@ -79,54 +74,6 @@ function quads(count: number, perQuad: Record<string, Float32Array> = {}): Buffe
     geometry.setIndex(new BufferAttribute(indices, 1));
     return geometry;
 }
-
-const corner = attribute("corner", "vec2");
-/** How close to the camera a streak may come; the part nearer is cut off, in metres. */
-const nearest = 0.5;
-
-/** A streak's clip position, and how far along from head (0) to tail (1) a fragment lies. */
-interface Streak {
-    position: Vec4;
-    along: Float;
-}
-
-// A band `width` device pixels wide from head to tail, with half a width added at each end so a
-// quad whose ends meet is a square. Whichever end is behind the camera is pulled forward to the
-// near side; with both behind it, the quad is dropped.
-function streak(head: Vec3, tail: Vec3, width: Float): Streak
-{
-    const h = cameraViewMatrix.mul(vec4(head, 1)).xyz;
-    const t = cameraViewMatrix.mul(vec4(tail, 1)).xyz;
-    const headIn = h.z.lessThan(-nearest);
-    const tailIn = t.z.lessThan(-nearest);
-    const cut = clamp(h.z.add(nearest).div(h.z.sub(t.z)), 0, 1);
-    const start = headIn.select(float(0), cut);
-    const end = tailIn.select(float(1), cut);
-    const clipHead = cameraProjectionMatrix.mul(vec4(mix(h, t, start), 1));
-    const clipTail = cameraProjectionMatrix.mul(vec4(mix(h, t, end), 1));
-    const half = screenSize.mul(0.5);
-    const span = clipTail.xy.div(clipTail.w).sub(clipHead.xy.div(clipHead.w)).mul(half);
-    const length = span.length();
-    const along = length.greaterThan(1e-3).select(span.div(length), vec2(1, 0));
-    const across = vec2(along.y.negate(), along.x);
-    const clip = mix(clipHead, clipTail, corner.x);
-    const offset = across.mul(corner.y).add(along.mul(corner.x.mul(2).sub(1))).mul(width.mul(0.5));
-    const placed = vec4(clip.xy.add(offset.div(half).mul(clip.w)), clip.z, clip.w);
-    return {
-        position: headIn.or(tailIn).select(placed, vec4(2, 2, 2, 1)),
-        along: varying(mix(start, end, corner.x)),
-    };
-}
-
-function additive(renderOrder: number, vertex: Vec4, colour: Vec4): Mesh
-{
-    const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: AdditiveBlending });
-    material.vertexNode = vertex;
-    material.colorNode = colour;
-    return Object.assign(new Mesh(new BufferGeometry(), material), { frustumCulled: false, renderOrder });
-}
-
-const pixelRatio = uniform(1).setGroup(renderGroup);
 
 // Dust: soft across, fading towards the tail, dimmer with distance, gone near the box's faces so
 // a grain that wraps doesn't pop.
@@ -231,7 +178,6 @@ function smoothstep1(from: number, to: number, x: number): number
 export function updateSpaceFeel(velocity: Vector3, height: number, dt: number): void
 {
     if (!shown) {return;}
-    pixelRatio.value = canvas.width / Math.max(canvas.clientWidth, 1);
     placeBeacons();
     const speed = velocity.length();
     // The speed the dust moves at: the real one up to a cruise, then on its logarithm. The streaks

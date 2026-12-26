@@ -97,6 +97,7 @@ export function trafficModel(kind: Route["kind"]): ShipModel
 {
     if (kind === "Satellite" || kind === "Relay") {return satellite(kind === "Relay");}
     if (kind === "Aircraft") {return makeShipModel("kestrel");}
+    if (kind === "Drone") {return makeShipModel("wasp");}
     const ship = makeShipModel("brute");
     const cargo: Block[] = [["shipDark", 0, -1.35, -0.5, 9.5, 0.6, 8]];
     for (const x of [-3.4, 3.4])

@@ -15,6 +15,8 @@ export interface Control {
     pad?: readonly (number | string)[];
     /** What each key asks for, in the keys' order, and each gamepad button in theirs; left out for what is held or belongs to the HUD or the menu. */
     actions?: readonly Action[];
+    /** Whether the gamepad's buttons do this only while the weapons are at hand, in the combat drive, instead of what they do otherwise. */
+    armed?: boolean;
     /** The same for what is held, where a prompt names it; a stick has one entry for both its ways. */
     holds?: readonly (Held | "capture")[];
 }
@@ -27,6 +29,17 @@ export interface ControlGroup {
 
 /** The gamepad button that opens and closes the menu. */
 export const padStart = 9;
+
+const weapons: ControlGroup = {
+    title: "Weapons, in the combat drive",
+    controls: [
+        { does: "Fire, hold", keys: ["Space", "Left button"], pad: [1], holds: ["fire"], armed: true },
+        { does: "Laser / cannon", keys: ["Comma", "Wheel"], pad: [12], actions: ["gun"], armed: true },
+        { does: "Missile at the lock", keys: ["KeyY", "Right button"], pad: [8], actions: ["missile"], armed: true },
+        { does: "Flares against missiles", keys: ["KeyO", "Middle button"], pad: [13], actions: ["flares"], armed: true },
+        { does: "Practice drone out / back", keys: ["Digit0"], actions: ["drone"] },
+    ],
+};
 
 const onFoot: ControlGroup = {
     title: "On foot",
@@ -57,6 +70,7 @@ export const controlGroups: readonly ControlGroup[] = [
             { does: "Steering: plane / classic", keys: ["KeyV"], actions: ["steering"] },
         ],
     },
+    ...features.combat ? [weapons] : [],
     {
         title: "Traffic and targets",
         controls: [
@@ -90,7 +104,7 @@ export const controlGroups: readonly ControlGroup[] = [
     ...features.onFoot ? [onFoot] : [],
 ];
 
-const keyNames: Partial<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc" };
+const keyNames: Partial<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc", Comma: "," };
 const padNames = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Left stick click", "Right stick click", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →"];
 
 /** What is printed on a key, or the text itself for anything that is no key code. */
@@ -124,6 +138,18 @@ export function capOf(ask: Ask, onPad: boolean): string
 export const actionKeys: ReadonlyMap<string, Action> = new Map(controls.flatMap(({ keys, actions = [] }) =>
     keys.flatMap((code, i) => actions[i] ? [[code, actions[i]] as const] : [])));
 
+function padMap(listed: readonly Control[]): Map<number, Action>
+{
+    return new Map(listed.flatMap(({ pad = [], actions = [] }) =>
+        pad.flatMap((button, i) => typeof button === "number" && actions[i] ? [[button, actions[i]] as const] : [])));
+}
+
+const armedControls = controls.filter(({ armed }) => armed);
+/** The buttons the weapons take over, whether they act once or are held. */
+const taken = new Set(armedControls.flatMap(({ pad = [] }) => pad));
+
 /** The action of each gamepad button that has one. */
-export const padActions: ReadonlyMap<number, Action> = new Map(controls.flatMap(({ pad = [], actions = [] }) =>
-    pad.flatMap((button, i) => typeof button === "number" && actions[i] ? [[button, actions[i]] as const] : [])));
+export const padActions: ReadonlyMap<number, Action> = padMap(controls.filter(({ armed }) => !armed));
+
+/** The same while the weapons are at hand. */
+export const armedPadActions: ReadonlyMap<number, Action> = new Map([...[...padActions].filter(([button]) => !taken.has(button)), ...padMap(armedControls)]);

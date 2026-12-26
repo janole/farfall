@@ -1,13 +1,13 @@
 import type { Mesh } from "three/webgpu";
-import { MathUtils, Matrix4, Vector3 } from "three/webgpu";
+import { MathUtils, Vector3 } from "three/webgpu";
 
 import { toScene } from "./origin.ts";
 import { scene } from "./renderer.ts";
 import type { Route } from "./routes.ts";
-import { sampleRoute, trafficRoutes, trafficSpans } from "./routes.ts";
+import { samplePose, sampleRoute, trafficSpans } from "./routes.ts";
 import type { ShipModel } from "./ship-model.ts";
-import { home, sun } from "./system.ts";
 import { beacon, trafficModel } from "./traffic-model.ts";
+import { flying, roster } from "./traffic-roster.ts";
 import { ready } from "./warm-up.ts";
 
 /** Nearby peaceful traffic, in camera-relative metres; `listed` when close enough to show on the HUD, otherwise only near enough to lock. */
@@ -24,16 +24,12 @@ export interface Contact {
 const lockMargin = 1.1;
 const contacts: Contact[] = [];
 const position = new Vector3();
-const heading = new Vector3();
-const up = new Vector3();
-const rotation = new Matrix4();
-const origin = new Vector3();
 
 function track(route: Route): (time: number) => void
 {
     const { kind, range, phase } = route;
     const span = trafficSpans[kind];
-    const marker = beacon(kind === "Freighter" ? "bruteGlow" : "navStrobe");
+    const marker = beacon(kind === "Freighter" ? "bruteGlow" : kind === "Drone" ? "waspGlow" : "navStrobe");
     const tint = marker.material.color.clone();
     marker.visible = false;
     scene.add(marker);
@@ -44,7 +40,8 @@ function track(route: Route): (time: number) => void
     {
         marker.visible = false;
         if (model) {model.object.visible = false;}
-        sampleRoute(route, time, position, heading);
+        if (!flying(route, time)) {return;}
+        sampleRoute(route, time, position);
         const distance = toScene(position, contact.position).length();
         if (distance > range) {return;}
         contact.distance = distance;
@@ -65,15 +62,7 @@ function track(route: Route): (time: number) => void
         if (!object.parent) {scene.add(object);}
         object.visible = true;
         object.position.copy(contact.position);
-        if (kind === "Aircraft") {up.subVectors(position, home.position).normalize();}
-        else if (kind === "Freighter") {up.crossVectors(route.a, route.b).normalize();}
-        else
-        {
-            up.subVectors(sun.position, position).normalize();
-            heading.projectOnPlane(up);
-        }
-        object.quaternion.setFromRotationMatrix(rotation.lookAt(origin, heading, up));
-        if (kind === "Aircraft") {object.rotateZ(-Math.atan((route.rate ** 2 * route.a.length()) / home.gravity));}
+        samplePose(route, time, position, object.quaternion);
         model.update(0.75, time + phase, distance);
     };
 }
@@ -84,7 +73,7 @@ function hullReady({ object }: ShipModel): boolean
     return object.children.every(part => !("isMesh" in part) || ready(part as Mesh));
 }
 
-const tracks = trafficRoutes().map(track);
+const tracks = roster.map(track);
 
 /** Places traffic for the current eye and returns the contacts for this frame's HUD and lock. */
 export function updateTraffic(time: number): readonly Contact[]

@@ -9,7 +9,7 @@ export interface Vec {
     z: number;
 }
 
-/** The cannon's muzzle speed relative to the ship, in m/s, until weapons bring their own. */
+/** The cannon's muzzle speed relative to the ship, in m/s. */
 export const cannonSpeed = 1200;
 /** Beyond this range the lead indicator is not shown: a shot would take too long to be worth aiming, in metres. */
 export const gunRange = 3000;

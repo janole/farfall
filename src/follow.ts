@@ -89,6 +89,13 @@ function lockOn(route: Route): string
     return `LOCK ${name(route)}`;
 }
 
+/** Locks a route however far off the sight it is. */
+export function lockRoute(route: Route): string
+{
+    cycle = [route];
+    return lockOn(route);
+}
+
 /** Clears the lock and automatic flight, as jumps and resets do; returns whether there was a lock. */
 export function releaseLock(): boolean
 {

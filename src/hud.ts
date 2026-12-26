@@ -1,5 +1,8 @@
 import { Vector3 } from "three/webgpu";
 
+import type { WeaponsView } from "./combat/combat.ts";
+import { weapons } from "./combat/combat.ts";
+import { guns } from "./combat/guns.ts";
 import { features } from "./features.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
 import { referenceBody } from "./flight.ts";
@@ -9,6 +12,8 @@ import { createGroundMap } from "./ground-map.ts";
 import type { EdgeLimits, Rect } from "./hud-callouts.ts";
 import type { FlightReadings } from "./hud-flight.ts";
 import { readFlight, upAt } from "./hud-flight.ts";
+import type { IncomingView } from "./hud-incoming.ts";
+import { drawIncoming } from "./hud-incoming.ts";
 import { instruments } from "./hud-instruments.ts";
 import type { PartState } from "./hud-layer.ts";
 import { createHudLayer } from "./hud-layer.ts";
@@ -173,8 +178,8 @@ export function resetHudState(): void
     times.reset();
 }
 
-/** Draws the HUD for the ship's drawn pose; call once per frame, with the scene's time in seconds, after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron; the marks' names and arrows keep off the room the key prompts take, in CSS pixels from the window's centre. */
-export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, time: number, prompts: Rect | null = null): void
+/** Draws the HUD for the ship's drawn pose; call once per frame, with the scene's time in seconds, after the camera is placed. The locked contact, if any, gets its own mark instead of a chevron, missiles coming in a warning; the marks' names and arrows keep off the room the key prompts take, in CSS pixels from the window's centre. */
+export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, time: number, prompts: Rect | null = null, incoming: readonly IncomingView[] = []): void
 {
     const started = performance.now();
     const flight = readFlight(ship, throttle, settings);
@@ -187,14 +192,15 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     if (shown !== "full") {groundMap.hide();}
     const ground = shown === "full" ? groundMap.update(ship, flight.height, places, look, size, started) : null;
     const sweep = look.moves && !calm ? motion.sweep() : 1;
-    const frame = { mode: shown, now: started, flight, scanner, ground, vitals: ownVitals(), trip: watchTrip(flight, time), calm, sweep, notice };
+    const armed = features.combat && settings.drive === "combat" ? weapons() : null;
+    const frame = { mode: shown, now: started, flight, scanner, ground, vitals: ownVitals(), weapons: armed, trip: watchTrip(flight, time), calm, sweep, notice };
     backdrop.update(frame, size);
     layer.update(frame, size);
     moveInstruments(size.unit, sweep);
     const plain = hudSize(innerWidth, innerHeight, devicePixelRatio);
     fitOverlay(marks, plain);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
-    if (shown !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts, ground !== null);}
+    if (shown !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts, ground !== null, armed, incoming);}
     times.add(performance.now() - started);
 }
 
@@ -217,7 +223,7 @@ function moveInstruments(unit: number, sweep: number): void
     mount.style.opacity = String(shown);
 }
 
-function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, prompts: Rect | null, mapped: boolean): void
+function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, prompts: Rect | null, mapped: boolean, armed: WeaponsView | null, incoming: readonly IncomingView[]): void
 {
     const full = mode === "full";
     const ladder = flight.near > 0 ? drawHorizon(pen, upAt(ship), flight.near * (full ? 0.9 : 0.6), s, full) : null;
@@ -234,9 +240,12 @@ function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: read
     const target = targetBody() !== referenceBody() || flight.near < 1 ? drawTarget(pen, ship, s, !full || mapped, edge) : null;
     const names = places ? drawPlaces(pen, places, s, full, edge, sight, target, [...Object.values(instruments), ...prompts ? [prompts] : []]) : [];
     if (ladder) {drawLadderNumbers(pen, ladder, names, s);}
-    if (!lock) {return;}
-    drawLock(pen, lock, s, full, edge, sight);
-    if (features.combatHud) {drawLead(pen, lock, ship.orientation, s, full);}
+    if (lock)
+    {
+        drawLock(pen, lock, s, full, edge, sight);
+        if (features.combatHud) {drawLead(pen, lock, guns[armed?.gun ?? "cannon"], ship.orientation, s, full);}
+    }
+    drawIncoming(pen, incoming, s, edge);
 }
 
 // The parts of the picture the instruments take, from the window's centre. Names may lie under a
@@ -250,13 +259,14 @@ function instrumentRects(): Record<string, Rect>
 
 // Where names and edge arrows may go: not over the arc of a trip, and the arrows not into the corner
 // with the scanner and the ship's state.
-function edgeLimits({ scanner, status, trip, map }: Partial<Record<string, Rect>>, prompts: Rect | null, s: number): EdgeLimits
+function edgeLimits({ scanner, status, weapons: row, trip, map }: Partial<Record<string, Rect>>, prompts: Rect | null, s: number): EdgeLimits
 {
     // Where the ship's state is round the middle instead, the arrows stay above it.
     const foot = status && status.left < 0 && status.right > 0 ? status : null;
+    const over = row && !foot ? row.top : Infinity;
     const corner = scanner && status && {
         right: (Math.max(scanner.right, foot ? scanner.right : status.right) + innerWidth / 2) / s + cornerRoom.beside,
-        top: (innerHeight / 2 - Math.min(scanner.top, foot ? scanner.top : status.top)) / s + cornerRoom.above,
+        top: (innerHeight / 2 - Math.min(scanner.top, foot ? scanner.top : status.top, over)) / s + cornerRoom.above,
     };
-    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, feet: [foot, map ?? null].filter(rect => rect !== null), prompts };
+    return { bottom: edgeInset, corner: corner ?? null, arc: trip ?? null, feet: [foot, foot && row, map].filter(rect => rect !== null && rect !== undefined), prompts };
 }
