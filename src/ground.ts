@@ -238,7 +238,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         if (floor)
         {
             // Near the ground its shaded side gets some of the sky's light back, more of it under trees.
-            const near = smoothstep(0.5, 0.1, footprint).mul(0.4);
+            const near = smoothstep(3, 0.5, footprint).mul(0.65);
             surfaceGlow.addAssign(land.mul(floor.glow));
             surfaceGlow.addAssign(land.mul(floor.share.max(near)).mul(underLeaves).mul(smoothstep(-0.08, 0.3, sunHeight)).mul(sea.oneMinus()));
         }

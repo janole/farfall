@@ -5,11 +5,13 @@ import { createRandom } from "./random.ts";
 
 // Grow wood and foliage together, in one mesh whose `leaf` attribute tells them apart. Detail
 // changes only the tessellation and fine forks, never the random stream, branch endpoints or
-// broad silhouette. Leaf normals point out of the crown, so it is lit as a mass and not as the
-// loose cards it is made of. From Stillpine; see README.md.
+// broad silhouette. Leaf normals point mostly out of the crown, so it is lit as a mass, and lean a
+// little to their own spray's side, so that one spray stands out from the next. From Stillpine; see README.md.
 
 const tau = Math.PI * 2;
 const up = new Vector3(0, 1, 0);
+/** How much of a spray's own side its leaves' normals keep, against the crown's. */
+const ownSide = 0.7;
 
 /** How finely a tree is built: everything, without the fine forks, or a post and its leaves for shadows. */
 export type TreeDetail = "near" | "mid" | "far";
@@ -115,12 +117,12 @@ class Surface
         return g;
     }
 
-    // Turns the leaves' normals out of the ellipsoid the crown fills.
+    // Turns the leaves' normals out of the ellipsoid the crown fills, all but a share of their own.
     private roundCrown(g: BufferGeometry): void
     {
         const [position, normal] = [g.getAttribute("position"), g.getAttribute("normal")];
         const [low, high] = [new Vector3().setScalar(Infinity), new Vector3().setScalar(-Infinity)];
-        const p = new Vector3();
+        const [p, own] = [new Vector3(), new Vector3()];
         const leaves = this.leaves.flatMap((leaf, i) => leaf ? [i] : []);
         for (const i of leaves)
         {
@@ -135,6 +137,9 @@ class Surface
             p.fromBufferAttribute(position, i).sub(middle).divide(half).divide(half).normalize();
             p.y += 0.25;
             p.normalize();
+            own.fromBufferAttribute(normal, i);
+            // A spray has two sides; the outer one counts.
+            p.addScaledVector(own, own.dot(p) < 0 ? -ownSide : ownSide).normalize();
             normal.setXYZ(i, p.x, p.y, p.z);
         }
     }
