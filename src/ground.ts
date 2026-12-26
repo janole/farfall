@@ -4,12 +4,13 @@ import { Color, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Vector3 } fro
 
 import { features } from "./features.ts";
 import { makeForestFloor, underLeaves } from "./forest-floor.ts";
-import { groundColour, tone } from "./ground-colour.ts";
+import { crispness, groundColour, tone } from "./ground-colour.ts";
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import { dissolve, valueNoise } from "./pixel-noise.ts";
 import { makeRelief, slopeOf, vertexDetail } from "./relief.ts";
 import { sitePlace, siteVector } from "./site-frame.ts";
+import type { SoilShares } from "./soil.ts";
 import { soilOn } from "./soil.ts";
 import { colourLevel, earthClimate, woods } from "./surface.ts";
 import type { Planet } from "./system.ts";
@@ -118,6 +119,13 @@ export function patchPlace(object: Object3D | null | undefined): Partial<Pick<Pa
     return shadingOf(object);
 }
 
+// What is left of the soil's layers where the forest floor's litter lies on them.
+function underLitter(shares: SoilShares, litter: Float): SoilShares
+{
+    const open = litter.oneMinus().toVar();
+    return { ...Object.fromEntries(Object.entries(shares).map(([layer, share]) => [layer, share.mul(open)])), litter };
+}
+
 function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
 {
     const relief = makeRelief(terrain);
@@ -128,7 +136,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
     return () =>
     {
         const detail = attribute<"vec3">("detail", "vec3").toVar();
-        const traits = attribute<"vec3">("traits", "vec3");
+        const traits = attribute<"vec4">("traits", "vec4");
         const climate = attribute<"vec4">("climate", "vec4");
         const fields = climate.x;
         const up = direction.normalize().toVar();
@@ -140,7 +148,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const mean = sqrt(across.mul(down)).max(across.max(down).mul(0.4)).max(1e-4).toVar();
 
         const warp = attribute<"vec4">("warp", "vec4");
-        const below = attribute<"vec2">("water", "vec2");
+        const below = attribute<"vec4">("water", "vec4");
         const level = below.y;
         const carried = slopeOf(attribute<"vec3">("normal", "vec3"), up).toVar();
         const here = relief({ up, footprint: mean, fineness, shapeFineness, warp: warp.xyz, eroded: warp.w }, {
@@ -154,7 +162,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, broad, moisture, bed, flat, frozen, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, sealed, damp, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, crisp: crispness(mean), natural: climate.y, closed: climate.z, stone: [below.z, below.w], patch: traits.w });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
@@ -165,7 +173,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
 
         // From afar the ground of a forest stands for its crowns.
         const ground = soil ? soilOn({
-            shares: soil, open: sea.max(frozen).oneMinus().mul(climate.y).mul(floor ? floor.share.oneMinus().mul(wooded.mul(smoothstep(0.1, 0.6, mean)).oneMinus()) : 1),
+            shares: floor ? underLitter(soil, floor.share) : soil, open: flat.max(sealed).oneMinus().mul(climate.y).mul(floor ? wooded.mul(smoothstep(0.1, 0.6, mean)).oneMinus() : 1),
             mean, place: detail, across: right, down: under, normal: up.sub(carried),
         }) : null;
         if (ground) {colour.mulAssign(ground.light);}
@@ -237,7 +245,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const normal = cameraViewMatrix.mul(vec4(lit, 0)).xyz.normalize().toVar();
         surfaceNormal.assign(normal);
         // Waves too small to see still spread the glint: rougher water the larger a pixel's footprint.
-        surfaceRoughness.assign(mix(float(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
+        surfaceRoughness.assign(mix(damp.mul(-0.4).add(0.95), mix(float(0.07), float(0.38), smoothstep(0.5, 2000, footprint)), sea));
 
         if (!watered) {return land;}
         if (living)
@@ -300,8 +308,8 @@ export function plainGround(): MeshLambertNodeMaterial
     const land = uniform(landColour).onObjectUpdate(({ object }) => landColour.set(color(plainLand[shadingOf(object).planet?.terrain.kind ?? "earth"])));
     const watered = uniform(0).onObjectUpdate(({ object }) => shadingOf(object).planet?.terrain.kind === "earth" ? 1 : 0);
     const { moistureSpread, moistureBase } = earthClimate;
-    const moisture = varying(attribute<"vec3">("traits", "vec3").z.mul(moistureSpread).add(moistureBase));
-    const depth = varying(attribute<"vec2">("water", "vec2").x);
+    const moisture = varying(attribute<"vec4">("traits", "vec4").z.mul(moistureSpread).add(moistureBase));
+    const depth = varying(attribute<"vec4">("water", "vec4").x);
     plain = new MeshLambertNodeMaterial();
     const grown = mix(mix(land, tone("savanna"), smoothstep(0.45, 0.35, moisture).mul(watered)), tone("forest"), smoothstep(...woods.forest, moisture).mul(watered));
     plain.colorNode = mix(grown, tone("deepSea"), smoothstep(-10, 60, depth).mul(watered));

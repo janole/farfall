@@ -1,5 +1,8 @@
+import { features } from "./features.ts";
 import type { Earthwork, GroundSquare, Groundwork } from "./groundwork.ts";
 import { holdGround, levelled, levelSlopes } from "./groundwork.ts";
+import type { StoneSet } from "./soil-types.ts";
+import { soilFieldsAt } from "./soil-types.ts";
 import { standAt } from "./stands.ts";
 import { climateAt, colourLevel } from "./surface.ts";
 
@@ -46,6 +49,8 @@ export interface TerrainParams {
     seaLevel: number | null;
     /** The unit spin axis, from which latitude and so the climate are measured. */
     axis: readonly [number, number, number];
+    /** Its set of rock types. */
+    stones: StoneSet;
 }
 
 /** A planet's ground, ready to sample: its parameters and the noise tables its seed gives. */
@@ -831,10 +836,10 @@ export function surfaceAt(terrain: Terrain, x: number, y: number, z: number, spa
     return { height: Math.max(floor, nearLake.level), depth: nearLake.level - floor };
 }
 
-/** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency, without those too fine for a spacing in metres. */
-export function fieldAt(terrain: Terrain, x: number, y: number, z: number, frequency: number, salt: number, spacing = 0): number
+/** A noise field in about [-1, 1] at a unit direction, for climate and colour: a few octaves from a frequency, each `gain` of the one before, without those too fine for a spacing in metres. */
+export function fieldAt(terrain: Terrain, x: number, y: number, z: number, frequency: number, salt: number, spacing = 0, octaves = 4, gain = 0.5): number
 {
-    const band: Band = { frequency, octaves: 4, gain: 0.5, seed: 56 + salt };
+    const band: Band = { frequency, octaves, gain, seed: 56 + salt };
     return bandSum(terrain, band, x, y, z, spacing, false) * 1.6;
 }
 
@@ -859,13 +864,13 @@ export interface PatchData {
     normals: Float32Array;
     /** The same from the octaves that colour the ground only; null down to the colour level, where they are the normals. */
     tilts: Float32Array | null;
-    /** What the shader colours a vertex from: the continent band, the ridge band and a climate field. */
+    /** What the shader colours a vertex from: the continent band, the ridge band, a climate field and the field of surface patches (src/soil-types.ts). */
     colours: Float32Array;
     /** A second climate field on the home planet, elsewhere what the vertices carry of the craters or rifts; then the share of the natural ground that earthworks left, 1 where there are none; then how closed a forest is there and its tone (src/stands.ts). */
     climate: Float32Array;
     /** Each vertex's place in the ground shader's detail noise, which repeats every detailPeriod metres. */
     details: Float32Array;
-    /** How far the ground lies below the water's level in metres, negative on land, then the water's level above the radius: the sea's, or a lake's round a lake (0 without a sea). */
+    /** How far the ground lies below the water's level in metres, negative on land, then the water's level above the radius: the sea's, or a lake's round a lake (0 without a sea); then the two fields of rock types (src/soil-types.ts). */
     water: Float32Array;
     /** The ridge band's warp at each vertex (see warpAt), then how much of its finer octaves erosion left (see ridgeErosion). */
     warps: Float32Array;
@@ -941,13 +946,13 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
     const positions = new Float32Array(patchVertices * 3);
     const normals = new Float32Array(patchVertices * 3);
     const tilts = level > colourLevel ? new Float32Array(patchVertices * 3) : null;
-    const colours = new Float32Array(patchVertices * 3);
+    const colours = new Float32Array(patchVertices * 4);
     const climate = new Float32Array(patchVertices * 4);
     const details = new Float32Array(patchVertices * 3);
-    const water = new Float32Array(patchVertices * 2);
+    const water = new Float32Array(patchVertices * 4);
     const warps = new Float32Array(patchVertices * 4);
     const skirtDepth = spacing + 2;
-    const [slope, fine, fields] = [[0, 0, 0], [0, 0, 0], [0, 0]];
+    const [slope, fine, fields, soil] = [[0, 0, 0], [0, 0, 0], [0, 0], [0, 0, 0]];
     let [minHeight, maxHeight, radius] = [Infinity, -Infinity, 0];
 
     const put = (target: number, r: number): void =>
@@ -993,10 +998,11 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             putNormal(normals, target, up, slope);
             fields[1] = shade.shape;
             climateAt(terrain, dx, dy, dz, rough, fields);
-            colours.set([land, ridge, fields[0] ?? 0], target * 3);
+            if (features.soilTypes) {soilFieldsAt(terrain, dx, dy, dz, shade.spacing, soil);}
+            colours.set([land, ridge, fields[0] ?? 0, soil[2] ?? 0], target * 4);
             const stand = terrain.kind === "earth" ? standAt(terrain, dx, dy, dz, spacing) : null;
             climate.set([fields[1], natural, stand?.closed ?? 1, stand?.tone ?? 0], target * 4);
-            water.set([nearLake.level - lakeShape(shaded), terrain.seaLevel === null ? 0 : nearLake.level], target * 2);
+            water.set([nearLake.level - lakeShape(shaded), terrain.seaLevel === null ? 0 : nearLake.level, soil[0] ?? 0, soil[1] ?? 0], target * 4);
         }
     }
 
@@ -1008,10 +1014,10 @@ export function buildPatch(terrain: Terrain, request: PatchRequest): PatchData
             const target = side * side + e * side + n;
             faceDirection(face, gridCoordinate(level, x * patchQuads + top % side), gridCoordinate(level, y * patchQuads + Math.floor(top / side)), up);
             put(target, planetRadius + (heights[top] ?? 0) - skirtDepth);
-            for (const array of [normals, tilts, colours]) {array?.copyWithin(target * 3, top * 3, top * 3 + 3);}
+            for (const array of [normals, tilts]) {array?.copyWithin(target * 3, top * 3, top * 3 + 3);}
             warps.copyWithin(target * 4, top * 4, top * 4 + 4);
             climate.copyWithin(target * 4, top * 4, top * 4 + 4);
-            water.copyWithin(target * 2, top * 2, top * 2 + 2);
+            for (const array of [colours, water]) {array.copyWithin(target * 4, top * 4, top * 4 + 4);}
         });
     });
 

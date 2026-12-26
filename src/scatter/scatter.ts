@@ -9,7 +9,7 @@ import { scene, viewFrustum } from "../renderer.ts";
 import { askForShadows, shadowLayer } from "../shadows.ts";
 import { groundHeight, relative } from "../system.ts";
 import { ready } from "../warm-up.ts";
-import { setStone } from "./look.ts";
+import { setStones } from "./look.ts";
 import { makeCpuPicker } from "./pick-cpu.ts";
 import { makeGpuPicker } from "./pick-gpu.ts";
 import type { Picker } from "./picker.ts";
@@ -148,7 +148,7 @@ export function updateScatter(): void
         used = Math.max(used, page + 1);
         nearest = Math.min(nearest, Math.hypot(x, y, z) - (reach[page] ?? 0));
     }
-    setStone(body.terrain.kind);
+    setStones(body.terrain.stones);
     const shadows = features.groundShadows && drawn && nearest < castsWithin;
     if (shadows) {askForShadows();}
     picker.pick({ pages, used, frustum: viewFrustum(frustum), reach, shadows });

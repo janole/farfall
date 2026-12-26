@@ -1,5 +1,6 @@
 import { features } from "./features.ts";
 import { settlementsOf } from "./settlements/settled.ts";
+import type { StoneSet } from "./soil-types.ts";
 import type { SurfaceKind, Terrain } from "./terrain.ts";
 import { heightAt, makeTerrain } from "./terrain.ts";
 import type { WorldVec } from "./world.ts";
@@ -164,6 +165,8 @@ interface Look {
     kind: SurfaceKind;
     seaLevel: number | null;
     tilt: number;
+    /** Its rock types. */
+    stones: StoneSet;
 }
 
 // The spin axis leans from +y towards +z, so the jump spot over +y sits at a middle latitude
@@ -172,7 +175,7 @@ function planet(name: string, index: number, position: WorldVec, radius: number,
 {
     const lean = look.tilt * Math.PI / 180;
     const axis = [0, Math.cos(lean), Math.sin(lean)] as const;
-    const terrain = makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis });
+    const terrain = makeTerrain({ radius, seed, relief, kind: look.kind, seaLevel: look.seaLevel, axis, stones: look.stones });
     if (features.settlements && look.kind !== "gas") {terrain.groundwork = settlementsOf(terrain).groundwork;}
     return { name, index, position, radius, terrain, gravity, air, atmosphere };
 }
@@ -190,29 +193,29 @@ function fromHome(x: number, y: number, z: number): WorldVec
 export const sun: Star = { position: { x: 0, y: 0, z: 0 }, radius: 120_000_000 };
 
 /** The Earth-like home planet: the flight spike's 600 km world, with seas covering about two thirds of it. */
-export const home = planet("Home", 0, homeCentre, 600_000, 20_395_831, 1, 9.81, 1, { kind: "earth", seaLevel: 250, tilt: 50 }, homeAir);
+export const home = planet("Home", 0, homeCentre, 600_000, 20_395_831, 1, 9.81, 1, { kind: "earth", seaLevel: 250, tilt: 50, stones: "home" }, homeAir);
 /** The home planet's airless, cratered moon, 40,000 km away. */
-export const moon = planet("Moon", 1, { x: homeCentre.x + 28_000_000, y: homeCentre.y + 6_000_000, z: homeCentre.z - 28_000_000 }, 170_000, 7_310_442, 0.6, 1.6, 0, { kind: "moon", seaLevel: null, tilt: 30 });
+export const moon = planet("Moon", 1, { x: homeCentre.x + 28_000_000, y: homeCentre.y + 6_000_000, z: homeCentre.z - 28_000_000 }, 170_000, 7_310_442, 0.6, 1.6, 0, { kind: "moon", seaLevel: null, tilt: 30, stones: "moon" });
 /** The red desert planet with a thin atmosphere, about 3 million km away and further from the sun. */
-export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3, { kind: "desert", seaLevel: null, tilt: 35 }, desertAir);
+export const desert = planet("Desert", 2, { x: homeCentre.x - 1_400_000_000, y: homeCentre.y - 1_900_000_000, z: homeCentre.z + 1_800_000_000 }, 480_000, 91_806_127, 0.8, 3.7, 0.3, { kind: "desert", seaLevel: null, tilt: 35, stones: "desert" }, desertAir);
 
 /** The ice world, further from the sun: sheets of ice cut by crevasses, and frozen seas. */
-export const ice = planet("Ice", 3, fromHome(-3.2e9, -1.1e9, -1.9e9), 420_000, 55_170_263, 0.5, 4.6, 0.4, { kind: "ice", seaLevel: -120, tilt: 40 }, iceAir);
+export const ice = planet("Ice", 3, fromHome(-3.2e9, -1.1e9, -1.9e9), 420_000, 55_170_263, 0.5, 4.6, 0.4, { kind: "ice", seaLevel: -120, tilt: 40, stones: "ice" }, iceAir);
 /** The volcanic world, nearer the sun: black basalt cut by channels of lava, which also stands in its basins. */
-export const volcanic = planet("Lava", 4, fromHome(1.9e9, 1.2e9, 1.6e9), 450_000, 33_094_511, 0.7, 6.8, 0.7, { kind: "volcanic", seaLevel: -420, tilt: 25 }, sulphurAir);
+export const volcanic = planet("Lava", 4, fromHome(1.9e9, 1.2e9, 1.6e9), 450_000, 33_094_511, 0.7, 6.8, 0.7, { kind: "volcanic", seaLevel: -420, tilt: 25, stones: "volcanic" }, sulphurAir);
 /** The ocean world: the home planet's kind of ground under a sea so high that only its mountains stand out of it, as chains of islands. As large as the home planet, as src/clouds.ts needs. */
-export const ocean = planet("Ocean", 5, fromHome(1.5e9, -1.3e9, -2.1e9), home.radius, 64_829_377, 0.5, 9.2, 1.1, { kind: "earth", seaLevel: 700, tilt: 58 }, oceanAir);
+export const ocean = planet("Ocean", 5, fromHome(1.5e9, -1.3e9, -2.1e9), home.radius, 64_829_377, 0.5, 9.2, 1.1, { kind: "earth", seaLevel: 700, tilt: 58, stones: "ocean" }, oceanAir);
 
 /** The gas giant's rings, which lie in the plane of its equator: their inner and outer edge in its radii. */
 export const rings = { inner: 1.28, outer: 2.35 } as const;
 const giantCentre = fromHome(-5.2e9, -2.6e9, 3.4e9);
 const giantOffset = (x: number, y: number, z: number): WorldVec => ({ x: giantCentre.x + x, y: giantCentre.y + y, z: giantCentre.z + z });
 /** The gas giant's cratered moon, near enough for the giant to fill a good part of its sky, and above the plane of the rings. */
-export const innerMoon = planet("Inner Moon", 6, giantOffset(15_000_000, 11_000_000, 13_000_000), 140_000, 12_706_981, 0.7, 1.4, 0, { kind: "moon", seaLevel: null, tilt: 20 });
+export const innerMoon = planet("Inner Moon", 6, giantOffset(15_000_000, 11_000_000, 13_000_000), 140_000, 12_706_981, 0.7, 1.4, 0, { kind: "moon", seaLevel: null, tilt: 20, stones: "moon" });
 /** Its frozen moon further out. */
-export const outerMoon = planet("Outer Moon", 7, giantOffset(-38_000_000, 13_000_000, -20_000_000), 190_000, 48_213_077, 0.6, 1.9, 0, { kind: "ice", seaLevel: null, tilt: 45 });
+export const outerMoon = planet("Outer Moon", 7, giantOffset(-38_000_000, 13_000_000, -20_000_000), 190_000, 48_213_077, 0.6, 1.9, 0, { kind: "ice", seaLevel: null, tilt: 45, stones: "ice" });
 /** The ringed gas giant, 6.7 million km away. */
-export const giant = planet("Giant", 8, giantCentre, 5_000_000, 90_125_633, 0, 14, 0, { kind: "gas", seaLevel: null, tilt: 27 });
+export const giant = planet("Giant", 8, giantCentre, 5_000_000, 90_125_633, 0, 14, 0, { kind: "gas", seaLevel: null, tilt: 27, stones: "moon" });
 
 /** Every body the ship can fly to, in index order; the gas giant comes last. */
 export const planets: readonly Planet[] = features.outerWorlds ? [home, moon, desert, ice, volcanic, ocean, innerMoon, outerMoon, giant] : [home, moon, desert];

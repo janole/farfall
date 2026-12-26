@@ -2,11 +2,11 @@ import { cross, Discard, dot, floor, fract, max, renderGroup, smoothstep, sqrt, 
 import type { Material, Node } from "three/webgpu";
 import { BufferAttribute, BufferGeometry, Color } from "three/webgpu";
 
-import type { Role } from "../palette.ts";
 import { color } from "../palette.ts";
 import { dissolve } from "../pixel-noise.ts";
+import type { StoneSet } from "../soil-types.ts";
+import { stoneSets } from "../soil-types.ts";
 import { sunUp, toSun, upwards } from "../surroundings.ts";
-import type { SurfaceKind } from "../terrain.ts";
 import type { Rings, ScatterLayer } from "./layers.ts";
 import type { ObjectNodes } from "./picker.ts";
 import type { Way } from "./rings.ts";
@@ -23,18 +23,22 @@ type Float = Node<"float">;
 type Vec3 = Node<"vec3">;
 type Vec4 = Node<"vec4">;
 
-/** Stone by kind of planet. */
-const stones: Record<SurfaceKind, Role> = { earth: "rock", moon: "moonRock", desert: "desertRock", ice: "iceRock", volcanic: "basaltPale", gas: "rock" };
+/** The rock types of the planet the camera is at (src/soil-types.ts). */
+const stones = [0, 1, 2, 3].map(() => uniform(new Color()).setGroup(renderGroup));
 
-/** The stone of the planet the camera is at. */
-export const stone = uniform(new Color()).setGroup(renderGroup);
+/** The colour of one of the planet's rock types, by its place among them. */
+export function stoneOf(kind: Float): Vec3
+{
+    const [common, first, second, third] = stones.map(({ rgb }) => rgb) as [Vec3, Vec3, Vec3, Vec3];
+    return kind.lessThan(0.5).select(common, kind.lessThan(1.5).select(first, kind.lessThan(2.5).select(second, third)));
+}
 /** What lies on things in the cold. */
 export const snow = uniform(new Color(color("snow"))).setGroup(renderGroup);
 
-/** Sets the stone for the kind of ground the camera is at. */
-export function setStone(kind: SurfaceKind): void
+/** Sets the rock types for the planet the camera is at. */
+export function setStones(set: StoneSet): void
 {
-    stone.value.set(color(stones[kind]));
+    stoneSets[set].forEach(({ rock }, n) => stones[n]?.value.set(color(rock)));
 }
 
 /** An object in the vertex shader. */

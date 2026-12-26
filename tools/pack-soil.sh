@@ -1,13 +1,13 @@
 #!/bin/bash
-# Packs surface scans into public/soil.webp: from the top, for each layer its slope along x, its
-# slope along y, its height and its brightness, as grey squares below each other. Needs curl, unzip
+# Packs surface scans into public/soil.webp: from the top, a row for each layer with its slope along
+# x, its slope along y, its height and its brightness, as grey squares. Needs curl, unzip
 # and ImageMagick 7. All scans are CC0 1.0 from https://ambientcg.com/a/<name>.
 set -eu
 size=512
-layers="Grass004 Ground067 Gravel022 Rock026 Ground080"
+layers="Grass004 Ground067 Gravel022 Rock026 Ground080 Ground055S Ground083 Ground031 Rocks008 Ground077"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-planes=()
+rows=()
 for name in $layers
 do
     curl -fsSL "https://ambientcg.com/get?file=${name}_1K-PNG.zip" -o "$scratch/$name.zip"
@@ -20,6 +20,7 @@ do
     magick "${map}_Color.png" -colorspace RGB -filter Box -resize "${size}x${size}!" -grayscale Rec709Luminance -set colorspace sRGB -virtual-pixel tile "$scratch/light.miff"
     magick "$scratch/light.miff" -virtual-pixel tile -blur 0x64 "$scratch/broad.miff"
     magick "$scratch/light.miff" "$scratch/broad.miff" -fx 'sqrt(min(1,u/(4*max(v,0.001))))' -depth 8 "$scratch/$name-3.png"
-    for plane in 0 1 2 3; do planes+=("$scratch/$name-$plane.png"); done
+    magick "$scratch/$name-0.png" "$scratch/$name-1.png" "$scratch/$name-2.png" "$scratch/$name-3.png" +append "$scratch/$name-row.png"
+    rows+=("$scratch/$name-row.png")
 done
-magick "${planes[@]}" -append -colorspace Gray -quality "${1:-82}" public/soil.webp
+magick "${rows[@]}" -append -colorspace Gray -quality "${1:-76}" public/soil.webp
