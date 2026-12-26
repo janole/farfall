@@ -5,10 +5,10 @@ import type { GroundView } from "./hud-map.ts";
 import { mapOrigin } from "./hud-map.ts";
 import { overlayElement } from "./hud-overlay.ts";
 import type { Look } from "./looks.ts";
-import { askPicture, askSheet } from "./map/ask.ts";
+import { askSheet } from "./map/ask.ts";
 import { followNose, fromShip, mapReach, mapReady, mapShare, mostMoved, needsPicture } from "./map/ground-map.ts";
 import { makeMapView } from "./map/map-view.ts";
-import type { GroundInk } from "./map/paint.ts";
+import { paintSheet } from "./map/picture.ts";
 import type { MapSheet } from "./map/sheet.ts";
 import type { Direction } from "./settlements/habitability.ts";
 import type { PlacesView } from "./settlements/places.ts";
@@ -49,8 +49,6 @@ export interface GroundMapState extends GroundView
 
 /** A sheet reaches this many times as far as the map shows, with this many cells along its side for the water. */
 const use = { over: 1.6, cells: 128 } as const;
-/** The largest side of a picture, in pixels; in very large windows it is a little soft instead. */
-const largestSide = 2048;
 /** The map stays as it is until something on it has moved this many device pixels or its strength has changed this much, neither of which can be seen. */
 const finest = { move: 0.5, share: 0.02 } as const;
 /** How quickly the map's reach follows the ship's height, per second. */
@@ -69,13 +67,6 @@ export function setGroundMap(on: boolean): void
 export function groundMapOn(): boolean
 {
     return wanted;
-}
-
-function inkOf(look: Look, { terrain: { kind } }: Planet): GroundInk
-{
-    const { colours, glow, map: { bold } } = look;
-    const water = kind === "volcanic" ? colours.hudLava : kind === "ice" ? colours.hudIce : colours.hudWater;
-    return { water, highway: colours.hud, lane: colours.hudInk, edge: colours.hudEdge, glow, bold };
 }
 
 function sameSize(a: HudSize, b: HudSize): boolean
@@ -123,11 +114,8 @@ export function createGroundMap()
     const paint = async (sheet: MapSheet, on: Planet): Promise<void> =>
     {
         if (!look) {return;}
-        const side = Math.min(largestSide, Math.ceil(2 * look.map.radius * sharpness * sheet.reach / shown));
-        const wish = { sheet, look, shown, sharpness, side };
-        const { reach, water, highways, lanes } = sheet;
-        const pixels = side / (2 * reach) * shown / look.map.radius;
-        const answer = await askPicture({ sheet: { reach, water, highways, lanes }, ink: inkOf(look, on), side, unit: pixels });
+        const wish = { sheet, look, shown, sharpness };
+        const answer = await paintSheet(sheet, on, look, { radius: look.map.radius * sharpness, shown, unit: sharpness });
         arrived.push({ ...wish, ...answer });
     };
     // A sheet counts as there once its picture is, so that both change in the same frame.

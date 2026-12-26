@@ -167,6 +167,9 @@ main {
     white-space: nowrap;
     transform: translateX(calc((var(--x, 0) + 46) * var(--u)));
 }
+.menu .entries button[hidden] {
+    display: none;
+}
 .menu .entries button:hover {
     color: var(--ink);
 }
@@ -419,6 +422,118 @@ main {
     padding-bottom: calc(34 * var(--u));
     mask-image: linear-gradient(#000 calc(100% - 38 * var(--u)), transparent);
 }
+/* The map (src/menu-map.ts): the round map and what explains it beside it. */
+.menu .map .sides {
+    flex: 1;
+    display: flex;
+    gap: calc(22 * var(--u));
+    min-height: 0;
+}
+.menu .map .ground {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+.menu .map canvas {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+}
+.menu .map .waiting {
+    position: absolute;
+    bottom: 12%;
+    left: 50%;
+    max-width: none;
+    margin: 0;
+    padding: calc(3 * var(--u)) calc(12 * var(--u));
+    background: var(--board);
+    white-space: nowrap;
+    transform: translateX(-50%);
+    animation: map-waiting 0.15s 0.12s backwards;
+}
+.menu .map .waiting:empty {
+    display: none;
+}
+.menu .map .empty .waiting {
+    bottom: 50%;
+    background: none;
+    transform: translate(-50%, 50%);
+}
+/* Not at once, or every zoom to a picture that is nearly there would flash. */
+@keyframes map-waiting {
+    from {
+        opacity: 0;
+    }
+}
+.menu .map .legend {
+    flex: none;
+    width: calc(172 * var(--u));
+}
+.menu .map .legend strong {
+    display: block;
+    font-size: calc(26 * var(--u));
+    font-weight: var(--strong);
+    line-height: 1.2;
+}
+.menu .map .scale {
+    color: var(--dim);
+}
+.menu .map .ruler {
+    display: block;
+    box-sizing: border-box;
+    width: calc(var(--long, 0) * var(--u));
+    height: calc(7 * var(--u));
+    margin-bottom: calc(3 * var(--u));
+    border: solid var(--ink);
+    border-width: 0 max(1px, calc(1.6 * var(--u))) max(1px, calc(1.6 * var(--u)));
+}
+.menu .map .zoom {
+    display: block;
+    min-height: 0;
+    margin: calc(18 * var(--u)) 0;
+    padding: 0;
+    background: none;
+}
+.menu .map .zoom .choices {
+    justify-content: flex-start;
+}
+.menu .map .zoom button {
+    width: calc(44 * var(--u));
+    padding: 0;
+    font-size: calc(22 * var(--u));
+    line-height: calc(36 * var(--u));
+}
+.menu .map ul {
+    margin: 0 0 calc(14 * var(--u));
+    padding: 0;
+    list-style: none;
+}
+.menu .map li {
+    display: flex;
+    align-items: center;
+    gap: calc(8 * var(--u));
+    height: calc(26 * var(--u));
+}
+.menu .map li[hidden] {
+    display: none;
+}
+.menu .map svg {
+    width: calc(20 * var(--u));
+    fill: none;
+    stroke: var(--ink);
+}
+.menu .map .full {
+    fill: var(--main);
+    stroke: none;
+}
+.menu .map .tick {
+    stroke: var(--plate);
+    stroke-width: 2.2;
+}
+.menu .map .count {
+    color: var(--dim);
+}
 .menu .hint {
     position: absolute;
     bottom: calc(26 * var(--u));
@@ -549,6 +664,12 @@ main {
     .menu .panel {
         padding: calc(16 * var(--u));
     }
+    .menu .map .sides {
+        gap: calc(12 * var(--u));
+    }
+    .menu .map .legend {
+        width: calc(140 * var(--u));
+    }
     .menu .row {
         grid-template-columns: calc(120 * var(--u)) 1fr calc(54 * var(--u));
         gap: calc(8 * var(--u));
@@ -561,5 +682,24 @@ main {
     .prompts li,
     .open-menu {
         transition: none;
+    }
+}
+/* The map's legend goes under it where both don't fit side by side. */
+@media (max-width: 600px) {
+    .menu .map .sides {
+        flex-direction: column;
+        overflow-y: auto;
+    }
+    .menu .map .ground {
+        flex: none;
+        aspect-ratio: 1;
+    }
+    .menu .map .legend {
+        width: auto;
+    }
+    .menu .map ul {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 calc(14 * var(--u));
     }
 }

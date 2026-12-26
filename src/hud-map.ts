@@ -6,6 +6,7 @@ import { onSheet } from "./map/frame.ts";
 import type { NameCandidate } from "./map/ground-map.ts";
 import { fromShip, pickNames } from "./map/ground-map.ts";
 import type { MapView } from "./map/map-view.ts";
+import { isBig, traceShip, traceSite } from "./map/marks.ts";
 import { distanceReading } from "./readings.ts";
 import type { PlacesView } from "./settlements/places.ts";
 import { unit } from "./settlements/sites.ts";
@@ -109,21 +110,11 @@ function drawMarks(pen: HudPen, ground: GroundView, named: Set<number>): { named
 
     const marks = (chosen: boolean, big: boolean): void =>
     {
-        const some = sites.filter(({ id, kind }) => (id === picked?.id) === chosen && (kind === "city" || kind === "town") === big);
+        const some = sites.filter(({ id, kind }) => (id === picked?.id) === chosen && isBig(kind) === big);
         if (some.length === 0) {return;}
         pen.line(path =>
         {
-            for (const { kind, at: [x, flat] } of some)
-            {
-                const y = flat * tilt;
-                if (kind === "plant" || kind === "mine" || kind === "geothermal") {path.rect(x - 4, y - 4, 8, 8);}
-                else
-                {
-                    const r = big ? 6 : 3.4;
-                    path.moveTo(x + r, y);
-                    path.arc(x, y, r, 0, 2 * Math.PI);
-                }
-            }
+            for (const { kind, at: [x, y] } of some) {traceSite(path, kind, x, y * tilt);}
         }, chosen ? "hudTarget" : "hudInk", big ? 2.4 : 1.8, { alpha });
     };
     marks(false, false);
@@ -236,15 +227,7 @@ function marksPart({ map }: Look): HudPart
                     const { share, shown, turn, north } = ground;
                     const marks = drawMarks(pen, ground, named);
                     named = marks.named;
-                    pen.fill(path =>
-                    {
-                        const flat = (1 + tilt) / 2;
-                        path.moveTo(0, -11 * flat);
-                        path.lineTo(8, 9 * flat);
-                        path.lineTo(0, 4.4 * flat);
-                        path.lineTo(-8, 9 * flat);
-                        path.closePath();
-                    }, "hudInk", share);
+                    pen.fill(path => { traceShip(path, (1 + tilt) / 2); }, "hudInk", share);
                     if (north.sure > 0) {drawNorth(pen, north.turn - turn, marks.arrow, share * north.sure);}
                     // Not kept as a picture: it changes too often on the way up or down.
                     const { value, unit: of } = distanceReading(Math.round(shown / 100) * 100);

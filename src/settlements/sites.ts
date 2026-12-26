@@ -142,6 +142,8 @@ export interface SiteMap {
      * leaves out the tiers below that kind's, which a query for a large area should.
      */
     sitesNear: (position: WorldVec, distance: number, smallest?: SiteKind) => Site[];
+    /** The sites with one of some ids among those near a position; quick far out as well, since no other site is worked out. */
+    sitesWithIds: (position: WorldVec, distance: number, ids: ReadonlySet<number>) => Site[];
     /** The sites whose middle is in a patch, its lower edges included. */
     sitesInPatch: (patch: GroundSquare, smallest?: SiteKind) => Site[];
     /** The site of one cell of a grid, in `siteCells`' order, or null. */
@@ -337,6 +339,12 @@ export function makeSiteMap(planet: Terrain): SiteMap
         {
             const at = unit(position);
             return tiers.slice(0, depth(smallest)).flatMap((_, tier) => search(tier, siteIn, at, distance));
+        },
+        sitesWithIds: (position, distance, ids) =>
+        {
+            const at = unit(position);
+            const wanted: typeof siteIn = (tier, ...cell) => ids.has(siteId(terrain.seed, tier, ...cell)) ? siteIn(tier, ...cell) : null;
+            return tiers.flatMap((_, tier) => search(tier, wanted, at, distance));
         },
         sitesInPatch: ({ face, level, x, y }, smallest) => tiers.slice(0, depth(smallest)).flatMap(({ perFace }, tier) =>
         {
