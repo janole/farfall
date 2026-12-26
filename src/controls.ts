@@ -3,6 +3,7 @@ import type { FlightInput } from "./flight.ts";
 import type { PilotIntent } from "./follow.ts";
 import { actionKeys, padActions } from "./key-table.ts";
 import { capture } from "./stillpine/pointer-lock.ts";
+import type { WalkInput } from "./stillpine/walker.ts";
 
 // Keyboard, mouse and gamepad onto one set of flight axes. The mouse, with pointer lock, deflects
 // a virtual stick that springs back to the centre when the mouse stops, so it commands a turn rate
@@ -15,7 +16,7 @@ import { capture } from "./stillpine/pointer-lock.ts";
 // don't count.
 
 /** A one-shot action from a key or a gamepad button. */
-export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}` | "jumpTarget";
+export type Action = "mode" | "drive" | "gravity" | "air" | "view" | "zeroThrottle" | "sun" | "target" | "pitch" | "steering" | "ship" | "lock" | "follow" | "formation" | `jump${1 | 2 | 3 | 4 | 5}` | `planet${1 | 2 | 3}` | "jumpTarget" | "door";
 
 /** What the pilot holds down to fly, by keys or gamepad, as far as the key prompts name it. */
 export type Held = "throttleUp" | "throttleDown" | "rollLeft" | "rollRight" | "rise" | "sink";
@@ -43,10 +44,15 @@ const leverRate = 0.6;
 const mouseGain = 0.006;
 const mouseReturn = 0.12;
 
+/** How far the view turns on foot per pixel of mouse movement, in radians, as in Stillpine. */
+const lookGain = 0.0022;
+
 const held = new Set<string>();
 const actions: Action[] = [];
 const mouseStick = { x: 0, y: 0 };
 let mouseMoved = 0;
+/** How far the mouse has turned the walker's view since the last read, in radians. */
+const looked = { yaw: 0, pitch: 0 };
 let lever = 0;
 let intent: PilotIntent = { steer: false, translate: false };
 let padPressed: boolean[] = [];
@@ -96,6 +102,8 @@ export function startControls(canvas: HTMLCanvasElement): void
         mouseStick.x = clamp(mouseStick.x + event.movementX * mouseGain);
         mouseStick.y = clamp(mouseStick.y - event.movementY * mouseGain);
         mouseMoved += Math.abs(event.movementX) + Math.abs(event.movementY);
+        looked.yaw -= event.movementX * lookGain;
+        looked.pitch -= event.movementY * lookGain;
     });
 }
 
@@ -155,8 +163,28 @@ export function releaseControls(): void
     actions.length = 0;
     centreMouse();
     mouseMoved = 0;
+    takeLook();
     heldNow = [];
     padPressed = firstPad()?.buttons.map(b => b.pressed) ?? [];
+}
+
+/** Takes how far the mouse has turned the walker's view since the last call, in radians: yaw positive to the left, pitch up. */
+export function takeLook(): { yaw: number; pitch: number }
+{
+    const taken = { ...looked };
+    Object.assign(looked, { yaw: 0, pitch: 0 });
+    return taken;
+}
+
+/** Reads the keys for walking: W and S or the arrows walk, A and D step aside, the arrows turn and Shift runs. The throttle lever stays as it is. */
+export function readWalk(): WalkInput
+{
+    return {
+        forward: clamp(key("KeyW") + key("ArrowUp") - key("KeyS") - key("ArrowDown")),
+        strafe: key("KeyD") - key("KeyA"),
+        turn: key("ArrowLeft") - key("ArrowRight"),
+        run: boostKeys.some(code => held.has(code)),
+    };
 }
 
 /** What the pilot deliberately touched in the last read. */

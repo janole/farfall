@@ -3,8 +3,9 @@ import { buildTile } from "./scatter/tiles.ts";
 import type { Planet } from "./system.ts";
 import { planets } from "./system.ts";
 import { buildPatch } from "./terrain.ts";
+import { sampleFooting } from "./walking/footing.ts";
 
-// Builds the planets' patches and scatter tiles off the main thread, one request at a time, and
+// Builds the planets' patches, scatter tiles and the ground under a walker off the main thread, one request at a time, and
 // hands their arrays back without copying them.
 
 function bodyAt(index: number): Planet
@@ -16,6 +17,12 @@ function bodyAt(index: number): Planet
 
 addEventListener("message", ({ data }: MessageEvent<GroundRequest>) =>
 {
+    if ("footing" in data)
+    {
+        const footing = sampleFooting(bodyAt(data.footing.body).terrain, data.footing);
+        postMessage({ footing } satisfies GroundAnswer, { transfer: [footing.heights.buffer, footing.depths.buffer] });
+        return;
+    }
     if ("tile" in data)
     {
         const tile = buildTile(bodyAt(data.tile.body).terrain, data.tile);

@@ -89,6 +89,8 @@ let mode: HudMode = "full";
 /** The instruments' size, on top of what the window asks for. */
 let scale = 1;
 let debug = false;
+/** Whether the player isn't flying, so nothing but notices shows. */
+let resting = false;
 let notice = { text: "", at: -Infinity };
 
 const lessMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -109,6 +111,12 @@ export function setHud(next: HudMode): void
 export function hudMode(): HudMode
 {
     return mode;
+}
+
+/** Hides the flight HUD but for notices while the player isn't flying; the mode stays what it was. */
+export function restHud(on: boolean): void
+{
+    resting = on;
 }
 
 /** Makes the instruments larger or smaller, 1 being their own size; the marks in the world keep theirs. */
@@ -175,17 +183,18 @@ export function drawHud(ship: Ship, throttle: number, settings: FlightSettings, 
     const size = hudSize(innerWidth, innerHeight, devicePixelRatio, scale);
     const calm = lessMotion.matches;
     motion.step(ship, time, started, calm);
-    if (mode !== "full") {groundMap.hide();}
-    const ground = mode === "full" ? groundMap.update(ship, flight.height, places, look, size, started) : null;
+    const shown = resting ? "off" : mode;
+    if (shown !== "full") {groundMap.hide();}
+    const ground = shown === "full" ? groundMap.update(ship, flight.height, places, look, size, started) : null;
     const sweep = look.moves && !calm ? motion.sweep() : 1;
-    const frame = { mode, now: started, flight, scanner, ground, vitals: ownVitals(), trip: watchTrip(flight, time), calm, sweep, notice };
+    const frame = { mode: shown, now: started, flight, scanner, ground, vitals: ownVitals(), trip: watchTrip(flight, time), calm, sweep, notice };
     backdrop.update(frame, size);
     layer.update(frame, size);
     moveInstruments(size.unit, sweep);
     const plain = hudSize(innerWidth, innerHeight, devicePixelRatio);
     fitOverlay(marks, plain);
     marks.clearRect(-innerWidth / 2, -innerHeight / 2, innerWidth, innerHeight);
-    if (mode !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts, ground !== null);}
+    if (shown !== "off") {drawMarks(plain.unit, ship, flight, contacts, lock, places, prompts, ground !== null);}
     times.add(performance.now() - started);
 }
 

@@ -2,7 +2,7 @@
 
 Trees, forest floor, water, the pause menu, the HUD's pen and the walker with its physics made for [Stillpine](https://github.com/janole/stillpine), a walk
 through a Finnish forest, taken at commit `fdea748` (2026-12), the menu
-and the pen at `7853cb1`, the walker and the physics at `a221669`. Same owner, same licence
+and the pen at `7853cb1`, the walker and the physics at `f761a75`. Same owner, same licence
 (FSL-1.1-ALv2).
 
 They are on their way to being a library of their own, so this folder follows two rules, which

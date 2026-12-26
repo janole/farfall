@@ -57,7 +57,8 @@ class WorldCascades extends CSMShadowNode
 }
 
 let cascades: WorldCascades | null = null;
-let aspect = 0;
+/** The camera's shape the cascades fit. */
+let fitted = { aspect: 0, fov: 0 };
 let asked = false;
 
 /** Gives the sun's light its shadows; call once, before anything is drawn. */
@@ -90,9 +91,9 @@ export function updateShadows(): void
     const on = asked;
     asked = false;
     if (!cascades || cascades.lights.length === 0) {return;}
-    if (aspect !== camera.aspect)
+    if (fitted.aspect !== camera.aspect || fitted.fov !== camera.fov)
     {
-        aspect = camera.aspect;
+        fitted = { aspect: camera.aspect, fov: camera.fov };
         cascades.updateFrustums();
     }
     for (const { shadow } of cascades.lights as unknown as Cascade[])
