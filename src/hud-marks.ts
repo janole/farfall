@@ -1,6 +1,8 @@
 import { Vector3 } from "three/webgpu";
 
 import type { Ship } from "./flight.ts";
+import type { Rect } from "./hud-callouts.ts";
+import { overlap } from "./hud-callouts.ts";
 import type { HudPen } from "./looks.ts";
 import { worded } from "./looks.ts";
 import type { Vec } from "./readings.ts";
@@ -82,13 +84,14 @@ export function drawVelocity(pen: HudPen, ship: Ship, s: number): void
     }, "hud", pen.style().marks.velocityWidth * s);
 }
 
-// One rung of the ladder, its ends bent towards the horizon; dashed below it, labelled in degrees.
-function drawRung(pen: HudPen, angle: number, y: number, alpha: number, s: number): void
+// One rung of the ladder, its ends bent towards the horizon; dashed below it, every other one with its
+// degrees added to the numbers.
+function drawRung(pen: HudPen, angle: number, y: number, alpha: number, s: number, numbers: RungNumber[]): void
 {
     // Past straight up or down the ladder comes back on the other side.
     const pitch = Math.abs(angle) > 90 ? Math.sign(angle) * 180 - angle : angle;
     const major = pitch % 10 === 0;
-    const { horizon: { role, bold }, text } = pen.style().marks;
+    const { horizon: { role, bold } } = pen.style().marks;
     const [inner, outer] = [70 * s, (major ? 130 : 100) * s];
     const bend = Math.sign(angle) * (Math.abs(angle) > 90 ? -1 : 1) * 8 * s;
     pen.line(path =>
@@ -114,14 +117,45 @@ function drawRung(pen: HudPen, angle: number, y: number, alpha: number, s: numbe
         }
     }, role, 1.5 * bold * s, { alpha });
     if (!major) {return;}
-    for (const side of [-1, 1]) {pen.text(String(pitch), side * (outer + 20 * s), y, text.rest * s, role, { alpha });}
+    for (const side of [-1, 1]) {numbers.push({ text: String(pitch), x: side * (outer + 20 * s), y, alpha });}
+}
+
+/** A number at an end of a rung, placed as if the ship were level. */
+interface RungNumber
+{
+    text: string;
+    x: number;
+    y: number;
+    alpha: number;
+}
+
+/** The ladder's numbers, for drawing once the names are placed. */
+export interface LadderNumbers
+{
+    bank: number;
+    numbers: RungNumber[];
+}
+
+/** Draws the ladder's numbers but those that would run into one of the names. */
+export function drawLadderNumbers(pen: HudPen, { bank, numbers }: LadderNumbers, names: readonly Rect[], s: number): void
+{
+    const { horizon: { role }, text: { rest } } = pen.style().marks;
+    const [cos, sin] = [Math.cos(bank), Math.sin(bank)];
+    const free = numbers.filter(({ x, y }) =>
+    {
+        const [px, py] = [x * cos + y * sin, y * cos - x * sin];
+        const room = rest * s;
+        return !names.some(name => overlap(name, { left: px - room, right: px + room, top: py - room / 2, bottom: py + room / 2 }));
+    });
+    pen.turned(0, 0, -bank, () => { for (const { text, x, y, alpha } of free) {pen.text(text, x, y, rest * s, role, { alpha });} });
 }
 
 // Every rung's middle lies straight above or below the view's centre along the local up, so its
 // place is exact at any bank.
-/** Draws the horizon, and the ladder if wanted, as the camera sees them. */
-export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rungs: boolean): void
+/** Draws the horizon, and the ladder if wanted, as the camera sees them; returns the ladder's numbers, not drawn yet. */
+export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rungs: boolean): LadderNumbers
 {
+    const numbers: RungNumber[] = [];
     forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
     right.set(1, 0, 0).applyQuaternion(camera.quaternion);
     top.set(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -153,9 +187,10 @@ export function drawHorizon(pen: HudPen, up: Vec, alpha: number, s: number, rung
         for (let angle = Math.ceil((nose - span) / rungStep) * rungStep; angle <= nose + span; angle += rungStep)
         {
             const y = place(angle);
-            if (angle !== 0 && shown(y) > 0) {drawRung(pen, angle, y, alpha * shown(y), s);}
+            if (angle !== 0 && shown(y) > 0) {drawRung(pen, angle, y, alpha * shown(y), s, numbers);}
         }
     });
+    return { bank, numbers };
 }
 
 /** Draws a contact's chevron, in the full HUD with its kind and range. */

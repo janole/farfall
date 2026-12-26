@@ -15,7 +15,7 @@ import { createHudLayer } from "./hud-layer.ts";
 import { drawLead } from "./hud-lead.ts";
 import type { LockView } from "./hud-lock.ts";
 import { drawLock } from "./hud-lock.ts";
-import { drawContact, drawHorizon, drawNose, drawVelocity } from "./hud-marks.ts";
+import { drawContact, drawHorizon, drawLadderNumbers, drawNose, drawVelocity } from "./hud-marks.ts";
 import type { HudMode } from "./hud-modes.ts";
 import { nextHudMode } from "./hud-modes.ts";
 import { createHudMotion } from "./hud-motion.ts";
@@ -211,7 +211,7 @@ function moveInstruments(unit: number, sweep: number): void
 function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: readonly Contact[], lock: LockView | null, places: PlacesView | null, prompts: Rect | null, mapped: boolean): void
 {
     const full = mode === "full";
-    if (flight.near > 0) {drawHorizon(pen, upAt(ship), flight.near * (full ? 0.9 : 0.6), s, full);}
+    const ladder = flight.near > 0 ? drawHorizon(pen, upAt(ship), flight.near * (full ? 0.9 : 0.6), s, full) : null;
     for (const contact of contacts)
     {
         if (contact.listed && contact.route !== lock?.route) {drawContact(pen, contact, s, full);}
@@ -223,7 +223,8 @@ function drawMarks(s: number, ship: Ship, flight: FlightReadings, contacts: read
     // Low enough for the ground map, the way to another planet is of no use yet, only its name and distance.
     // Down at the target there is nothing left to point at: its centre is below the ground.
     const target = targetBody() !== referenceBody() || flight.near < 1 ? drawTarget(pen, ship, s, !full || mapped, edge) : null;
-    if (places) {drawPlaces(pen, places, s, full, edge, sight, target, [...Object.values(instruments), ...prompts ? [prompts] : []]);}
+    const names = places ? drawPlaces(pen, places, s, full, edge, sight, target, [...Object.values(instruments), ...prompts ? [prompts] : []]) : [];
+    if (ladder) {drawLadderNumbers(pen, ladder, names, s);}
     if (!lock) {return;}
     drawLock(pen, lock, s, full, edge, sight);
     if (features.combatHud) {drawLead(pen, lock, ship.orientation, s, full);}

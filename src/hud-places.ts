@@ -33,18 +33,17 @@ function placeLines({ picked, pad }: PlacesView, look: Look): string[]
     return [worded(look, name), `${worded(look, kind)} · ${value} ${unit}`];
 }
 
-function drawOther(pen: HudPen, { name, kind, position }: PlaceMark, taken: Rect[], s: number, edge: EdgeLimits): boolean
+function drawOther(pen: HudPen, { name, kind, position }: PlaceMark, taken: readonly Rect[], s: number, edge: EdgeLimits): Rect | null
 {
     const { x, y, ahead } = viewBearing(position);
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
-    if (!ahead || !inReach(px, py, s, edge)) {return false;}
+    if (!ahead || !inReach(px, py, s, edge)) {return null;}
     const nameSize = pen.style().marks.text.other;
     const text = `${worded(pen.style(), name)} · ${worded(pen.style(), kind)}`;
     const [wide, high] = [lineWidth(pen, text, nameSize * s) / 2 + 6 * s, nameSize * 0.8 * s];
     const middle = py - (stalk + 10) * s;
     const box = { left: px - wide, right: px + wide, top: middle - high, bottom: middle + high };
-    if (taken.some(other => overlap(box, other))) {return false;}
-    taken.push(box);
+    if (taken.some(other => overlap(box, other))) {return null;}
     pen.line(path =>
     {
         path.moveTo(px + 3 * s, py);
@@ -53,16 +52,17 @@ function drawOther(pen: HudPen, { name, kind, position }: PlaceMark, taken: Rect
         path.lineTo(px, py - stalk * s);
     }, "hudTarget", 1.3 * s, { alpha: 0.75 });
     pen.text(text, px, middle, nameSize * s, "hudTarget", { alpha: 0.9 });
-    return true;
+    return box;
 }
 
-/** Draws the settlements where they are seen, the lines kept off the nose mark at `sight` the edge arrow within the limits and off the target's at `target`, and the others' names off the `instruments`. */
-export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null, target: Rect | null, instruments: readonly Rect[]): void
+/** Draws the settlements where they are seen, the lines kept off the nose mark at `sight` the edge arrow within the limits and off the target's at `target`, and the names off the `instruments`; returns the room the names in sight take. */
+export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boolean, edge: EdgeLimits, sight: { x: number; y: number } | null, target: Rect | null, instruments: readonly Rect[]): Rect[]
 {
     const { position, distance, radius } = view.pad ?? view.picked;
     const { x, y, ahead } = viewBearing(position);
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
     const lines = placeLines(view, pen.style());
+    const names: Rect[] = [];
     const taken = [...instruments];
     const down = view.pad !== null && distance < radius;
     if (sight) {taken.push({ left: sight.x - 60 * s, right: sight.x + 60 * s, top: sight.y - 20 * s, bottom: sight.y + 20 * s });}
@@ -70,13 +70,18 @@ export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boole
     {
         const half = Math.min(Math.max(focalLength() * radius / Math.max(distance, 1), smallest * s), largest * s);
         drawBrackets(pen, px, py, half, s);
-        taken.push({ left: px - half, right: px + half, top: py - half, bottom: py + half }, writeBeside(pen, lines, px, py, half, s, edge, sight, "hudTarget"));
+        names.push(writeBeside(pen, lines, px, py, half, s, edge, sight, "hudTarget", instruments));
+        taken.push({ left: px - half, right: px + half, top: py - half, bottom: py + half });
     }
     else if (!down) {drawEdge(pen, px, py, lines, s, edge, "hudTarget", target);}
-    if (!full) {return;}
+    if (!full) {return names;}
     let named = 0;
     for (const other of view.others)
     {
-        if (named < mostOthers && drawOther(pen, other, taken, s, edge)) {named++;}
+        const name = named < mostOthers ? drawOther(pen, other, [...taken, ...names], s, edge) : null;
+        if (!name) {continue;}
+        names.push(name);
+        named++;
     }
+    return names;
 }
