@@ -27,6 +27,8 @@ const markRoom = 8;
 /** How far over its mark a name is, and the height it takes. */
 const nameLift = 17;
 const nameHigh = 17;
+/** The room the ship's mark takes to each side of the disc's middle, and how much of it is above and below. */
+const shipRoom = { wide: 8, high: 18 } as const;
 /** How far in from the rim the north mark goes for an arrow at its place. */
 const northAside = 22;
 /** The sizes of texts. */
@@ -142,7 +144,11 @@ function drawMarks(pen: HudPen, ground: GroundView, named: Set<number>): { named
         if (!names.has(id)) {continue;}
         const chosen = id === picked.id;
         const most = Math.max(0, radius + beyond.side - half);
-        pen.text(name, Math.max(-most, Math.min(most, x)), y * tilt - nameLift, chosen ? sizes.picked : sizes.other, chosen ? "hudTarget" : "hudInk", { alpha, kept: true });
+        const middle = Math.max(-most, Math.min(most, x));
+        const mark = y * tilt;
+        // Under its mark where it would cover the ship.
+        const covers = Math.abs(middle) < half + shipRoom.wide && mark > nameLift - shipRoom.high + 3 && mark < nameLift + shipRoom.high;
+        pen.text(name, middle, covers ? mark + nameLift : mark - nameLift, chosen ? sizes.picked : sizes.other, chosen ? "hudTarget" : "hudInk", { alpha, kept: true });
     }
     const goal = spot(onSheet(sheet.frame, unit(picked.centre)));
     const arrow = inside(goal, markRoom) ? null : Math.atan2(goal[1], goal[0]);

@@ -81,11 +81,11 @@ function aboveFeet(rect: Rect, { feet }: EdgeLimits, s: number): number
     return Math.min(0, ...feet.filter(foot => overlap(rect, foot)).map(foot => foot.top - 6 * s - rect.bottom));
 }
 
-/** How far lines have to go down to stay below the arc of a trip, or up to stay above an instrument at the bottom. */
+/** How far lines have to go down to stay below the arc of a trip or the key prompts, or up to stay above an instrument at the bottom. */
 export function outOfTheWay(rect: Rect, edge: EdgeLimits, s: number): number
 {
     const { arc } = edge;
-    return arc && overlap(rect, arc) ? arc.bottom + 6 * s - rect.top : aboveFeet(rect, edge, s);
+    return arc && overlap(rect, arc) ? arc.bottom + 6 * s - rect.top : belowPrompts(rect, edge, s) || aboveFeet(rect, edge, s);
 }
 
 // The height to centre the lines beside the mark on, moved above the nose mark (below when that

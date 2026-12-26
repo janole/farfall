@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { drawEdge, overlap } from "../src/hud-callouts.ts";
+import { drawEdge, outOfTheWay, overlap } from "../src/hud-callouts.ts";
 import { mapOrigin } from "../src/hud-map.ts";
 import { lookNames, looks } from "../src/looks.ts";
 
@@ -68,6 +68,14 @@ test("arrows and their lines stay below the key prompts, and elsewhere keep thei
             }
         }
     }
+});
+
+test("lines beside a mark in view go below the key prompts", () =>
+{
+    const prompts = { left: -620, right: -440, top: -314, bottom: -248 };
+    const lines = { left: -550, right: -490, top: -290, bottom: -230 };
+    assert.ok(lines.top + outOfTheWay(lines, { ...free, prompts }, s) > prompts.bottom);
+    assert.equal(outOfTheWay({ ...lines, left: -400, right: -340 }, { ...free, prompts }, s), 0);
 });
 
 test("an arrow and its lines stay above an instrument at the bottom, also when they make way", () =>
