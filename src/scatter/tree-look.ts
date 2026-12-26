@@ -1,6 +1,6 @@
 import { attribute, luminance, mix, step, texture, uv, varying } from "three/tsl";
 import type { BufferGeometry } from "three/webgpu";
-import { MathUtils, Vector3 } from "three/webgpu";
+import { Color, MathUtils, Vector3 } from "three/webgpu";
 
 import { tone } from "../ground-colour.ts";
 import type { Role } from "../palette.ts";
@@ -65,7 +65,7 @@ const kinds: Record<TreeKind, { form: TreeForm; broad: boolean; chalky: boolean;
 };
 
 /** About the mean brightness of the spray textures, needles and broad leaves, which then only vary a kind's own colour. */
-const sprayMean = { needles: 0.11, broad: 0.17 } as const;
+const sprayMean = { needles: 0.096, broad: 0.141 } as const;
 /** And the bark textures'. */
 const barkMean = 0.6;
 
@@ -89,7 +89,7 @@ function fitted(meshes: readonly BufferGeometry[]): void
 }
 
 /** How dark leaves get in the middle of a crown and at its bottom, and how much lighter all are for it, so that the crown as a whole stays as bright. */
-const shades = { inside: 0.3, below: 0.5, lift: 1.25 } as const;
+const shades = { inside: 0.55, below: 0.88, lift: 1.08 } as const;
 
 // Darkens leaves and branches towards the crown's middle and its underside, where the leaves round
 // them take the light. It is part of the vertex colours, so the cards baked from them have it too.
@@ -126,6 +126,26 @@ function shadeCrown(meshes: readonly BufferGeometry[]): void
     }
 }
 
+/** How far up a stem soil and moss colour it, in metres, and how much at its foot. */
+const soiled = { height: 0.8, share: 0.85 } as const;
+
+// Takes a stem's foot over into the colour of the ground, so that it grows out of it; the tree is still in metres.
+function soilFoot(meshes: readonly BufferGeometry[]): void
+{
+    const soil = new Color(color("humus"));
+    const own = new Color();
+    for (const mesh of meshes)
+    {
+        const [position, colour, leaf] = [mesh.getAttribute("position"), mesh.getAttribute("color"), mesh.getAttribute("leaf")];
+        for (let n = 0; n < position.count; n++)
+        {
+            if (leaf.getX(n)) {continue;}
+            own.fromBufferAttribute(colour, n).lerp(soil, soiled.share * Math.exp(-Math.max(0, position.getY(n)) / soiled.height));
+            colour.setXYZ(n, own.r, own.g, own.b);
+        }
+    }
+}
+
 /** The trees' look; needs the renderer to have started. */
 export function makeTreeLook(): LayerLook
 {
@@ -153,6 +173,7 @@ export function makeTreeLook(): LayerLook
         {
             const seed = 11 + 37 * n;
             const [near, mid, cast] = [treeShape(form, seed, "near"), treeShape(form, seed, "mid"), treeShape(form, seed, "far")];
+            soilFoot([near, mid]);
             fitted([near, mid, cast]);
             shadeCrown([near, mid]);
             return { near, mid, cast, skin };

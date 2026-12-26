@@ -7,7 +7,7 @@ import { shrinkFrom } from "./scatter/rings.ts";
 import { trees } from "./scatter/trees.ts";
 import { fromSite, settled } from "./site-frame.ts";
 import { makeDuff } from "./stillpine/duff.ts";
-import { sunUp, toSun } from "./surroundings.ts";
+import { daylight, sunUp, toSun, upwards } from "./surroundings.ts";
 import { detailPeriod } from "./terrain.ts";
 
 // The ground under trees, near the camera: humus with fallen needles, moss where it is damp.
@@ -18,13 +18,22 @@ type Float = Node<"float">;
 type Vec2 = Node<"vec2">;
 type Vec3 = Node<"vec3">;
 
-/** The light that leaves pass round among themselves by day, as a share of a surface's colour: without it woods would be black in their own shade. */
-export const underLeaves = 0.16;
+/** What reaches a plant by day besides the sun, as a share of its colour: from the sky above, a little blue, and from the ground and the leaves below. */
+const fromAbove = [0.36, 0.38, 0.4] as const;
+const fromBelow = [0.27, 0.26, 0.18] as const;
+/** The same for the ground under trees, which much of the sky doesn't reach. */
+export const underLeaves = 0.24;
+
+/** The light of the sky and the ground on a plant by day, as a share of its colour, half as much with the sun low; the normal is in scene space. */
+export function openLight(normal: Vec3): Vec3
+{
+    return mix(vec3(...fromBelow), vec3(...fromAbove), smoothstep(-1, 1, dot(normal, upwards))).mul(daylight).mul(smoothstep(0, 0.6, dot(upwards, toSun)).mul(0.5).add(0.5));
+}
 
 /** The shade of leaves by their tint, 0 dark and cool to 1 light and warm. */
 export function leafShade(tint: Float): Vec3
 {
-    return vec3(tint.mul(0.6).add(0.6), tint.mul(0.4).add(0.75), tint.mul(-0.2).add(1.05));
+    return vec3(tint.mul(0.5).add(0.72), tint.mul(0.36).add(0.77), tint.mul(-0.1).add(0.88));
 }
 
 /** How directly a pixel at a place in the scene is seen against the sun, 0 to 1: leaves there let more of its light through to the eye. */
