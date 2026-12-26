@@ -1,6 +1,6 @@
 import { Data3DTexture, LinearFilter, RedFormat, RepeatWrapping } from "three/webgpu";
 
-// The clouds' noise, baked in code when the game loads; every texture tiles on its side.
+// The clouds' noise, baked in code when first asked for; every texture tiles on its side.
 //
 // - Weather: four independent channels of smooth value noise, read in octaves for the coverage.
 // - Shape: Perlin noise whose low values are filled up by Worley cells (Perlin-Worley), the billows
@@ -154,23 +154,44 @@ function volume(data: Uint8Array, size: number, channels: 1 | 4): Data3DTexture
     return made;
 }
 
-const next = random(48_271);
-const weatherVoxels = new Uint8Array(side ** 3 * 4);
-for (let channel = 0; channel < 4; channel++) {bakeChannel(next, weatherVoxels, channel);}
+/** The clouds' noise textures. */
+export interface CloudNoise {
+    /** The weather's noise: four channels of value noise, 64 voxels a side. */
+    weather: Data3DTexture;
+    /** The clouds' shape: Perlin-Worley in one channel, 64 voxels a side with four billows across; 1 is full cloud. */
+    shape: Data3DTexture;
+    /** The clouds' detail: Worley cells in one channel, 32 voxels a side with four and eight cells across; 1 is a cell's middle. */
+    detail: Data3DTexture;
+}
 
-const billows = [perlin(next, 4), perlin(next, 8), perlin(next, 16)] as const;
-const cells = [worley(next, 4), worley(next, 8), worley(next, 16)] as const;
-const fine = [worley(next, 4), worley(next, 8)] as const;
-
-/** The weather's noise: four channels of value noise, 64 voxels a side. */
-export const weatherNoise = volume(weatherVoxels, side, 4);
-/** The clouds' shape: Perlin-Worley in one channel, 64 voxels a side with four billows across; 1 is full cloud. */
-export const shapeNoise = volume(bake((x, y, z) =>
+function bakeNoise(): CloudNoise
 {
-    const smooth = 0.5 + 0.5 * (billows[0](x, y, z) * 0.55 + billows[1](x, y, z) * 0.3 + billows[2](x, y, z) * 0.15);
-    const cellular = cells[0](x, y, z) * 0.6 + cells[1](x, y, z) * 0.27 + cells[2](x, y, z) * 0.13;
-    // Perlin's values lifted to at least the cells' (Schneider's Perlin-Worley): round billows with creases between.
-    return cellular + Math.min(Math.max(smooth, 0), 1) * (1 - cellular);
-}, side), side, 1);
-/** The clouds' detail: Worley cells in one channel, 32 voxels a side with four and eight cells across; 1 is a cell's middle. */
-export const detailNoise = volume(bake((x, y, z) => fine[0](x, y, z) * 0.6 + fine[1](x, y, z) * 0.4, detailSide), detailSide, 1);
+    const next = random(48_271);
+    const weatherVoxels = new Uint8Array(side ** 3 * 4);
+    for (let channel = 0; channel < 4; channel++) {bakeChannel(next, weatherVoxels, channel);}
+
+    const billows = [perlin(next, 4), perlin(next, 8), perlin(next, 16)] as const;
+    const cells = [worley(next, 4), worley(next, 8), worley(next, 16)] as const;
+    const fine = [worley(next, 4), worley(next, 8)] as const;
+
+    return {
+        weather: volume(weatherVoxels, side, 4),
+        shape: volume(bake((x, y, z) =>
+        {
+            const smooth = 0.5 + 0.5 * (billows[0](x, y, z) * 0.55 + billows[1](x, y, z) * 0.3 + billows[2](x, y, z) * 0.15);
+            const cellular = cells[0](x, y, z) * 0.6 + cells[1](x, y, z) * 0.27 + cells[2](x, y, z) * 0.13;
+            // Perlin's values lifted to at least the cells' (Schneider's Perlin-Worley): round billows with creases between.
+            return cellular + Math.min(Math.max(smooth, 0), 1) * (1 - cellular);
+        }, side), side, 1),
+        detail: volume(bake((x, y, z) => fine[0](x, y, z) * 0.6 + fine[1](x, y, z) * 0.4, detailSide), detailSide, 1),
+    };
+}
+
+let baked: CloudNoise | null = null;
+
+/** The clouds' noise, baked when the first shader asks for it, so a game without these clouds never does. */
+export function cloudNoise(): CloudNoise
+{
+    baked ??= bakeNoise();
+    return baked;
+}

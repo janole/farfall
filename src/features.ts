@@ -6,6 +6,10 @@
 
 /** Every feature's switch and its default. */
 export interface Features {
+    /** The clouds and their shadow on the ground (src/cloud-layer.ts and what it chooses). */
+    clouds: boolean;
+    /** Soft halos round bright light (src/bloom.ts). */
+    bloom: boolean;
     /** Following looks piloted (a wandering station, an overshooting approach, a lag into turns) rather than an exact hold. */
     livelyFollow: boolean;
     /** Z switches to the combat drive: a speed cap, a boost and per-axis thrusters (src/drive.ts). Off, the cruise drive always flies. */
@@ -54,7 +58,7 @@ export interface Features {
     onFoot: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, combat: true, opponents: true, shuttles: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
+const defaults: Features = { clouds: true, bloom: true, livelyFollow: true, combatDrive: true, combatHud: true, combat: true, opponents: true, shuttles: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
 
 function fromPage(): Features
 {

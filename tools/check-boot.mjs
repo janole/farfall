@@ -87,7 +87,10 @@ try {
     await pause();
     const forced = await open("?renderer=webgl");
     if (forced.backend !== "webgl") throw new Error(`?renderer=webgl opened on "${forced.backend}".`);
-    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, the key prompts come and go, the menu pauses, no page errors`);
+    // The passes over the scene are features: without them the scene alone must still reach the canvas.
+    await open("?renderer=webgl&features=-clouds");
+    await open("?renderer=webgl&features=-clouds,-bloom");
+    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, it starts without clouds and bloom, the key prompts come and go, the menu pauses, no page errors`);
 } finally {
     await browser.close();
     await server.close();

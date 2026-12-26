@@ -3,7 +3,8 @@ import type { Data3DTexture, Node } from "three/webgpu";
 import { Color, LinearMipmapLinearFilter, RenderTarget, Vector2, Vector3 } from "three/webgpu";
 
 import { clock } from "./clock.ts";
-import { detailNoise, shapeNoise, weatherNoise } from "./cloud-noise.ts";
+import type { CloudDebug } from "./cloud-layer.ts";
+import { cloudNoise } from "./cloud-noise.ts";
 import { color } from "./palette.ts";
 import { camera, canvas } from "./renderer.ts";
 import type { Planet } from "./system.ts";
@@ -145,7 +146,7 @@ function sample(point: Vec3, frequency: number): Node<"vec4">
 {
     // An explicit level, so the lookup is allowed inside loops and branches on WebGPU.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three/webgpu's Data3DTexture is three's.
-    return texture3DLevel(weatherNoise, point.mul(frequency), float(0));
+    return texture3DLevel(cloudNoise().weather, point.mul(frequency), float(0));
 }
 
 /**
@@ -339,7 +340,7 @@ function densityAt(point: Vec3, column: Column, edge: Float, climb: Float, fine:
         // The noise slides through the column as it drifts, so the billows churn.
         const direction = point.div(up);
         const drifted = direction.mul(height.div(radius).add(1)).add(vec3(blown.mul(windWay[0]), 0, blown.mul(windWay[2]))).add(shapeSlid);
-        const shape = smoothNoise(shapeNoise, drifted, shapeRepeats, 64);
+        const shape = smoothNoise(cloudNoise().shape, drifted, shapeRepeats, 64);
         // Bases stay flatter than tops and sides.
         // Thin columns are carved less, the tallest, the towers, deepest.
         const tall = column.top.sub(column.base);
@@ -352,13 +353,13 @@ function densityAt(point: Vec3, column: Column, edge: Float, climb: Float, fine:
             {
                 // The detail slides through the shape a little faster with the wind, so the edges fray and dissolve as they go.
                 const frayed = drifted.add(detailSlid);
-                const detail = smoothNoise(detailNoise, frayed, detailRepeats, 32);
+                const detail = smoothNoise(cloudNoise().detail, frayed, detailRepeats, 32);
                 carved.subAssign(float(1).sub(detail).mul(detailCarve).mul(fine));
                 // Near the camera the same noise again, four times finer, frays the edge into wisps.
                 const crisp = float(1).sub(smoothstep(100, 220, edge)).mul(fine);
                 If(crisp.greaterThan(0), () =>
                 {
-                    const wisps = smoothNoise(detailNoise, frayed.zxy, detailRepeats * wispScale, 32);
+                    const wisps = smoothNoise(cloudNoise().detail, frayed.zxy, detailRepeats * wispScale, 32);
                     carved.subAssign(float(1).sub(wisps).mul(wispCarve).mul(crisp));
                 });
             });
@@ -368,7 +369,7 @@ function densityAt(point: Vec3, column: Column, edge: Float, climb: Float, fine:
     return density;
 }
 
-// --- What the sky calls ----------------------------------------------------------------------
+// --- What the passes and the sky call ----------------------------------------------------------------------
 
 /** The clouds along a view ray from the camera, up to tMax (radii). */
 export interface CloudSight {
@@ -391,12 +392,6 @@ export interface CloudProbe {
     albedo: boolean;
     count: boolean;
 }
-
-/**
- * A cloud debug view: off, alpha, march steps, lighting alone, sky against ground, no jitter, the
- * volume against the painting, the history's weight.
- */
-export type CloudDebug = "off" | "alpha" | "steps" | "lighting" | "skyground" | "nodither" | "handover" | "history";
 
 /** How a debug view marches the clouds. */
 export function cloudProbe(mode: CloudDebug): CloudProbe

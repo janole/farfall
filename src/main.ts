@@ -5,10 +5,9 @@ import { MathUtils, Matrix4, Quaternion, Vector3 } from "three/webgpu";
 import { updateAsh } from "./ash.ts";
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, clock, setClock } from "./clock.ts";
-import { drawFrame, resetCloudHistory } from "./cloud-pass.ts";
+import type { CloudDebug } from "./cloud-layer.ts";
 import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
-import type { CloudDebug } from "./clouds.ts";
 import type { WeaponsView } from "./combat/combat.ts";
 import { blasts, clearCombat, incoming, isDown, markSpot, nearestPirate, order, stepCombat, switchGun, takeEvents, toggleDrone, volley, weapons } from "./combat/combat.ts";
 import type { Vitals } from "./combat/damage.ts";
@@ -22,6 +21,7 @@ import type { FlightInput, FlightSettings, Ship, Steering } from "./flight.ts";
 import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
 import { followState, guiding, lockedRoute, lockRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
+import { drawFrame } from "./frame.ts";
 import { updateGiant } from "./giant.ts";
 import type { GroundMapState } from "./ground-map.ts";
 import { groundMapOn, setGroundMap } from "./ground-map.ts";
@@ -74,7 +74,7 @@ import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
 import { updateShuttles } from "./shuttles.ts";
 import { updateSite } from "./site-frame.ts";
-import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
+import { atmosphereShown, clouds, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { loadSoil } from "./soil.ts";
 import { setSpaceFeel, updateSpaceFeel } from "./space-feel.ts";
 import { speedLimit } from "./speed.ts";
@@ -342,7 +342,7 @@ function jump(height: number): void
     const scale = height / Math.hypot(up.x, up.y, up.z);
     ship.position = { x: ground.x + up.x * scale, y: ground.y + up.y * scale, z: ground.z + up.z * scale };
     stop();
-    resetCloudHistory();
+    clouds?.reset();
 }
 
 function jumpTo(body: Planet, height = orbitRadii * body.radius): void
@@ -352,7 +352,7 @@ function jumpTo(body: Planet, height = orbitRadii * body.radius): void
     ship.orientation.copy(noseDown);
     settleReference(ship.position);
     stop();
-    resetCloudHistory();
+    clouds?.reset();
 }
 
 async function goToPlace(id: number, distance: number, { pad = false, above = 15 }: { pad?: boolean; above?: number } = {}): Promise<void>
@@ -369,7 +369,7 @@ async function goToPlace(id: number, distance: number, { pad = false, above = 15
     ship.orientation.setFromRotationMatrix(new Matrix4().lookAt(away, new Vector3(), up));
     settleReference(ship.position);
     stop();
-    resetCloudHistory();
+    clouds?.reset();
 }
 
 /** Takes over settings the player chose; what the address set for this visit is not among them. */
@@ -411,7 +411,7 @@ function chooseLook(look: LookName): Promise<void>
 function chooseView(view: ViewMode): void
 {
     setView(view);
-    resetCloudHistory();
+    clouds?.reset();
 }
 
 function toggleView(): void
@@ -614,7 +614,7 @@ function comeBack(spot: Ship): void
     ship.turnRate = 0;
     setThrottle(0);
     copyShip(ship, previous);
-    resetCloudHistory();
+    clouds?.reset();
     announce("SHIP RENEWED");
 }
 
@@ -922,7 +922,7 @@ async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}):
     settleReference(ship.position);
     stop();
     setView("cockpit");
-    resetCloudHistory();
+    clouds?.reset();
     let frames = 0;
     // A few frames first, so the planet has asked for what this pose needs before it can be idle.
     while (frames < 600 && (frames < 5 || planetStats().waiting > 0))
