@@ -1,6 +1,6 @@
 import { Fn, outputStruct, property } from "three/tsl";
-import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, NodeMaterial, Object3D, QuadMesh } from "three/webgpu";
-import { Color, DepthTexture, FloatType, Group, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
+import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, Object3D } from "three/webgpu";
+import { Color, DepthTexture, FloatType, Group, HalfFloatType, Matrix4, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
 import { color } from "./palette.ts";
 
@@ -282,6 +282,14 @@ export function runCompute(kernel: ComputeNode, items: number): void
 export function readBuffer(buffer: BufferAttribute): Promise<ArrayBuffer>
 {
     return renderer.getArrayBufferAsync(buffer);
+}
+
+/** A screen-filling quad that a colour node, or a struct of several, is drawn with. */
+export function screenQuad(colour: Node): QuadMesh
+{
+    const material = new NodeMaterial();
+    material.fragmentNode = colour;
+    return new QuadMesh(material);
 }
 
 /** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. False if the frame is only being prepared. */

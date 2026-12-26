@@ -1,9 +1,9 @@
 import { Vector3 } from "three/webgpu";
 
-import { cloudFloor } from "./clouds.ts";
 import type { FlightSettings, Ship } from "./flight.ts";
 import { airDensity, atmosphereTop, boostMeter, heightAboveGround, isLanded, referenceBody, shipTopSpeed } from "./flight.ts";
 import { attitude, horizonShare, spaceShare } from "./readings.ts";
+import { clouds } from "./sky.ts";
 import type { Planet } from "./system.ts";
 import { centreDistance, relative } from "./system.ts";
 import type { TripReadings, Way } from "./trip.ts";
@@ -46,11 +46,11 @@ export function upAt(ship: Ship): Vector3
 function wayAbove({ radius, terrain, air, atmosphere }: Planet, ground: number): Way | null
 {
     if (terrain.kind === "gas") {return null;}
-    const clouds = cloudFloor - ground;
+    const cloudsAt = clouds ? clouds.floor - ground : 0;
     return {
         space: spaceShare * radius,
         air: air > 0 ? atmosphereTop : null,
-        clouds: atmosphere?.clouds && clouds > 0 ? clouds : null,
+        clouds: atmosphere?.clouds && cloudsAt > 0 ? cloudsAt : null,
     };
 }
 
