@@ -160,7 +160,7 @@ test("from the colour level down a site's ground is levelled as much on every le
                 const k = j * side + i;
                 const c = ((fine.y - 4 * coarse.y) * patchQuads / 4 + j / 4) * side + (fine.x - 4 * coarse.x) * patchQuads / 4 + i / 4;
                 assert.ok(Math.abs(fine.climate[k * 4 + 1] - coarse.climate[c * 4 + 1]) < 1e-6, `${name} ${site.kind}`);
-                assert.ok(Math.abs(fine.water[k * 2] - coarse.water[c * 2]) < 1e-2, `${name} ${site.kind}`);
+                assert.ok(Math.abs(fine.water[k * 4] - coarse.water[c * 4]) < 1e-2, `${name} ${site.kind}`);
                 if (fine.climate[k * 4 + 1] < 0.5) {levelledPoints++;}
             }
         }
@@ -201,7 +201,7 @@ test("normals follow the levelled ground, and best where nothing natural is left
             for (const out of [0.4, 0.8, 1.2])
             {
                 const patch = patchAt(body.terrain, beside(body.terrain, site, out * site.radius, 0), 13);
-                const dry = k => body.terrain.seaLevel === null || patch.water[k * 2] < -50;
+                const dry = k => body.terrain.seaLevel === null || patch.water[k * 4] < -50;
                 const left = k => patch.climate[k * 4 + 1];
                 for (const [name, counts] of [["land", k => dry(k) && left(k) < 1], ["smooth", k => dry(k) && left(k) < 1e-6]])
                 {

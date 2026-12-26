@@ -32,7 +32,9 @@ export interface Features {
     scatter: boolean;
     /** Trees, the forest floor and its undergrowth (src/scatter/trees.ts, src/scatter/undergrowth.ts, src/forest-floor.ts); needs `scatter`. */
     forests: boolean;
-    /** Close-up ground from scanned turf, soil, gravel, rock and sand (src/soil.ts). */
+    /** Rock types that colour soil, rock and sand from country to country, and surface types by slope and wetness: scree, mud, clay, cracked earth, rippled sand (src/soil-types.ts). */
+    soilTypes: boolean;
+    /** The grain of the ground and of boulders from scans of turf, soil, gravel, rock, sand and others (src/soil.ts). */
     scannedSoil: boolean;
     /** Snow on high mountains from a line of cold upwards, thick in hollows and thin on steep slopes, instead of a pale tint. */
     snowyPeaks: boolean;
@@ -44,7 +46,7 @@ export interface Features {
     groundShadows: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true };
 
 function fromPage(): Features
 {

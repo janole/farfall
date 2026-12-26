@@ -147,8 +147,8 @@ test("a point has the same colour and water depth on every level from the colour
                 {
                     const k = j * side + i;
                     const c = (dy * patchQuads / step + j / step) * side + dx * patchQuads / step + i / step;
-                    for (let n = 0; n < 3; n++) {assert.ok(Math.abs(fine.colours[k * 3 + n] - coarse.colours[c * 3 + n]) < 1e-6, `${body.name} level ${level}`);}
-                    for (let n = 0; n < 2; n++) {assert.ok(Math.abs(fine.water[k * 2 + n] - coarse.water[c * 2 + n]) < 1e-3, `${body.name} water at level ${level}`);}
+                    for (let n = 0; n < 4; n++) {assert.ok(Math.abs(fine.colours[k * 4 + n] - coarse.colours[c * 4 + n]) < 1e-6, `${body.name} level ${level}`);}
+                    for (let n = 0; n < 4; n++) {assert.ok(Math.abs(fine.water[k * 4 + n] - coarse.water[c * 4 + n]) < 1e-3, `${body.name} water at level ${level}`);}
                 }
             }
         }
@@ -164,7 +164,7 @@ test("the ground never dips below the sea, and the water is marked where the sea
     assert.ok(raw.some(h => h < sea) && raw.some(h => h > sea), "the home planet has both sea and land");
     points.forEach(([x, y, z, spacing], i) => assert.equal(heightAt(terrain, x, y, z, spacing), Math.max(raw[i], sea)));
     const patch = build(2, 2, 1, 3);
-    const depths = patch.water.filter((_, i) => i % 2 === 0);
+    const depths = patch.water.filter((_, i) => i % 4 === 0);
     assert.ok(depths.some(d => d > 0) && depths.some(d => d < 0), "a patch over a coast holds water and land");
     assert.ok(patch.minHeight >= sea);
 });
@@ -203,7 +203,7 @@ test("a patch's normals follow the ground it draws, on every body", () =>
                     {
                         const k = j * side + i;
                         // The sea is drawn flat over its floor.
-                        if (body.terrain.seaLevel !== null && water[k * 2] > -50) {continue;}
+                        if (body.terrain.seaLevel !== null && water[k * 4] > -50) {continue;}
                         const [a, b, c, d] = [k + 1, k - 1, k + side, k - side].map(n => vertex(positions, n));
                         const [u, v] = [a.map((p, n) => p - b[n]), c.map((p, n) => p - d[n])];
                         const cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];

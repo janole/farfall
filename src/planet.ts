@@ -154,10 +154,10 @@ function store(data: PatchData): void
     const normal = new BufferAttribute(data.normals, 3);
     geometry.setAttribute("normal", normal);
     geometry.setAttribute("tilt", data.tilts ? new BufferAttribute(data.tilts, 3) : normal);
-    geometry.setAttribute("traits", new BufferAttribute(data.colours, 3));
+    geometry.setAttribute("traits", new BufferAttribute(data.colours, 4));
     geometry.setAttribute("climate", new BufferAttribute(data.climate, 4));
     geometry.setAttribute("detail", new BufferAttribute(data.details, 3));
-    geometry.setAttribute("water", new BufferAttribute(data.water, 2));
+    geometry.setAttribute("water", new BufferAttribute(data.water, 4));
     geometry.setAttribute("warp", new BufferAttribute(data.warps, 4));
     geometry.setIndex(new BufferAttribute(indices, 1));
     const planet = bodyOf(data.key);

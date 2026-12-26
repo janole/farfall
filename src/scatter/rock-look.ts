@@ -1,16 +1,18 @@
-import { attribute, Discard, dot, float, Fn, fwidth, mix, normalGeometry, normalize, positionGeometry, property, smoothstep, varying } from "three/tsl";
+import { attribute, dFdx, dFdy, Discard, dot, float, floor, Fn, fract, fwidth, mix, normalGeometry, normalize, positionGeometry, property, smoothstep, varying } from "three/tsl";
 import type { Node } from "three/webgpu";
 import { FrontSide, MeshBasicNodeMaterial, MeshStandardNodeMaterial } from "three/webgpu";
 
+import { features } from "../features.ts";
 import { valueNoise } from "../pixel-noise.ts";
+import { soilLoaded, soilOn } from "../soil.ts";
 import { daylight, focal, skyFill, sunless, upwards } from "../surroundings.ts";
 import type { Atlas } from "./cards.ts";
 import { bakeAtlas, cardCorner, readCard } from "./cards.ts";
 import type { LayerLook } from "./look.ts";
-import { cardSquare, keepRing, snow, standing, stone, turned, turnedBack } from "./look.ts";
+import { cardSquare, keepRing, snow, standing, stoneOf, turned, turnedBack } from "./look.ts";
 import type { ObjectNodes } from "./picker.ts";
 import { rockShapes } from "./rock-shapes.ts";
-import { rocks } from "./rocks.ts";
+import { rocks, stoneKinds } from "./rocks.ts";
 
 // The rocks' materials: one for meshes, one for cards and one that only casts shadows.
 
@@ -26,9 +28,10 @@ const surfaceGlow = property("vec3", "scatterGlow");
 function finish(normal: Vec3, height: Float, tint: Float, frost: Float, sunlit: Float, grain: Float): Vec3
 {
     surfaceNormal.assign(sunless(normal, sunlit));
-    const shade = tint.mul(0.45).add(0.75).mul(grain.mul(0.22).add(1)).mul(smoothstep(-0.7, 0.5, height).mul(0.5).add(0.5));
+    const own = tint.mul(stoneKinds).toVar();
+    const shade = fract(own).mul(0.4).add(0.9).mul(grain.mul(0.22).add(1)).mul(smoothstep(-0.7, 0.5, height).mul(0.5).add(0.5));
     const white = smoothstep(0.35, 0.75, dot(normal, upwards).add(grain.mul(0.15))).mul(frost);
-    const colour = mix(stone.mul(shade), snow, white).toVar();
+    const colour = mix(stoneOf(floor(own)).mul(shade), snow, white).toVar();
     surfaceGlow.assign(colour.mul(skyFill).mul(daylight));
     return colour;
 }
@@ -49,6 +52,7 @@ function makeMeshLook(objects: ObjectNodes, ring: "near" | "mid"): MeshStandardN
     const offset = turned(turn, positionGeometry).toVar();
     const [normal, height, share] = [varying(turned(turn, normalGeometry)), varying(dot(offset, upwards)), varying(radii)];
     const [shade, white, sunned, inside] = [varying(tint), varying(frost), varying(sunlit), varying(positionGeometry.mul(radius))];
+    const [spin, facing] = [varying(turn), varying(normalGeometry)];
     const material = lit(() =>
     {
         const n = normalize(normal).toVar();
@@ -58,10 +62,17 @@ function makeMeshLook(objects: ObjectNodes, ring: "near" | "mid"): MeshStandardN
             const footprint = fwidth(inside).length().max(1e-4);
             for (const [cell, bump] of [[0.6, 0.12], [0.15, 0.16]] as const)
             {
-                const shown = smoothstep(1.5, 6, float(cell).div(footprint));
+                const shown = smoothstep(1.5, 6, float(cell).div(footprint)).mul(features.scannedSoil ? soilLoaded.oneMinus() : 1);
                 const { value, slope } = valueNoise(inside.div(cell).add(512), 1024);
                 grain.addAssign(value.mul(shown).mul(0.6));
                 n.subAssign(slope.mul(shown.mul(bump)));
+            }
+            if (features.scannedSoil)
+            {
+                // The scan of bare rock, laid on in the rock's own frame so that it turns with it.
+                const scan = soilOn({ shares: { rock: float(1) }, open: float(1), mean: footprint, place: inside, across: dFdx(inside), down: dFdy(inside), normal: normalize(facing) });
+                grain.addAssign(scan.light.sub(1).mul(2.2));
+                n.subAssign(turned(normalize(spin), scan.slope));
             }
             n.assign(normalize(n));
         }

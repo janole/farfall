@@ -8,8 +8,9 @@ import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import { valueNoise } from "./pixel-noise.ts";
 import type { Relief } from "./relief.ts";
-import type { SoilShares } from "./soil.ts";
-import { soilLoaded } from "./soil.ts";
+import type { SoilLayer, SoilShares } from "./soil.ts";
+import type { Stone, Stones } from "./soil-types.ts";
+import { soilRules, stoneBorder, stoneSets } from "./soil-types.ts";
 import { earthClimate, woods } from "./surface.ts";
 import type { Terrain } from "./terrain.ts";
 import { detailPeriod, wind } from "./terrain.ts";
@@ -21,6 +22,10 @@ import { detailPeriod, wind } from "./terrain.ts";
 // round young craters; the desert planet red sand, pale dunes, banded canyon walls and frost at the
 // poles; the ice world white and blue-grey sheets, blue crevasses and seas of floes; the volcanic one
 // black basalt with sulphur on it and lava that glows. Borders that should be sharp are only as soft as a pixel needs.
+//
+// Rock, soil and sand take the colours of the rock type a place lies on (src/soil-types.ts), and on
+// all that lies the surface: a list of types, each over the ones before by its share, which gives the
+// colour as well as what the scans show up close (src/soil.ts), so the two agree at every height.
 
 type Float = Node<"float">;
 type Vec3 = Node<"vec3">;
@@ -40,8 +45,10 @@ export interface GroundColour {
     bed: Vec3;
     /** How much of it lies flat whatever the ground under it does, 0 to 1: water, a frozen sea or lava. */
     flat: Float;
-    /** How much of it is a frozen sea, a frozen lake or an ice cap, 0 to 1. */
-    frozen: Float;
+    /** How much of it the scans leave alone, 0 to 1: a frozen sea or lake, an ice cap or lava. */
+    sealed: Float;
+    /** How wet the ground is by the water, 0 to 1, which makes it shine a little. */
+    damp: Float;
     /** How deep in snow it is, 0 to 1, which goes over its colour; see lieOfSnow. */
     snow: Float;
     /** What it is made of close up; null where the scans don't lie. */
@@ -50,8 +57,8 @@ export interface GroundColour {
     glow: Vec3 | null;
 }
 
-/** The size of the patches of bare earth, in metres; it divides detailPeriod. */
-const patch = 32;
+/** The size of the smallest patches of bare earth, in metres; it divides detailPeriod. */
+const patchCell = 32;
 
 /** A palette role as a colour in a shader. */
 export function tone(role: Role): Vec3
@@ -65,15 +72,77 @@ class Paint
 {
     readonly colour;
 
-    constructor(role: Role)
+    constructor(role: Role | Vec3)
     {
-        this.colour = tone(role).toVar();
+        this.colour = (typeof role === "string" ? tone(role) : vec3(role)).toVar();
     }
 
-    lay(role: Role, share: Float): void
+    lay(role: Role | Vec3, share: Float): void
     {
-        this.colour.assign(mix(this.colour, tone(role), share));
+        this.colour.assign(mix(this.colour, typeof role === "string" ? tone(role) : role, share));
     }
+}
+
+/** The colours of the rock type at a pixel, and how much its cliffs show layers. */
+interface StoneColours {
+    rock: Vec3;
+    soil: Vec3;
+    sand: Vec3;
+    layered: Float;
+}
+
+// A planet's rock types at a pixel; the borders are frayed by the patches.
+function stoneHere(terrain: Terrain, { stone: [first, second], patch }: Pixel): StoneColours
+{
+    const set: Stones = stoneSets[terrain.stones];
+    const [common] = set;
+    if (!features.soilTypes) {return { rock: tone(common.rock), soil: tone(common.soil), sand: tone(common.sand), layered: float(common.layered) };}
+    const { width, fray } = stoneBorder;
+    const beyond = (field: Float, border: number): Float => smoothstep(border - width, border + width, field.add(patch.mul(fray))).toVar();
+    const shares = [beyond(first, stoneBorder.first), beyond(first.negate(), stoneBorder.first), beyond(second, stoneBorder.second)];
+    const blend = <T extends Float | Vec3>(of: (stone: Stone) => T): T => shares.reduce((under, share, n) => mix(under as Vec3, of(set[n + 1] ?? common) as Vec3, share) as Node as T, of(common)).toVar() as Node as T;
+    return { rock: blend(({ rock }) => tone(rock)), soil: blend(({ soil }) => tone(soil)), sand: blend(({ sand }) => tone(sand)), layered: blend(({ layered }) => float(layered)) };
+}
+
+/** A surface type lying over those before it: how much of the ground it takes, what the scans show of it, and its colour with how strongly it covers the one below, or null to leave that. */
+interface SurfaceType {
+    layer: SoilLayer;
+    share: Float;
+    colour: readonly [Vec3, number] | null;
+}
+
+// Lays surface types over each other, the first one everywhere: their colours onto the paint, and what is left of each in the end.
+function laySurface(paint: Paint, bottom: SoilLayer, types: readonly SurfaceType[]): SoilShares | null
+{
+    for (const { share, colour } of types)
+    {
+        if (colour) {paint.lay(colour[0], share.mul(colour[1]));}
+    }
+    if (!features.scannedSoil) {return null;}
+    const shares: SoilShares = {};
+    const open = float(1).toVar();
+    for (const { layer, share } of [...types].reverse())
+    {
+        const part = open.mul(share).toVar();
+        shares[layer] = shares[layer]?.add(part) ?? part;
+        open.subAssign(part);
+    }
+    shares[bottom] = shares[bottom]?.add(open) ?? open;
+    return shares;
+}
+
+/** Patches gather in one another's noise too fine to show from far off, so their borders soften there and the mean colour stays. */
+function patchy(from: number, to: number, value: Float, footprint: Float): Float
+{
+    const [middle, half] = [(from + to) / 2, (to - from) / 2];
+    const wide = smoothstep(60, 700, footprint).mul(2.5).add(1).mul(half);
+    return smoothstep(-1, 1, value.sub(middle).div(wide)).toVar();
+}
+
+// Loose stones on slopes too steep for soil and not yet cliffs, 0 to 1, before patches break it up.
+function screeSlope(lean: Float): Float
+{
+    return smoothstep(...soilRules.scree.from, lean).mul(smoothstep(...soilRules.scree.to, lean)).toVar();
 }
 
 // How steep, 0 to 1, as the share of bare rock: from about 23°.
@@ -107,10 +176,13 @@ function canopy(share: Float): Float
 // field, drier in the subtropics, wetter along the creases between hills. Below sea level the colour
 // is the water's, tinted by depth over the sea floor; lakes the same at their own level. Where the
 // water is cold enough it freezes.
-function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { closed, detail, footprint }: Pixel): GroundColour
+function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, pixelSpot: Pixel): GroundColour
 {
+    const { closed, detail, footprint, patch } = pixelSpot;
+    const stone = stoneHere(terrain, pixelSpot);
     const { polarPower, polarCold, warmthSpread, coolingHeight, moistureBase, moistureSpread, dryBelt, coast } = earthClimate;
-    const above = relief.height.sub(relief.level).toVar();
+    const { height } = relief;
+    const above = height.sub(relief.level).toVar();
     // Lakes stand above the sea: the cold goes by the height above it.
     const lake = relief.level.sub(terrain.seaLevel ?? 0).toVar();
     const altitude = above.add(lake).toVar();
@@ -133,14 +205,25 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     const ice = smoothstep(-0.008, 0.008, cold).toVar();
 
     const depth = above.negate().max(0).toVar();
-    const sunk = new Paint("beach");
+    const sunk = new Paint(stone.sand);
     sunk.lay("shallowSea", exp(depth.div(-1.5)).oneMinus().mul(0.75).add(0.25));
     sunk.lay("deepSea", exp(depth.div(-220)).oneMinus());
     sunk.lay("abyss", exp(depth.div(-1500)).oneMinus());
 
+    const lean = length(relief.tilt).toVar();
     const land = new Paint("dryland");
-    land.lay("savanna", smoothstep(0.26, 0.36, moisture));
-    land.lay("grassland", smoothstep(0.42, 0.5, moisture));
+    // Dry country shows what it stands on, wet country hardly.
+    if (features.soilTypes)
+    {
+        land.lay(mix(stone.sand, stone.soil, 0.35), float(0.65));
+        land.lay("savanna", smoothstep(0.26, 0.36, moisture).mul(0.85));
+        land.lay("grassland", smoothstep(0.42, 0.5, moisture).mul(0.95));
+    }
+    else
+    {
+        land.lay("savanna", smoothstep(0.26, 0.36, moisture));
+        land.lay("grassland", smoothstep(0.42, 0.5, moisture));
+    }
     const forest = canopy(smoothstep(...woods.forest, moisture));
     const taiga = smoothstep(...woods.taiga.cold, temperature).mul(smoothstep(...woods.taiga.wet, moisture)).toVar();
     const tundra = smoothstep(...woods.tundra, temperature).toVar();
@@ -151,45 +234,73 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     land.lay("tundra", tundra);
     // Sand in some bays and not in others; a beach narrower than a pixel only tints it.
     const sandy = smoothstep(0.02, -0.06, crease).toVar();
-    const shore = smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(clamp(float(2).div(pixel), 0, 1)).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, length(relief.tilt)).oneMinus()).toVar();
-    land.lay("beach", shore);
+    const line = clamp(float(2).div(pixel), 0, 1).toVar();
+    const shore = smoothstep(0.5, pixel.add(2.5), above).oneMinus().mul(line).mul(sandy.mul(0.7)).mul(smoothstep(0.25, 0.42, lean).oneMinus()).toVar();
     const bare = steep.max(smoothstep(2600, 4200, altitude).mul(0.8)).toVar();
-    land.lay("rock", bare);
+
     // Bare earth shows through thin turf in patches, more of it the drier and the steeper it is, and gravel lies below the rock.
-    const near = features.scannedSoil ? smoothstep(80, 15, footprint).mul(bare.max(shore).oneMinus()).mul(soilLoaded).toVar() : float(0);
-    const [worn, stony] = [float(0).toVar(), float(0).toVar()];
-    if (features.scannedSoil)
+    const broadly = (features.soilTypes ? patch : relief.rough).mul(0.9).toVar();
+    const speckle = float(0).toVar();
+    const fine = smoothstep(8, 2, footprint).toVar();
+    If(fine.greaterThan(0), () => { speckle.assign(valueNoise(detail.div(patchCell), detailPeriod / patchCell).value.mul(fine).mul(0.5)); });
+    const patches = broadly.add(speckle).toVar();
+    const grown = forest.max(taiga).toVar();
+    const worn = patchy(-0.12, 0.12, patches.sub(0.42).add(smoothstep(0.5, 0.25, moisture).mul(0.4)).add(lean.min(0.4).mul(0.6)).sub(grown.mul(0.5)), footprint);
+    const stony = patchy(-0.1, 0.1, patches.negate().sub(0.55).sub(grown.mul(0.3)).add(smoothstep(0.2, 0.42, lean).mul(0.6)).add(tundra.mul(0.25)), footprint);
+    const rubble = mix(stone.rock, tone("gravel"), 0.4).toVar();
+    // Cliffs of layered rock are banded by height, plain where the bands are thinner than a pixel.
+    const bands = sin(height.div(9).add(sin(height.div(41)).mul(2.2))).mul(smoothstep(12, 4, fwidth(height))).mul(stone.layered).mul(steep).toVar();
+    const cliff = stone.rock.mul(bands.mul(0.16).add(1)).toVar();
+    const types: SurfaceType[] = [{ layer: "soil", share: worn, colour: [stone.soil, 0.6] }];
+    const scree = float(0).toVar();
+    const damp = float(0).toVar();
+    if (features.soilTypes)
     {
-        If(near.greaterThan(0), () =>
-        {
-            // The scans' own heights fray the patches' edges. From the air only the broad ones show.
-            const patches = relief.rough.mul(0.9).toVar();
-            const fine = smoothstep(8, 2, footprint).toVar();
-            If(fine.greaterThan(0), () => { patches.addAssign(valueNoise(detail.div(patch), detailPeriod / patch).value.mul(fine).mul(0.5)); });
-            const lean = length(relief.tilt).toVar();
-            const grown = forest.max(taiga).toVar();
-            worn.assign(smoothstep(-0.12, 0.12, patches.sub(0.42).add(smoothstep(0.5, 0.25, moisture).mul(0.4)).add(lean.min(0.4).mul(0.6)).sub(grown.mul(0.5))));
-            stony.assign(smoothstep(-0.1, 0.1, patches.negate().sub(0.55).sub(grown.mul(0.3)).add(smoothstep(0.2, 0.42, lean).mul(0.6)).add(tundra.mul(0.25))));
-            land.lay("soil", worn.mul(near).mul(0.55));
-            land.lay("gravel", stony.mul(near).mul(0.55));
-        });
+        const rules = soilRules;
+        // By the trees' climate, as the plants keep off scree and cracked earth by it.
+        const arid = smoothstep(...rules.cracked.dry, mild).toVar();
+        const clay = smoothstep(0.44, 0.54, moisture).mul(smoothstep(0.16, 0.06, lean)).mul(forest.max(taiga).mul(closed).oneMinus()).mul(patchy(0.2, 0.36, patches, footprint));
+        const cracked = arid.mul(smoothstep(...rules.cracked.level, lean)).mul(patchy(rules.cracked.patch[1], rules.cracked.patch[0], patch, footprint).oneMinus());
+        // The small patches the other way round, or the bare earth would edge every drift like a contour line.
+        const drifts = arid.mul(smoothstep(0.35, 0.2, lean)).mul(patchy(-0.04, 0.36, broadly.sub(speckle), footprint));
+        types.push(
+            { layer: "mud", share: clay, colour: [mix(tone("clay"), stone.soil, 0.5), 0.75] },
+            { layer: "cracked", share: cracked, colour: [mix(tone("crackedEarth"), stone.sand, 0.5), 0.75] },
+            { layer: "ripples", share: drifts, colour: [stone.sand, 0.75] },
+        );
+        const { cold: chilly, dry, byCold, byDry, byWoods, patch: [from, to] } = rules.scree;
+        const loose = patch.add(smoothstep(...chilly, temperature).mul(byCold)).add(smoothstep(...dry, mild).mul(byDry)).sub(woodland(mild, temperature, tundra).mul(byWoods));
+        scree.assign(screeSlope(lean).mul(patchy(from, to, loose, footprint)));
+        // Wet ground by the water, muddy where there is no sand.
+        damp.assign(smoothstep(-0.3, 0.05, above).mul(smoothstep(0.3, pixel.add(1.8), above).oneMinus()).mul(line));
     }
+    types.push({ layer: "gravel", share: stony, colour: [rubble, 0.6] }, { layer: "rock", share: bare, colour: [cliff, 1] });
+    if (features.soilTypes)
+    {
+        const muddy = smoothstep(0.6, pixel.add(3), above).oneMinus().mul(line).mul(sandy.oneMinus()).mul(smoothstep(0.34, 0.14, lean)).mul(0.85);
+        types.push({ layer: "scree", share: scree, colour: [stone.rock.mul(0.92), 0.9] }, { layer: "mud", share: muddy, colour: [mix(tone("mud"), stone.soil, 0.3), 0.85] });
+    }
+    types.push({ layer: "sand", share: shore, colour: [stone.sand, 1] });
     const snow = (features.snowyPeaks ? lieOfSnow(temperature, crease, relief.tilt, dot(relief.tilt, sunward(terrain, up))) : smoothstep(0.14, 0.05, temperature).mul(steep.mul(0.7).oneMinus())).toVar();
-    if (!features.snowyPeaks) {land.lay("snow", snow);}
-    const loose = bare.max(shore).oneMinus().toVar();
-    const soil = features.scannedSoil ? {
-        turf: loose.mul(worn.oneMinus()).mul(stony.oneMinus()), soil: loose.mul(worn).mul(stony.oneMinus()), gravel: loose.mul(stony),
-        rock: bare, sand: features.snowyPeaks ? shore.mul(bare.oneMinus()) : shore.mul(bare.oneMinus()).max(snow),
-    } : null;
+    if (!features.snowyPeaks) {types.push({ layer: "sand", share: snow, colour: [tone("snow"), 1] });}
+    const soil = laySurface(land, "turf", types);
+    land.colour.mulAssign(damp.mul(-0.35).add(1));
     // By the trees' own climate, so the floor under them ends where they do and not at a crest, where the slope flips.
     const stands = canopy(smoothstep(...woods.forest, mild)).max(smoothstep(...woods.taiga.cold, temperature).mul(smoothstep(...woods.taiga.wet, mild)));
-    const wooded = stands.mul(closed).mul(tundra.oneMinus()).mul(bare.oneMinus());
+    const wooded = stands.mul(closed).mul(tundra.oneMinus()).mul(bare.max(scree).oneMinus());
 
     const wet = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(0.02), depth.sub(above.max(0))).toVar();
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, frozen: ice, snow: features.snowyPeaks ? snow.mul(wet.oneMinus()).mul(ice.oneMinus()).toVar() : float(0), soil, glow: null };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, sealed: ice, damp, snow: features.snowyPeaks ? snow.mul(wet.oneMinus()).mul(ice.oneMinus()).toVar() : float(0), soil, glow: null };
+}
+
+// src/scatter/trees.ts's woodland.
+function woodland(moisture: Float, temperature: Float, tundra: Float): Float
+{
+    const taiga = smoothstep(...woods.taiga.cold, temperature).mul(smoothstep(...woods.taiga.wet, moisture));
+    return smoothstep(...woods.forest, moisture).max(taiga).mul(tundra.oneMinus());
 }
 
 // Snow from a line of cold upwards, 0 to 1: it reaches further down in hollows and on slopes away
@@ -201,48 +312,69 @@ function lieOfSnow(temperature: Float, crease: Float, tilt: Vec3, facing: Float)
 }
 
 // Ground on a body without water or woods.
-function dry(colour: Vec3): GroundColour
+function dry(colour: Vec3, soil: SoilShares | null): GroundColour
 {
-    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), frozen: float(0), snow: float(0), soil: null, glow: null };
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), sealed: float(0), damp: float(0), snow: float(0), soil: features.soilTypes ? soil : null, glow: null };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on
 // steep slopes and bright fresh ground round the younger craters.
-function moon(relief: Relief): GroundColour
+function moon(terrain: Terrain, relief: Relief, pixel: Pixel): GroundColour
 {
-    const paint = new Paint("moonHighland");
-    paint.lay("moonMare", smoothstep(-0.12, -0.15, relief.land.add(relief.climate.mul(0.05)).add(relief.ridge.sub(0.63).mul(0.08))));
-    paint.lay("moonRock", steepness(relief.tilt).mul(0.5));
+    const { patch, footprint } = pixel;
+    const stone = stoneHere(terrain, pixel);
+    const [steep, lean] = [steepness(relief.tilt), length(relief.tilt).toVar()];
+    const paint = new Paint(stone.sand);
+    paint.lay(stone.soil, smoothstep(-0.12, -0.15, relief.land.add(relief.climate.mul(0.05)).add(relief.ridge.sub(0.63).mul(0.08))));
+    // Stones thrown out of the young craters lie round them.
+    const strewn = patchy(0.12, 0.3, patch.add(relief.crater.max(0).mul(0.6)), footprint);
+    const soil = laySurface(paint, "sand", [
+        { layer: "gravel", share: strewn, colour: null },
+        { layer: "rock", share: steep, colour: [stone.rock, 0.5] },
+        { layer: "scree", share: screeSlope(lean).mul(patchy(-0.15, 0.1, patch, footprint)), colour: [stone.rock, 0.4] },
+    ]);
     paint.lay("moonEjecta", relief.crater.max(0).mul(0.85));
     const shade = relief.crater.min(0).mul(0.25).add(relief.climate.mul(0.25)).add(1);
-    return dry(paint.colour.mul(shade));
+    return dry(paint.colour.mul(shade), soil);
 }
 
 // The desert planet: rust-red sand, butterscotch dust on the high plains, pale dune crests, canyon
 // walls banded by height with dark floors, bare rock on steep slopes and frost at the poles.
-function desert(terrain: Terrain, up: Vec3, relief: Relief): GroundColour
+function desert(terrain: Terrain, up: Vec3, relief: Relief, pixel: Pixel): GroundColour
 {
+    const { patch, footprint } = pixel;
+    const stone = stoneHere(terrain, pixel);
     const { land, climate, dune, canyon, height } = relief;
     const steep = steepness(relief.tilt);
     const crease = relief.ridge.sub(0.63).toVar();
-    const paint = new Paint("desertSand");
+    const paint = new Paint(stone.sand);
     paint.lay("desertDust", smoothstep(0, 0.3, land.add(climate.mul(0.12)).add(crease.mul(0.3))).mul(0.8));
     paint.lay("desertDust", smoothstep(0.1, 0.45, dune).mul(0.7));
-    paint.lay("desertDark", smoothstep(-0.08, -0.3, land.add(climate.mul(0.15)).add(crease.mul(0.25))).mul(0.8));
+    paint.lay(stone.soil, smoothstep(-0.08, -0.3, land.add(climate.mul(0.15)).add(crease.mul(0.25))).mul(0.8));
     // Pale dust settles on the slopes away from the wind and is blown off those facing it.
     const lee = dot(relief.tilt, vec3(...wind)).toVar();
     paint.lay("desertDust", smoothstep(0.01, 0.2, lee).mul(0.5));
-    paint.lay("desertRock", smoothstep(-0.01, -0.2, lee).mul(0.5));
+    paint.lay(stone.rock, smoothstep(-0.01, -0.2, lee).mul(0.5));
     // Canyon walls in strata: rock and paler layers by height, plain where the layers are thinner than a pixel.
     const layered = smoothstep(120, 40, fwidth(height));
     const bands = sin(height.div(55).add(sin(height.div(230)).mul(2))).mul(0.5).mul(layered).add(0.5).toVar();
     const wall = steep.min(0.5).max(canyon.mul(steep)).toVar();
-    paint.lay("desertRock", wall.mul(bands.mul(0.7).add(0.3)));
+    paint.lay(stone.rock, wall.mul(bands.mul(0.7).add(0.3)));
     paint.lay("desertStratum", wall.mul(canyon).mul(bands.oneMinus()).mul(0.6));
-    paint.lay("desertDark", smoothstep(0.6, 1, canyon).mul(steep.oneMinus()));
+    paint.lay(stone.soil, smoothstep(0.6, 1, canyon).mul(steep.oneMinus()));
+    const lean = length(relief.tilt).toVar();
+    const lowland = smoothstep(0.05, -0.15, land).mul(canyon.oneMinus()).toVar();
+    // Wind has blown the sand off the plains' stones and left it rippled in the basins; the deepest ground was once wet.
+    const soil = laySurface(paint, "sand", [
+        { layer: "gravel", share: patchy(0.02, 0.22, patch.negate().sub(lowland.mul(0.5)), footprint), colour: [stone.rock, 0.35] },
+        { layer: "ripples", share: lowland.max(patchy(0.1, 0.3, patch, footprint)), colour: null },
+        { layer: "cracked", share: smoothstep(0.6, 1, canyon).max(smoothstep(-0.2, -0.32, land)).mul(smoothstep(0.12, 0.04, lean)).mul(patchy(-0.1, 0.1, patch, footprint)), colour: [stone.sand, 0.25] },
+        { layer: "rock", share: steep, colour: null },
+        { layer: "scree", share: screeSlope(lean).mul(patchy(-0.1, 0.1, patch, footprint)), colour: [stone.rock, 0.5] },
+    ]);
     const lat = latitude(terrain, up).add(crease.mul(0.05)).add(climate.mul(0.03));
     paint.lay("desertFrost", smoothstep(0.936, 0.944, lat).mul(steep.mul(0.6).oneMinus()));
-    return dry(paint.colour.mul(climate.mul(0.2).add(crease.mul(0.5)).add(1)));
+    return dry(paint.colour.mul(climate.mul(0.2).add(crease.mul(0.5)).add(1)), soil);
 }
 
 // Where what fills the basins of a body without water stands over the ground, sharp to a pixel.
@@ -256,17 +388,27 @@ function filled(terrain: Terrain, { height, level }: Relief): Float
 
 // The ice world: white sheets with blue-grey ones between them, bare rock on the steepest slopes,
 // crevasses that go from blue to near black, and frozen seas of floes with leads between them.
-function ice(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprint }: Pixel): GroundColour
+function ice(terrain: Terrain, up: Vec3, relief: Relief, pixel: Pixel): GroundColour
 {
+    const { detail, footprint, patch } = pixel;
+    const stone = stoneHere(terrain, pixel);
     const { land, climate, canyon, rough, ridge } = relief;
     const crease = ridge.sub(0.63).toVar();
     const steep = steepness(relief.tilt);
-    const paint = new Paint("iceSheet");
+    const paint = new Paint(stone.sand);
     // Old ice, swept clear of snow by the wind.
     const swept = smoothstep(-0.05, 0.35, climate.add(crease.mul(0.7)).add(dot(relief.tilt, vec3(...wind)).mul(1.5))).toVar();
-    paint.lay("iceShade", swept.mul(0.85));
+    paint.lay(stone.soil, swept.mul(0.85));
     paint.lay("iceBlue", smoothstep(0.25, 0.6, climate.sub(land.mul(0.6)).add(rough.mul(0.3))).mul(0.4));
-    paint.lay("iceRock", smoothstep(0.45, 0.95, steep).mul(canyon.oneMinus()).mul(smoothstep(-0.05, 0.2, crease.add(climate.mul(0.2)))).mul(0.85));
+    const bare = smoothstep(0.45, 0.95, steep).mul(canyon.oneMinus()).mul(smoothstep(-0.05, 0.2, crease.add(climate.mul(0.2)))).toVar();
+    // Snow lies in ridges the wind made, and old ice is cracked.
+    const soil = laySurface(paint, "sand", [
+        { layer: "ripples", share: patchy(-0.1, 0.12, patch, footprint), colour: null },
+        { layer: "cracked", share: swept.mul(patchy(-0.2, 0.05, patch.negate(), footprint)), colour: null },
+        { layer: "scree", share: screeSlope(length(relief.tilt)).mul(canyon.oneMinus()).mul(patchy(0.1, 0.25, patch, footprint)), colour: [stone.rock, 0.6] },
+        { layer: "rock", share: bare.max(canyon.mul(steep)), colour: null },
+    ]);
+    paint.lay(stone.rock, bare.mul(0.85));
     paint.lay("iceBlue", smoothstep(0.05, 0.5, canyon).mul(0.85));
     // Near black from close by; from afar the thin line is only as dark as its walls.
     paint.lay("iceDeep", smoothstep(0.4, 1, canyon).mul(smoothstep(400, 60, footprint).mul(0.6).add(0.3)));
@@ -281,7 +423,7 @@ function ice(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprint }: 
     floes.lay("iceLead", open.mul(0.85));
     // A crevasse can go deeper than the sea's level: its floor lies as flat, but no floes drift there.
     const drifting = frozen.mul(canyon.oneMinus());
-    return { ...dry(mix(paint.colour.mul(climate.mul(0.06).add(1)), floes.colour, drifting).toVar()), flat: frozen };
+    return { ...dry(mix(paint.colour.mul(climate.mul(0.06).add(1)), floes.colour, drifting).toVar(), soil), flat: frozen, sealed: frozen };
 }
 
 /** How bright the hottest lava is, on the scale of a sunlit white ground's 1. */
@@ -290,17 +432,26 @@ const lavaPower = 2.6;
 // The volcanic world: black basalt, paler where ash lies and rusty or yellow with sulphur round
 // where it steams, and lava in the channels and basins: dark plates with the glow between them,
 // which also lights the channels' walls. A road across it lies on ground of its own.
-function volcanic(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprint, natural }: Pixel): GroundColour
+function volcanic(terrain: Terrain, up: Vec3, relief: Relief, pixel: Pixel): GroundColour
 {
+    const { detail, footprint, natural, patch } = pixel;
+    const stone = stoneHere(terrain, pixel);
     const { land, climate, rough, ridge } = relief;
     const canyon = relief.canyon.mul(natural).toVar();
     const crease = ridge.sub(0.63).toVar();
     const steep = steepness(relief.tilt);
-    const paint = new Paint("basalt");
-    paint.lay("basaltPale", smoothstep(-0.1, 0.5, climate.add(land.mul(0.7)).add(crease.mul(0.5))).mul(0.75));
-    paint.lay("basaltRust", smoothstep(0.1, 0.5, climate.negate().add(crease.mul(0.8)).add(rough.mul(0.4))).mul(0.7));
+    const paint = new Paint(stone.rock);
+    const ashen = smoothstep(-0.1, 0.5, climate.add(land.mul(0.7)).add(crease.mul(0.5))).toVar();
+    paint.lay(stone.sand, ashen.mul(0.75));
+    paint.lay(stone.soil, smoothstep(0.1, 0.5, climate.negate().add(crease.mul(0.8)).add(rough.mul(0.4))).mul(0.7));
     paint.lay("sulphur", smoothstep(0.34, 0.62, climate.sub(crease.mul(0.9)).add(rough.mul(0.5))).mul(steep.oneMinus()).mul(0.75));
-    paint.lay("basalt", steep.mul(0.7));
+    paint.lay(stone.rock, steep.mul(0.7));
+    // Bare lava, cinders on it, and ash in drifts where it has come down.
+    const soil = laySurface(paint, "rock", [
+        { layer: "gravel", share: patchy(-0.12, 0.12, patch, footprint).mul(steep.oneMinus()), colour: null },
+        { layer: "ripples", share: patchy(0.25, 0.5, ashen.sub(patch.mul(0.8)), footprint).mul(steep.oneMinus()), colour: [stone.sand, 0.35] },
+        { layer: "scree", share: screeSlope(length(relief.tilt)).mul(patchy(-0.1, 0.1, patch, footprint)), colour: null },
+    ]);
 
     const pool = filled(terrain, relief);
     const molten = smoothstep(0.86, 0.97, canyon).max(pool).toVar();
@@ -310,15 +461,17 @@ function volcanic(terrain: Terrain, up: Vec3, relief: Relief, { detail, footprin
     const burning = mix(tone("lavaDeep"), tone("lavaBright"), heat.mul(heat)).mul(heat.mul(heat).mul(lavaPower).add(heat.mul(0.35)).add(0.03));
     // The walls catch the glow from below, the more the nearer they are to it.
     const walls = tone("lavaDeep").mul(canyon.mul(canyon).mul(0.16));
-    return { ...dry(colour.toVar()), flat: pool, glow: mix(walls, burning, molten).toVar() };
+    return { ...dry(colour.toVar(), soil), flat: pool, sealed: molten, glow: mix(walls, burning, molten).toVar() };
 }
 
-/** What else a pixel's colour may need: its place in the detail noise, the metres it covers, the share of the natural ground that earthworks left, and how closed a forest is there, 0 in a glade to 1. */
+/** What else a pixel's colour may need: its place in the detail noise, the metres it covers, the share of the natural ground that earthworks left, how closed a forest is there, 0 in a glade to 1, and the fields of rock types and of surface patches (src/soil-types.ts). */
 interface Pixel {
     detail: Vec3;
     footprint: Float;
     natural: Float;
     closed: Float;
+    stone: readonly [Float, Float];
+    patch: Float;
 }
 
 /** A pixel's ground colour by its body's kind; `fields` is the home planet's second climate field. */
@@ -326,7 +479,7 @@ export function groundColour(terrain: Terrain, up: Vec3, relief: Relief, fields:
 {
     if (terrain.kind === "ice") {return ice(terrain, up, relief, pixel);}
     if (terrain.kind === "volcanic") {return volcanic(terrain, up, relief, pixel);}
-    if (terrain.kind === "moon") {return moon(relief);}
-    if (terrain.kind === "desert") {return desert(terrain, up, relief);}
+    if (terrain.kind === "moon") {return moon(terrain, relief, pixel);}
+    if (terrain.kind === "desert") {return desert(terrain, up, relief, pixel);}
     return earth(terrain, up, relief, fields, pixel);
 }

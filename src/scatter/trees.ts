@@ -1,3 +1,5 @@
+import { features } from "../features.ts";
+import { barrenAt } from "../soil-types.ts";
 import type { Stand } from "../stands.ts";
 import { canopyAt, standAt } from "../stands.ts";
 import type { Biome } from "../surface.ts";
@@ -51,7 +53,8 @@ function density(terrain: Terrain, { at, steepness, biome, cleared }: Spot): num
     if (!biome) {return 0;}
     const clumped = smoothstep(-0.45, -0.15, fieldAt(terrain, ...at, terrain.radius / clumpSize, clumpSalt));
     const closed = cover(terrain, at) * (0.35 + 0.65 * clumped);
-    return Math.max(woodland(biome) * closed, groves(biome, closed)) * (1 - cleared) * (1 - smoothstep(0.55, 0.95, steepness));
+    const grown = Math.max(woodland(biome) * closed, groves(biome, closed)) * (1 - cleared) * (1 - smoothstep(0.55, 0.95, steepness));
+    return features.soilTypes && grown > 0 ? grown * (1 - barrenAt(terrain, at, steepness, biome.temperature, biome.moisture, woodland(biome))) : grown;
 }
 
 /** How much of each kind grows in a climate. */
