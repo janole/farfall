@@ -1,4 +1,4 @@
-import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, fwidth, If, length, mix, positionGeometry, positionView, positionWorld, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
+import { attribute, cameraViewMatrix, clamp, dFdx, dFdy, Discard, dot, float, Fn, If, length, mix, positionGeometry, positionView, positionWorld, property, smoothstep, sqrt, uniform, varying, vec3, vec4 } from "three/tsl";
 import type { Mesh, Node, Object3D } from "three/webgpu";
 import { Color, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Vector3 } from "three/webgpu";
 
@@ -132,27 +132,29 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const climate = attribute<"vec4">("climate", "vec4");
         const fields = climate.x;
         const up = direction.normalize().toVar();
+        const [right, under] = [dFdx(detail).toVar(), dFdy(detail).toVar()];
         /** The ground a pixel covers, in metres, along its longer side. */
-        const footprint = fwidth(detail).length().max(1e-4).toVar();
+        const footprint = right.abs().add(under.abs()).length().max(1e-4).toVar();
         // Seen at a slant a pixel is long and narrow; going by its mean side keeps far ground sharp.
-        const [across, down] = [length(dFdx(detail)), length(dFdy(detail))];
+        const [across, down] = [length(right), length(under)];
         const mean = sqrt(across.mul(down)).max(across.max(down).mul(0.4)).max(1e-4).toVar();
 
         const warp = attribute<"vec4">("warp", "vec4");
         const below = attribute<"vec2">("water", "vec2");
         const level = below.y;
+        const carried = slopeOf(attribute<"vec3">("normal", "vec3"), up).toVar();
         const here = relief({ up, footprint: mean, fineness, shapeFineness, warp: warp.xyz, eroded: warp.w }, {
             land: traits.x,
             ridge: traits.y,
             climate: traits.z,
             height: level.sub(below.x),
             level,
-            slope: slopeOf(attribute<"vec3">("normal", "vec3"), up),
+            slope: carried,
             tilt: slopeOf(attribute<"vec3">("tilt", "vec3"), up),
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, broad, moisture, bed, flat, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, frozen, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),
@@ -163,12 +165,12 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
 
         // From afar the ground of a forest stands for its crowns.
         const ground = soil ? soilOn({
-            shares: soil, open: sea.oneMinus().mul(floor ? floor.share.oneMinus() : 1).mul(climate.y).mul(wooded.mul(smoothstep(0.1, 0.6, mean)).oneMinus()),
-            mean, place: detail, across: dFdx(detail), down: dFdy(detail), normal: up.sub(here.slope),
+            shares: soil, open: sea.max(frozen).oneMinus().mul(climate.y).mul(floor ? floor.share.oneMinus().mul(wooded.mul(smoothstep(0.1, 0.6, mean)).oneMinus()) : 1),
+            mean, place: detail, across: right, down: under, normal: up.sub(carried),
         }) : null;
         if (ground) {colour.mulAssign(ground.light);}
         // What stands out of the ground sticks out of thin snow, and little of the ground's shape shows through deep snow.
-        const white = features.snowyPeaks ? smoothstep(0.35, 0.65, snow.mul(1.5).sub(0.25).sub(ground ? ground.height.mul(0.6) : 0)).toVar() : null;
+        const white = features.snowyPeaks && watered ? smoothstep(0.35, 0.65, snow.mul(1.5).sub(0.25).sub(ground ? ground.height.mul(0.6) : 0)).toVar() : null;
         if (white) {colour.assign(mix(colour, tone("snow").mul(ground ? ground.light.sub(1).mul(0.2).add(1) : 1), white));}
 
         const bump = vec3(0).toVar();
@@ -211,7 +213,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
         const slope = here.slope.mul(flat.oneMinus()).add(bump.sub(up.mul(dot(bump, up))));
         const lit = up.sub(slope).toVar();
         if (floor) {lit.subAssign(floor.slope);}
-        if (ground) {lit.subAssign(ground.slope.mul(cover ? laidOver : 1).mul(white ? white.mul(0.7).oneMinus() : 1));}
+        if (ground) {lit.subAssign(ground.slope.sub(up.mul(dot(ground.slope, up))).mul(cover ? laidOver : 1).mul(white ? white.mul(0.7).oneMinus() : 1));}
         lit.assign(lit.normalize());
         const living = alive ? livingWater({
             up, towards: positionWorld.normalize().negate(), depth: water.max(0), bed, slope: here.slope,

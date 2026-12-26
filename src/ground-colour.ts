@@ -40,6 +40,8 @@ export interface GroundColour {
     bed: Vec3;
     /** How much of it lies flat whatever the ground under it does, 0 to 1: water, a frozen sea or lava. */
     flat: Float;
+    /** How much of it is a frozen sea, a frozen lake or an ice cap, 0 to 1. */
+    frozen: Float;
     /** How deep in snow it is, 0 to 1, which goes over its colour; see lieOfSnow. */
     snow: Float;
     /** What it is made of close up; null where the scans don't lie. */
@@ -187,7 +189,7 @@ function earth(terrain: Terrain, up: Vec3, relief: Relief, fields: Float, { clos
     const colour = mix(mix(land.colour, sunk.colour, wet), tone("seaIce"), ice).toVar();
     // Near the ground the shoreline is soft over the first metre and a half of water.
     const sea = smoothstep(pixel.mul(-0.5), pixel.mul(0.5).max(1.5), above.negate()).mul(ice.oneMinus()).toVar();
-    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, snow: features.snowyPeaks ? snow.mul(wet.oneMinus()).mul(ice.oneMinus()).toVar() : float(0), soil, glow: null };
+    return { colour, water: mix(above.negate(), float(-20), ice), sea, wooded, broad: smoothstep(0.42, 0.56, temperature), moisture, bed: land.colour, flat: sea, frozen: ice, snow: features.snowyPeaks ? snow.mul(wet.oneMinus()).mul(ice.oneMinus()).toVar() : float(0), soil, glow: null };
 }
 
 // Snow from a line of cold upwards, 0 to 1: it reaches further down in hollows and on slopes away
@@ -201,7 +203,7 @@ function lieOfSnow(temperature: Float, crease: Float, tilt: Vec3, facing: Float)
 // Ground on a body without water or woods.
 function dry(colour: Vec3): GroundColour
 {
-    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), snow: float(0), soil: null, glow: null };
+    return { colour, water: float(-1000), sea: float(0), wooded: float(0), broad: float(0), moisture: float(0), bed: colour, flat: float(0), frozen: float(0), snow: float(0), soil: null, glow: null };
 }
 
 // The moon: light highlands, dark lava basins where the continent band is low, darker rock on

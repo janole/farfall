@@ -81,7 +81,7 @@ export function makeForestFloor(): (pixel: FloorPixel) => { colour: Vec3; slope:
     const duff = makeDuff(3, { humus: [tone("humusDark"), tone("humus")], moss: [tone("mossDark"), tone("moss")], needles: tone("fallenNeedles"), leaves: [tone("fallenLeavesDark"), tone("fallenLeaves")], peat: tone("peat") });
     return ({ wooded, broad, tint, moisture, footprint, mean, at, detail, place, across, down }) =>
     {
-        const share = smoothstep(0.35, 0.04, footprint).mul(smoothstep(0.02, 0.2, wooded)).mul(settled).toVar();
+        const share = smoothstep(0.35, 0.04, footprint).mul(smoothstep(0.12, 0.25, wooded)).mul(settled).toVar();
         const [colour, slope] = [vec3(0).toVar(), vec2(0).toVar()];
         If(share.greaterThan(0), () =>
         {

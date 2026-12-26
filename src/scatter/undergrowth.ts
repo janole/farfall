@@ -1,3 +1,4 @@
+import { features } from "../features.ts";
 import { canopyAt } from "../stands.ts";
 import type { Terrain } from "../terrain.ts";
 import { fieldAt, smoothstep } from "../terrain.ts";
@@ -33,7 +34,7 @@ function density(terrain: Terrain, { at, steepness, biome, cleared }: Spot): num
     const grown = 0.12 + 0.88 * smoothstep(0.28, 0.46, moisture);
     // The crowns leave less light under them.
     const light = 1 - 0.3 * woodland(biome) * canopyAt(terrain, at);
-    return grown * light * smoothstep(0.12, 0.28, temperature) * (1 - cleared) * (1 - smoothstep(0.5, 0.9, steepness)) * cover(terrain, at);
+    return grown * light * (features.snowyPeaks ? smoothstep(0.18, 0.3, temperature) : smoothstep(0.12, 0.28, temperature)) * (1 - cleared) * (1 - smoothstep(0.5, 0.9, steepness)) * cover(terrain, at);
 }
 
 /** Grass and low plants on the home planet, in patches a couple of metres wide that lie on the slope. */
