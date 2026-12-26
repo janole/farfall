@@ -1,6 +1,6 @@
 import { abs, clamp, cross, Discard, float, floor, Fn, log2, max, normalGeometry, normalize, texture, vec2, vec3, vec4 } from "three/tsl";
 import type { BufferGeometry, Material, Node, Texture } from "three/webgpu";
-import { DoubleSide, FrontSide, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicNodeMaterial, OrthographicCamera, RenderTarget, Scene, Vector3 } from "three/webgpu";
+import { DoubleSide, FrontSide, InstancedMesh, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshBasicNodeMaterial, NoBlending, OrthographicCamera, RenderTarget, Scene, Vector3 } from "three/webgpu";
 
 import { bakeInto } from "../renderer.ts";
 
@@ -90,7 +90,8 @@ export function bakeAtlas(shapes: readonly BakedShape[], texels: number): Atlas
         const sheets = new Scene();
         const laid = shapes.map((shape, n) =>
         {
-            const material = new MeshBasicNodeMaterial({ fog: false, side: shape.skin ? DoubleSide : FrontSide });
+            // Three sets the alpha of a material that blends normally to 1.
+            const material = new MeshBasicNodeMaterial({ blending: NoBlending, fog: false, side: shape.skin ? DoubleSide : FrontSide });
             material.colorNode = Fn(() =>
             {
                 const skin = shape.skin?.() ?? null;

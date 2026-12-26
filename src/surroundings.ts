@@ -37,8 +37,8 @@ export function updateSurroundings(body: Planet): void
     toSun.value.set(light.x, light.y, light.z).normalize();
 }
 
-/** A normal in scene space as one in view space for the light, without what faces the sun where none reaches it. */
+/** A normal in scene space as one in view space for the light, facing the sun only by the share of it that arrives. It gets shorter with that: at its full length again it would be lit as if all of it did. */
 export function sunless(normal: Vec3, sunlit: Float): Vec3
 {
-    return cameraViewMatrix.mul(vec4(normal.sub(toSun.mul(dot(normal, toSun).max(0).mul(sunlit.oneMinus()))), 0)).xyz.normalize();
+    return cameraViewMatrix.mul(vec4(normal.sub(toSun.mul(dot(normal, toSun).max(0).mul(sunlit.oneMinus()))), 0)).xyz;
 }
