@@ -37,12 +37,24 @@ and the WebGL 2 picker draws exactly the objects its rings call for, and works l
 ground with everything inside the fence, clear of roads and the pad, and are the same
 from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other and for the key prompts, those beside a mark for the instruments, each key prompt shows when it helps and names the key that does it, the arc of a climb or landing shows on the way to and from space but not on flights between towns, places lie on a map sheet at their true distance and direction, at the poles too, a new sheet moves nothing on the map, the ground map on the HUD repaints its picture only when it is visibly stretched, stays as it is until something on it has visibly moved, keeps its way up while the nose is straight up or down and its names while it turns, the map in the pause menu is there only near ground, names places without touching and shows its old picture until the new one is there, shores are at the water's level and roads and pads where the settlements have them, a walker keeps to streamed ground across its tiles, falls with the world's gravity and stops at trunks, steep slopes and where it may not stand, a walk over a planet stands on the ground that is drawn, goes on without a jump when its frame moves and stops at the water and at the ship, and the modules in `src/stillpine/` import nothing from the game, and Jolt only when asked to load it.
 
-The checks against the built game in a headless browser are **manual**, not
-part of the gate: they render in software and heat the machine. Run them only
-when a change touches what they cover, one at a time, once near the end
-rather than while iterating, and not in parallel with other sessions' checks:
+**No headless browser locally.** The checks below open the built game in
+a headless browser, which has no GPU: it draws on the CPU, takes every core for
+minutes and makes the machine unusable. They refuse to start anywhere but on
+GitHub's runners. Don't work around that, and don't start a headless browser of
+your own, with Playwright or otherwise.
 
-- `pnpm run test:browser` - every browser check together.
+Check in a real browser instead: `pnpm run build && pnpm run preview`, on the
+real GPU, with the `window.farfall` hooks. Close the page when done, as a page
+left open goes on drawing. When a change touches what one of the checks covers,
+look at that by hand, scaled to the change, and say in the PR what you looked at.
+
+- `boot:check` runs in CI on every push and pull request. Don't wait for it; if it goes
+  red after a merge, fix it in a follow-up straight away.
+- `descent:check`, `travel:check` and `clouds:check` are paused: they take too long for a
+  hosted runner as well.
+
+What each covers:
+
 - `boot:check` - when a change touches startup, the renderer setup, the page,
   the pause menu, the key prompts or the build. It opens the built page, served locally with every other
   request blocked, on the default backend and on the forced WebGL 2 fallback. It also
@@ -60,8 +72,7 @@ rather than while iterating, and not in parallel with other sessions' checks:
   on WebGL 2, fails as `descent:check` does (jitter measured at each end)
   and when the reference body doesn't hand over exactly once per leg, and
   prints each leg's time.
-- `clouds:check` - when a change touches the clouds or the sky; not part of
-  `test:browser` or CI. It poses each fixed cloud view
+- `clouds:check` - when a change touches the clouds or the sky; it poses each fixed cloud view
   (`window.farfall.cloudPose`) on WebGL 2 at the start sun and at sunset,
   saves screenshots of the picture and every cloud debug view to `--out
   <dir>` (default a new tmp folder; never commit them), and prints per view
@@ -74,12 +85,7 @@ rather than while iterating, and not in parallel with other sessions' checks:
   history has settled. It fails only on page errors and takes
   about a quarter of an hour.
 
-They need Chromium once: `pnpm exec playwright install chromium`. CI runs
-`pnpm run qa:ci`, which is `qa` plus `boot:check` (the qa build is reused); `descent:check` and `travel:check`
-take far longer than CI's 20 minutes on a hosted runner, so they stay manual. Headless Chromium has no
-WebGPU here, so the checks cover the WebGL 2 fallback; look at WebGPU in a
-real browser. For a look, prefer a screenshot of the built game in `pnpm run preview`
-in a real browser.
+CI runs `pnpm run qa:ci`, which is `qa` plus `boot:check` (the qa build is reused).
 
 For documentation-only changes, do not run the full gate by default.
 
@@ -150,9 +156,8 @@ Farfall is one browser game in a single root package, not a workspace:
 - Keep mechanical reformatting in its own PR, apart from hand-written changes.
 - Check each change in the built game in a browser, on WebGPU and with
   `?renderer=webgl`, not just with the gate.
-- Run `pnpm run ok` before every PR. Run the manual browser checks that the
-  change calls for (see Quality Gate) once, near the end, rather than while
-  iterating, and say in the PR which ones ran.
+- Run `pnpm run ok` before every PR. The headless browser checks don't run
+  locally (see Quality Gate).
 
 ## Architecture Guardrails
 

@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { launchBrowser } from "./launch-browser.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 // Flies the built game from 50 m above the home planet to 50 m above the desert planet and back
@@ -14,7 +14,7 @@ const viewport = { width: 960, height: 540 };
 
 const server = await serveDist();
 const gamePage = server.origin + "/index.html";
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await launchBrowser();
 try {
     const context = await browser.newContext({ viewport });
     await context.route(url => url.origin !== server.origin, route => route.abort());
