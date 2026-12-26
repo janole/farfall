@@ -1,8 +1,8 @@
 # Modules from Stillpine
 
-Trees, forest floor, water, the pause menu and the HUD's pen made for [Stillpine](https://github.com/janole/stillpine), a walk
+Trees, forest floor, water, the pause menu, the HUD's pen and the walker with its physics made for [Stillpine](https://github.com/janole/stillpine), a walk
 through a Finnish forest, taken at commit `fdea748` (2026-12), the menu
-and the pen at `7853cb1`. Same owner, same licence
+and the pen at `7853cb1`, the walker and the physics at `@@SHA@@`. Same owner, same licence
 (FSL-1.1-ALv2).
 
 They are on their way to being a library of their own, so this folder follows two rules, which
@@ -30,7 +30,14 @@ They are on their way to being a library of their own, so this folder follows tw
 | `hud-pen.ts` | `src/hud-pen.ts` | The colours' roles, the dark edge's colour and the line ends come with the style, and the typeface is a list; fills have an edge as well; the edge keeps its thickness at any scale; text is centred on its height; can draw turned; without the fade. The glow has fewer strokes, only where asked and in another colour if asked, large figures and texts that stay the same are pictures painted once, lines can be paths kept from earlier frames, texts are measured once, the drawing places the pen, which remembers where, text takes the plain weight unless asked, and there are plates and a soft shade. |
 | `hud-canvas.ts` | `src/hud-canvas.ts` | Other limits on the scale. |
 | `pointer-lock.ts` | `src/pointer-lock.ts` | None. |
+| `gait.ts`, `head.ts`, `walker.ts`, `character.ts` | the same in `src/` | Identical. |
+| `physics.ts`, `solids.ts`, `jolt.ts` | the same in `src/` | Identical. |
 | `water-surface.ts` | `spectrumNormal`, `waterColour` and `reflectedSkyWeight` in `src/lake.ts` | As `ripples.ts`; waves can be scaled up for open sea, and the bank's height is an argument. |
+
+The identical ones stay that way: a change is made in Stillpine first and the file copied here, with
+its test (`gait`, `head` and `any-ground`, which differ only in the path they import from). What only
+this game needs is passed in: a `Ground`, gravity, ground tiles, solids and object layers. `jolt.ts`
+fetches Jolt when it is called, not with the page.
 
 Stillpine's lake also has a mirror pass, refraction traced through the scene, a moving mesh, reeds,
 fish and foam. Those need passes or a flat site of their own and are not here.

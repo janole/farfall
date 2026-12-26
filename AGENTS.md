@@ -34,7 +34,7 @@ ground and keep out of water and fields, each climate has its own trees and
 undergrowth, layers that grow nowhere on a planet are never asked for there, a tile that finds the store full waits for the next survey,
 and the WebGL 2 picker draws exactly the objects its rings call for, and works leave the settlements as they are, stand on level
 ground with everything inside the fence, clear of roads and the pad, and are the same
-from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other and for the key prompts, those beside a mark for the instruments, each key prompt shows when it helps and names the key that does it, the arc of a climb or landing shows on the way to and from space but not on flights between towns, places lie on a map sheet at their true distance and direction, at the poles too, a new sheet moves nothing on the map, the ground map on the HUD repaints its picture only when it is visibly stretched, stays as it is until something on it has visibly moved, keeps its way up while the nose is straight up or down and its names while it turns, the map in the pause menu is there only near ground, names places without touching and shows its old picture until the new one is there, shores are at the water's level and roads and pads where the settlements have them, and the modules in `src/stillpine/` import nothing from the game.
+from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other and for the key prompts, those beside a mark for the instruments, each key prompt shows when it helps and names the key that does it, the arc of a climb or landing shows on the way to and from space but not on flights between towns, places lie on a map sheet at their true distance and direction, at the poles too, a new sheet moves nothing on the map, the ground map on the HUD repaints its picture only when it is visibly stretched, stays as it is until something on it has visibly moved, keeps its way up while the nose is straight up or down and its names while it turns, the map in the pause menu is there only near ground, names places without touching and shows its old picture until the new one is there, shores are at the water's level and roads and pads where the settlements have them, a walker keeps to streamed ground across its tiles, falls with the world's gravity and stops at trunks, steep slopes and where it may not stand, and the modules in `src/stillpine/` import nothing from the game and none loads Jolt with the page.
 
 The checks against the built game in a headless browser are **manual**, not
 part of the gate: they render in software and heat the machine. Run them only
@@ -109,8 +109,10 @@ Farfall is one browser game in a single root package, not a workspace:
   `three/webgpu` (`WebGPURenderer`, node materials, TSL for shaders), which
   draws with WebGPU and falls back to WebGL 2. Everything must work on both;
   `?renderer=webgl` forces the fallback. The game loop, world, flight model
-  and checks are ours. No other runtime dependencies (no physics engine)
-  without the operator's say.
+  and checks are ours. There is one exception: walking, and later driving,
+  use Jolt Physics (`jolt-physics`), shared with Stillpine. It is fetched
+  only when it is needed, never at the start, and flight stays our own. No
+  other runtime dependencies without the operator's say.
 - Everything is made in code: no model, image or audio files, no network
   dependencies. There are two exceptions. The typefaces of the HUD's looks are
   small subsets in `src/fonts/` under a free licence that ships with them, loaded
