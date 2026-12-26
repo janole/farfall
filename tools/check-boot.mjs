@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { launchBrowser } from "./launch-browser.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 // Opens the built game, served locally with every other request blocked, and fails on page
@@ -13,7 +13,7 @@ const viewport = { width: 960, height: 540 };
 const server = await serveDist();
 const gamePage = server.origin + "/index.html";
 // Software WebGL, so the check also runs on machines without a GPU, such as CI.
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await launchBrowser();
 try {
     const context = await browser.newContext({ viewport });
     await context.route(url => url.origin !== server.origin, route => route.abort());
