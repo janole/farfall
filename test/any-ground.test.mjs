@@ -65,6 +65,9 @@ test("a world can start empty, take its ground in tiles and give it back", t =>
     walker.dispose();
     for (const release of releases) {release();}
     assert.equal(system.GetNumBodies(), 0);
+    physics.addTile(tile(rolling, 0, 0), []);
+    releases[0]();
+    assert.equal(system.GetNumBodies(), 1, "a second release took another tile's ground");
 });
 
 test("both walkers stop where the ground says they cannot stand", t =>
@@ -127,7 +130,7 @@ test("solids that come with a tile stop the walker, answer rays and go with thei
     const trunk = { kind: "trunk", id: "a", x: 0, y: 0, z: -6, bottomRadius: 0.3, topRadius: 0.1, length: 8 };
     const stone = { kind: "stone", id: "b", x: 3, y: 0, z: -6, scale: [0.5, 0.5, 0.5], rotation: [0, 0, 0] };
     const gone = new Set();
-    const { physics, ground } = world(t, () => 0, { standing: solid => gone.has(solid.id) ? [] : [solid] }, [trunk, stone]);
+    const { physics, releases, ground } = world(t, () => 0, { standing: solid => gone.has(solid.id) ? [] : [solid] }, [trunk, stone]);
     const ahead = () => physics.ray([0, 1, 0], [0, 0, -1], 10);
     assert.deepEqual([ahead().on, ahead().layer], [trunk, layerStatic]);
     assert.equal(physics.ray([0, 1, 0], [0, -1, 0], 10).on, "ground");
@@ -135,11 +138,17 @@ test("solids that come with a tile stop the walker, answer rays and go with thei
     assert.deepEqual(physics.find(solid => solid.kind === "stone"), [stone]);
     const walker = physicsWalker(physics, ground, { x: 0.02, z: 0, yaw: 0, pitch: 0 }, instant);
     const closest = Math.min(...walk(walker, 7).map(([x, , z]) => Math.hypot(x - trunk.x, z - trunk.z)));
-    assert.ok(closest > trunk.bottomRadius + characterShape.radius - 0.05, `came within ${closest} m`);
+    const reach = trunk.bottomRadius + characterShape.radius;
+    assert.ok(closest > reach - 0.05 && closest < reach + 0.1, `came within ${closest} m, not ${reach} m`);
     gone.add("a");
     physics.refresh(new Set(["a"]));
     assert.equal(ahead(), undefined);
     walker.dispose();
+    const beside = () => physics.ray([3, 0.2, 0], [0, 0, -1], 10);
+    assert.equal(beside().on, stone);
+    releases[1]();
+    assert.equal(physics.solid("b"), undefined);
+    assert.equal(beside(), undefined);
 });
 
 test("a game's own object layers meet only what it lists, and that can be switched", t =>
@@ -157,10 +166,30 @@ test("a game's own object layers meet only what it lists, and that can be switch
         };
         return { physics, rest };
     };
-    assert.ok(build([]).rest() < 0.2, "met a layer it should pass through");
+    const onGround = y => Math.abs(y - 0.1) < 0.02;
+    assert.ok(onGround(build([]).rest()), "met a layer it should pass through");
     const meets = [[ghost, layerMoving]];
     assert.ok(build(meets).rest() > 0.5, "fell through the stone");
     const switched = build(meets);
     switched.physics.collide(ghost, layerMoving, false);
-    assert.ok(switched.rest() < 0.2, "still met it once switched off");
+    assert.ok(onGround(switched.rest()), "still met it once switched off");
+});
+
+test("worlds that come and go leave nothing behind", () =>
+{
+    const cycle = () =>
+    {
+        const physics = createPhysics(jolt);
+        const release = physics.addTile(tile(rolling, 0, 0), []);
+        const walker = physicsWalker(physics, { height: rolling, canStand: () => true }, { x: 5, z: 5, yaw: 0, pitch: 0 }, instant);
+        walk(walker, 0.1);
+        walker.dispose();
+        physics.dispose();
+        release();
+    };
+    const free = () => jolt.JoltInterface.prototype.sGetFreeMemory();
+    for (let i = 0; i < 3; i++) {cycle();}
+    const before = free();
+    for (let i = 0; i < 10; i++) {cycle();}
+    assert.equal(before - free(), 0, "bytes lost over ten worlds");
 });

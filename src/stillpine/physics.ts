@@ -98,11 +98,14 @@ export interface Physics<S extends Solid = Solid>
     stepTimes: () => number[];
     /** Drops a 20 cm box with its centre at a position. */
     dropBox: (x: number, y: number, z: number) => Probe;
-    /** Adds a streamed height field and the solids on it, returning the release for both. */
+    /**
+     * Adds a streamed height field and the solids on it, returning the release for both. Nothing that
+     * rests on a tile notices when it goes, so release only tiles that nothing stands on.
+     */
     addTile: (samples: GroundSamples, solids: readonly S[]) => () => void;
     /** Calls `hook` before every step. */
     onStep: (hook: () => void) => void;
-    /** Switches collisions between two object layers on or off. */
+    /** Switches one of the collisions listed in `meetings` off, or on again. */
     collide: (a: number, b: number, on: boolean) => void;
     /** The solids that match, as they were added. */
     find: <T extends S>(match: (solid: S) => solid is T) => T[];
@@ -156,10 +159,9 @@ export function createPhysics<S extends Solid = Solid>(jolt: Jolt, options: Phys
     const pairs = new jolt.ObjectLayerPairFilterTable(layerCount);
     for (const [a, b] of [[layerStatic, layerMoving], [layerMoving, layerMoving], ...layers?.meetings ?? []] as const) {pairs.EnableCollision(a, b);}
     const broadPhase = new jolt.BroadPhaseLayerInterfaceTable(layerCount, 2);
-    for (let layer = 0; layer < layerCount; layer++)
-    {
-        broadPhase.MapObjectToBroadPhaseLayer(layer, new jolt.BroadPhaseLayer(stillLayers.includes(layer) ? 0 : 1));
-    }
+    const [resting, moving] = [new jolt.BroadPhaseLayer(0), new jolt.BroadPhaseLayer(1)];
+    for (let layer = 0; layer < layerCount; layer++) {broadPhase.MapObjectToBroadPhaseLayer(layer, stillLayers.includes(layer) ? resting : moving);}
+    for (const object of [resting, moving]) {jolt.destroy(object);}
     settings.mObjectLayerPairFilter = pairs;
     settings.mBroadPhaseLayerInterface = broadPhase;
     settings.mObjectVsBroadPhaseLayerFilter = new jolt.ObjectVsBroadPhaseLayerFilterTable(broadPhase, 2, pairs, layerCount);
@@ -340,10 +342,11 @@ export function createPhysics<S extends Solid = Solid>(jolt: Jolt, options: Phys
             const group = addGroup(members, samples.origin.x, samples.origin.z);
             return () =>
             {
+                // Already released, or gone with the world.
+                if (!gathered.delete(group)) {return;}
                 removeStatic(field);
                 for (const { body } of group.parts.values()) {removeStatic(body);}
-                gathered.delete(group);
-                for (const { id } of members) {if (id !== undefined) {groups.delete(id);}}
+                for (const { id } of members) {if (id !== undefined && groups.get(id) === group) {groups.delete(id);}}
             };
         },
         onStep: hook => { hooks.push(hook); },
@@ -374,6 +377,8 @@ export function createPhysics<S extends Solid = Solid>(jolt: Jolt, options: Phys
                 jolt.destroy(body.id);
             }
             tracked.length = 0;
+            gathered.clear();
+            groups.clear();
             for (const object of Object.values(rays)) {jolt.destroy(object);}
             jolt.destroy(world);
         },
@@ -479,7 +484,12 @@ function compound(jolt: Jolt, solids: readonly Solid[], cx: number, cz: number)
 export function created(jolt: Jolt, settings: InstanceType<Jolt["ShapeSettings"]>)
 {
     const result = settings.Create();
-    if (result.HasError()) {throw new Error(`Jolt could not build a shape: ${result.GetError().c_str()}`);}
+    if (result.HasError())
+    {
+        const reason = result.GetError().c_str();
+        for (const object of [result, settings]) {jolt.destroy(object);}
+        throw new Error(`Jolt could not build a shape: ${reason}`);
+    }
     const shape = result.Get();
     shape.AddRef();
     jolt.destroy(result);

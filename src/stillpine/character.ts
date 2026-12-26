@@ -17,7 +17,7 @@ import { eyeHeight, turnPose } from "./walker.ts";
 
 /** The capsule and how it meets the ground; each number with its reason. */
 export const characterShape = {
-    /** Standing height: the eye sits 15 cm below the crown. */
+    /** Standing height: the eye sits 5 cm below the crown. */
     height: 1.8,
     /** Half the shoulder width, as the `simple` walker keeps clear of trunks. */
     radius: 0.3,
