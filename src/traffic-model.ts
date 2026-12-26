@@ -96,8 +96,16 @@ function satellite(relay: boolean): ShipModel
 export function trafficModel(kind: Route["kind"]): ShipModel
 {
     if (kind === "Satellite" || kind === "Relay") {return satellite(kind === "Relay");}
-    if (kind === "Aircraft") {return makeShipModel("kestrel");}
-    if (kind === "Drone") {return makeShipModel("wasp");}
+    if (kind === "Aircraft" || kind === "Patrol") {return makeShipModel("kestrel");}
+    if (kind === "Drone" || kind === "Wasp") {return makeShipModel("wasp");}
+    if (kind === "Raider") {return makeShipModel("raider");}
+    if (kind === "Brute") {return makeShipModel("brute");}
+    return cargoShip(kind === "Shuttle" ? 2 : 18);
+}
+
+/** The brute's hull with containers all round it, so many times its size. */
+function cargoShip(times: number): ShipModel
+{
     const ship = makeShipModel("brute");
     const cargo: Block[] = [["shipDark", 0, -1.35, -0.5, 9.5, 0.6, 8]];
     for (const x of [-3.4, 3.4])
@@ -120,6 +128,6 @@ export function trafficModel(kind: Route["kind"]): ShipModel
         );
     }
     ship.object.add(blocks(cargo));
-    ship.object.scale.multiplyScalar(18);
-    return { object: ship.object, update: (power, time, distance) => { ship.update(power, time, distance / 18); } };
+    ship.object.scale.multiplyScalar(times);
+    return { object: ship.object, update: (power, time, distance) => { ship.update(power, time, distance / times); } };
 }

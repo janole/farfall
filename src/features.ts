@@ -14,6 +14,10 @@ export interface Features {
     combatHud: boolean;
     /** Weapons, shields and hulls that take damage, collisions and what destroys a ship (src/combat/); needs `combatDrive`. Off, nothing can be hurt. */
     combat: boolean;
+    /** Pirates and patrols that fight round the planets (src/opponents/); needs `combat`. */
+    opponents: boolean;
+    /** Shuttles that come down to the works' landing pads and leave again (src/shuttles.ts); needs `industry` and `landingPads`. */
+    shuttles: boolean;
     /** The keys that help right now, under the Menu button (src/prompts.ts, src/prompt-list.ts). */
     keyPrompts: boolean;
     /** Settlements on the planets (src/settlements/); their site map, its debug overlay, their levelled ground and their lights at night. */
@@ -50,7 +54,7 @@ export interface Features {
     onFoot: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, combat: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, combat: true, opponents: true, shuttles: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
 
 function fromPage(): Features
 {

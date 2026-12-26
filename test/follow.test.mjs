@@ -198,7 +198,7 @@ test("a ship low under an aircraft climbs to it rather than being turned away", 
 test("a moon freighter is held through its turnaround and across the hand-over of the reference body", () =>
 {
     const route = byKind("Freighter")[0];
-    assert.ok(routes.filter(r => r.kind === "Freighter").length === 6);
+    assert.ok(routes.filter(r => r.kind === "Freighter").length === 12);
     // Twenty seconds before the turnaround above the moon, to a minute after.
     const tip = (2 * Math.PI * 3 - route.phase) / route.rate % (2 * Math.PI / route.rate);
     const ship = shipNear(route, tip - 20, { ahead: -700, up: 50, moving: true });

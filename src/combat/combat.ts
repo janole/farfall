@@ -4,9 +4,10 @@ import { Vector3 } from "three/webgpu";
 import type { FlightInput, FlightSettings, Ship } from "../flight.ts";
 import { copyShip, fixedStep, groundImpact, heightAboveGround, isLanded, makeShip } from "../flight.ts";
 import { lockedRoute, lockRoute, releaseLock } from "../follow.ts";
+import { fightOpponents, moveOpponents, pirates, sleepOpponents, tellOpponents } from "../opponents/opponents.ts";
 import type { Route } from "../routes.ts";
-import { trafficSpans } from "../routes.ts";
-import { droneRoute, missingTime, roster, standDown } from "../traffic-roster.ts";
+import { isHostile, trafficSpans } from "../routes.ts";
+import { droneRoute, missingTime, roster, sentOut, standDown } from "../traffic-roster.ts";
 import { ownVitals, renewContact, renewOwn } from "../vitals.ts";
 import type { BattleEvent, Body, GroundTest } from "./battle.ts";
 import { createBattle } from "./battle.ts";
@@ -22,7 +23,7 @@ import { bodiesNear } from "./targets.ts";
 // The fight as the game sees it, the `combat` feature: the player's guns, missiles and flares, what
 // running into something costs, being destroyed and coming back, all stepped right after the flight
 // model. Everything in flight and every hit is the battle's (src/combat/battle.ts), what can be hit
-// near the player comes from src/combat/targets.ts, and what a fight looks like is drawn from the
+// near the player comes from src/combat/targets.ts, whoever else fights from src/opponents/, and what a fight looks like is drawn from the
 // events this passes on (src/combat/effects.ts). Weapons work in the combat drive only. No drawing,
 // so it runs in Node.
 
@@ -88,12 +89,14 @@ export function markSpot(ship: Ship): void
     copyShip(ship, spot);
 }
 
-/** Ends the fight, as jumps and getting out do: nothing is left in flight and the drone is taken away. */
+/** Ends the fight, as jumps and getting out do: nothing is left in flight, the drone is taken away and the opponents stay behind. */
 export function clearCombat(): void
 {
     battle.clear();
     recallDrone();
-    if (lockedRoute() === droneRoute) {releaseLock();}
+    sleepOpponents();
+    const locked = lockedRoute();
+    if (locked && sentOut(locked)) {releaseLock();}
     seeker = 0;
     orders.missile = false;
     orders.flares = false;
@@ -207,10 +210,19 @@ function launchMissile(armed: boolean, target: Body | undefined, announce: (text
     }
 }
 
+/** The nearest pirate in the fight, or null. */
+export function nearestPirate(): Route | null
+{
+    const away = (body: Body): number => body.now.position.distanceTo(own.now.position);
+    const nearest = near.filter(({ id, health }) => health.hull > 0 && isHostile(roster[id]?.kind ?? "Drone")).sort((a, b) => away(a) - away(b))[0];
+    return (nearest && roster[nearest.id]) ?? null;
+}
+
 /** What a hit means for the game: the drone shoots back, whatever is destroyed is gone for a while, and so is the player. */
 function follow(event: BattleEvent, time: number, announce: (text: string) => void): void
 {
     if (event.type === "hit" && event.id === droneRoute.id && event.by === ownId) {provokeDrone();}
+    tellOpponents(event, ownId);
     if (event.type !== "destroyed") {return;}
     if (event.id === ownId)
     {
@@ -221,11 +233,17 @@ function follow(event: BattleEvent, time: number, announce: (text: string) => vo
     }
     const route: Route | undefined = roster[event.id];
     if (!route) {return;}
-    standDown(route, route === droneRoute ? Infinity : time + missingTime);
+    standDown(route, sentOut(route) ? Infinity : time + missingTime);
     if (route === droneRoute) {calmDrone();}
     renewContact(route.id);
-    if (lockedRoute() === route) {releaseLock();}
-    if (event.by === ownId) {announce(`${route.kind.toUpperCase()} DESTROYED`);}
+    if (lockedRoute() === route)
+    {
+        releaseLock();
+        const next = isHostile(route.kind) ? nearestPirate() : null;
+        if (next) {lockRoute(next);}
+    }
+    const clear = isHostile(route.kind) && pirates().left === 0;
+    if (event.by === ownId || clear) {announce(`${route.kind.toUpperCase()} DESTROYED${clear ? " · ALL CLEAR" : ""}`);}
 }
 
 /** What a step of the fight needs from the game. */
@@ -247,6 +265,7 @@ export function stepCombat({ ship, previous, input, settings, time, announce, co
 {
     safe = Math.max(0, safe - fixedStep);
     pose(own, ship, previous);
+    moveOpponents(ship, time, announce);
     near = bodiesNear(ship.position, time, fixedStep);
     const ground = heightAboveGround(ship.position) < groundReach ? findGround : undefined;
     const flying = down === null;
@@ -270,6 +289,7 @@ export function stepCombat({ ship, previous, input, settings, time, announce, co
         const drone = near.find(({ id }) => id === droneRoute.id);
         if (drone) {stepDrone(drone, own, battle, bodies, fixedStep);}
     }
+    fightOpponents({ player: own, open: flying && own.health.hull > 0 && safe === 0, bodies, battle, ground, announce });
     const taken = battle.events();
     for (const event of taken) {follow(event, time, announce);}
     events.push(...taken.map(event => ({ ...event, time })));

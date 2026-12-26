@@ -23,6 +23,7 @@ flight assist on brings drift to zero and off keeps momentum, the combat
 drive holds its cap and its boost cools down, the pitch setting reaches
 every device, the combat HUD's lead meets a moving target where a shot
 would, its scanner range holds steady and its heat follows the engines, shields take damage before the hull and recharge only after a pause, shots and missiles hit what they fly into and flares draw missiles off, a hot gun locks up, a crash costs by its speed and a destroyed ship comes back,
+groups of opponents are the same whatever was asked for before, their pilots chase, hit and flee within the ship's own limits,
 every lit settlement has a texel of its own in the night lights' texture, and
 the ground levelled for settlements and roads is the same from every patch
 and level, with normals that follow it, and roads, street layouts and the

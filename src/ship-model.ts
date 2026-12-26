@@ -521,10 +521,36 @@ export interface ShipModel {
     update: (throttle: number, time: number, distance: number) => void;
 }
 
-/** A new ship model of a design, centred on its own origin, nose along -z. */
-export function makeShipModel(name: ShipDesignName): ShipModel
+/** What every ship of a design shares, since building the parts and painting them holds up a frame. */
+interface Build {
+    surfaces: { geometry: BufferGeometry; material: MeshStandardNodeMaterial }[];
+    exits: Engine[];
+}
+
+const builds = new Map<ShipDesignName, Build>();
+const lamps = new Map<Role, SpriteNodeMaterial>();
+
+function buildOf(name: ShipDesignName): Build
 {
-    const design = designs[name];
+    const known = builds.get(name);
+    if (known) {return known;}
+    const built = build(designs[name]);
+    builds.set(name, built);
+    return built;
+}
+
+function lampMaterial(role: Role): SpriteNodeMaterial
+{
+    const known = lamps.get(role);
+    if (known) {return known;}
+    const material = glareMaterial(role);
+    material.color.multiplyScalar(7);
+    lamps.set(role, material);
+    return material;
+}
+
+function build(design: ShipDesign): Build
+{
     const parts: Triangles = { hull: part(), trim: part(), metal: part(), canopy: part(), dark: part(), lit: part() };
     loft(parts.hull, design.hull.stations, design.hull.exponent, hullSides, 0, 0, true);
     loft(parts.canopy, design.canopy, 2, hullSides);
@@ -567,13 +593,19 @@ export function makeShipModel(name: ShipDesignName): ShipModel
     const hot = uniform(new Color(color("shipCore")));
     materials.lit.emissiveNode = mix(materialEmissive, hot.mul(3), smoothstep(0, 0.78, uv().x));
     paintShip(materials.hull, design.palette.hull, design.palette.trim);
+    const used = (Object.keys(parts) as Surface[]).filter(surface => parts[surface].positions.length > 0);
+    return { surfaces: used.map(surface => ({ geometry: geometry(parts[surface]), material: materials[surface] })), exits };
+}
+
+/** A new ship model of a design, centred on its own origin, nose along -z. */
+export function makeShipModel(name: ShipDesignName): ShipModel
+{
+    const design = designs[name];
+    const { surfaces, exits } = buildOf(name);
     // Everything hangs in one group scaled by the design, so screen-size floors divide by it.
     const object = new Group();
     object.scale.setScalar(design.scale);
-    for (const surface of Object.keys(parts) as Surface[])
-    {
-        if (parts[surface].positions.length > 0) {object.add(new Mesh(geometry(parts[surface]), materials[surface]));}
-    }
+    for (const surface of surfaces) {object.add(new Mesh(surface.geometry, surface.material));}
 
     const glow = new Color(color(design.palette.glow));
     const trailMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, forceSinglePass: true, fog: false });
@@ -597,8 +629,7 @@ export function makeShipModel(name: ShipDesignName): ShipModel
     const light = (role: Role, at: Point): Sprite =>
     {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- three's node materials are typed apart from their classes.
-        const sprite = new Sprite(glareMaterial(role));
-        sprite.material.color.multiplyScalar(7);
+        const sprite = new Sprite(lampMaterial(role));
         sprite.position.set(...at);
         object.add(sprite);
         return sprite;

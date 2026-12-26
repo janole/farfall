@@ -41,13 +41,18 @@ export const shieldTiming = { delay: 4, refill: 8 };
 /** The player's own strength. */
 export const ownStrength: Strength = { shield: 100, hull: 100 };
 
-/** Every contact's strength; satellites and aircraft fly without shields. */
+/** Every contact's strength; satellites, aircraft and shuttles fly without shields. */
 export const strengths: Readonly<Record<TrafficKind, Strength>> = {
     Satellite: { shield: 0, hull: 220 },
     Relay: { shield: 500, hull: 900 },
     Freighter: { shield: 400, hull: 700 },
     Aircraft: { shield: 0, hull: 80 },
+    Shuttle: { shield: 0, hull: 260 },
     Drone: { shield: 100, hull: 130 },
+    Wasp: { shield: 45, hull: 60 },
+    Raider: { shield: 80, hull: 100 },
+    Brute: { shield: 160, hull: 220 },
+    Patrol: { shield: 130, hull: 150 },
 };
 
 /** A ship nothing has happened to. */

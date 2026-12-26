@@ -22,15 +22,22 @@ export interface Pose {
     orientation: Quaternion;
 }
 
-/** The scales the satellites' and freighters' models are built at (src/traffic-model.ts). */
+/** The scales the satellites', freighters' and shuttles' models are built at (src/traffic-model.ts). */
 const relay = 2.5;
 const freighter = 23.04;
+const shuttle = 2.56;
 
 function box(x: number, y: number, z: number, halfX: number, halfY: number, halfZ: number, scale = 1): Box
 {
     return { middle: [x * scale, y * scale, z * scale], half: [halfX * scale, halfY * scale, halfZ * scale] };
 }
 
+function cargoShip(scale: number): readonly Box[]
+{
+    return [box(0, 0.6, 0, 2.4, 2, 6, scale), box(0, -1.7, -0.5, 5, 1.4, 4, scale), box(0, -0.3, 2.3, 5.4, 0.8, 2.8, scale)];
+}
+
+const wasp = [box(0, 0, 0, 1, 0.8, 4), box(0, 0.5, 1, 5.5, 1.6, 1.8)];
 const fighter = [box(0, 0, 0, 1.5, 0.9, 7), box(0, 0, 2.5, 5.7, 0.5, 2.7)];
 
 /** The boxes of the player's ship, whichever its design. */
@@ -39,10 +46,15 @@ export const ownBoxes: readonly Box[] = fighter;
 /** The boxes of each kind of contact. */
 export const hulls: Readonly<Record<TrafficKind, readonly Box[]>> = {
     Aircraft: fighter,
-    Drone: [box(0, 0, 0, 1, 0.8, 4), box(0, 0.5, 1, 5.5, 1.6, 1.8)],
+    Patrol: fighter,
+    Raider: fighter,
+    Drone: wasp,
+    Wasp: wasp,
+    Brute: [box(0, 0, 0, 2.4, 2, 6, 1.28), box(0, -0.3, 2.3, 5.4, 0.8, 2.8, 1.28)],
+    Shuttle: cargoShip(shuttle),
     Satellite: [box(0, 0, 0, 12, 11, 20), box(0, 0, 0, 104, 1.5, 24)],
     Relay: [box(0, 0, 0, 17, 14, 66, relay), box(0, 0, -35, 104, 1.5, 24, relay), box(0, 0, 35, 104, 1.5, 24, relay)],
-    Freighter: [box(0, 0.6, 0, 2.4, 2, 6, freighter), box(0, -1.7, -0.5, 5, 1.4, 4, freighter), box(0, -0.3, 2.3, 5.4, 0.8, 2.8, freighter)],
+    Freighter: cargoShip(freighter),
 };
 
 /** The radius of the ball round a ship's middle that holds all its boxes, in metres. */
