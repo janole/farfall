@@ -4,7 +4,7 @@ import { Color, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Vector3 } fro
 
 import { features } from "./features.ts";
 import { makeForestFloor, underLeaves } from "./forest-floor.ts";
-import { groundColour, tone } from "./ground-colour.ts";
+import { crispness, groundColour, tone } from "./ground-colour.ts";
 import type { Role } from "./palette.ts";
 import { color } from "./palette.ts";
 import { dissolve, valueNoise } from "./pixel-noise.ts";
@@ -162,7 +162,7 @@ function surface(terrain: Terrain, cover: GroundCover | null): () => Vec3
             shape: fields,
             natural: climate.y,
         });
-        const { colour, water, sea, wooded, broad, moisture, bed, flat, sealed, damp, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, natural: climate.y, closed: climate.z, stone: [below.z, below.w], patch: traits.w });
+        const { colour, water, sea, wooded, broad, moisture, bed, flat, sealed, damp, snow, soil, glow } = groundColour(terrain, up, here, fields, { detail, footprint: mean, crisp: crispness(mean), natural: climate.y, closed: climate.z, stone: [below.z, below.w], patch: traits.w });
         const site = {
             place: sitePlace(positionWorld).toVar(),
             across: siteVector(dFdx(positionWorld)).toVar(),

@@ -77,7 +77,7 @@ map.wrapS = map.wrapT = RepeatWrapping;
 map.magFilter = LinearFilter;
 map.minFilter = LinearMipmapLinearFilter;
 map.generateMipmaps = true;
-map.anisotropy = 4;
+map.anisotropy = 2;
 /** How long the ground takes to put them on, in milliseconds. */
 const fadeIn = 1000;
 /** 0 until the scans are there, then up to 1. */
