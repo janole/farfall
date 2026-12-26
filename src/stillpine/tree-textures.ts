@@ -111,24 +111,27 @@ export function sprayTexture(birch: boolean): CanvasTexture
             const bx = 256 + (x - 256) * f;
             const by = 510 + (y - 510) * f;
             const angle = a + random() * 1.7 - 0.85;
-            const dx = Math.sin(angle) * 57;
-            const dy = -Math.cos(angle) * 64;
+            // Broad leaves sit loosely on longer twigs, so that a spray ends in leaves and not in lobes.
+            const twig = birch ? 0.7 + random() * 0.9 : 1;
+            const dx = Math.sin(angle) * 57 * twig;
+            const dy = -Math.cos(angle) * 64 * twig;
             stroke(bx, by, bx + dx, by + dy, 2, "#615435");
-            const light = 24 + random() * 20 + (1 - by / 512) * 13;
-            for (let k = 0; k < (birch ? 12 : 46); k++)
+            // What is drawn first lies underneath, in the shade of the rest.
+            const light = (24 + random() * 20 + (1 - by / 512) * 13) * (0.5 + 0.65 * i / 17);
+            for (let k = 0; k < (birch ? 10 : 46); k++)
             {
                 const along = random();
                 const px = bx + dx * along;
                 const py = by + dy * along;
                 const tilt = angle + (random() - 0.5) * 2.7;
-                const length = 11 + random() * 20;
+                const length = 11 + random() * (birch ? 26 : 20);
                 const ex = px + Math.sin(tilt) * length;
                 const ey = py - Math.cos(tilt) * length;
                 const colour = "hsl(" + (birch ? 76 : 99) + "," + (birch ? 46 : 26) + "%," + (light + random() * 12) + "%)";
                 if (birch)
                 {
                     ctx.beginPath();
-                    ctx.ellipse(ex, ey, 6, 10, tilt, 0, Math.PI * 2);
+                    ctx.ellipse(ex, ey, 4.6, 8.4, tilt, 0, Math.PI * 2);
                     ctx.fillStyle = colour;
                     ctx.fill();
                 }

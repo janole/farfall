@@ -17,8 +17,8 @@ They are on their way to being a library of their own, so this folder follows tw
 | --- | --- | --- |
 | `random.ts` | `src/noise.ts` | Only the number generator. |
 | `breeze.ts` | `src/breeze.ts`, the wave in `src/floor.ts` | The wave is a function of its own, for trees as well. |
-| `tree-shape.ts` | `src/tree-shape.ts` | What set a pine apart from a birch is data (`TreeForm`), so there can be more species; wood and leaves are one mesh; young trees are left out; a third, coarsest level; leaf normals point out of the crown. |
-| `tree-textures.ts` | `src/tree-textures.ts` | The bark's size is an argument. |
+| `tree-shape.ts` | `src/tree-shape.ts` | What set a pine apart from a birch is data (`TreeForm`), so there can be more species; wood and leaves are one mesh; young trees are left out; a third, coarsest level; leaf normals point out of the crown and lean to their own spray's side. |
+| `tree-textures.ts` | `src/tree-textures.ts` | The bark's size is an argument; the leaves drawn first in a spray are darker, and broad ones are smaller and looser. |
 | `leaf-light.ts` | `src/foliage.ts` | The normal and the light let through are nodes, for objects turned in the shader and meshes with wood in them. |
 | `floor-shape.ts` | `src/floor-shape.ts` | Only grass and bilberry; blades per clump are an argument, and clumps are laid out into patches. |
 | `duff.ts` | `duff` and `moss` in `src/floor.ts` | Takes the place, the wetness and the colours as arguments and gives back a colour and a slope; fallen broad leaves are new; both maps are layers of one texture. |

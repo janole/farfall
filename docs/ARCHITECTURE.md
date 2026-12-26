@@ -186,8 +186,8 @@ The walker and its physics are identical copies, in the game only with the `onFo
 - `src/scatter/cards.ts` - the cards for far objects: an atlas of normals, coverage and, for plants, colours from directions all round each shape, baked on the GPU at start, and how a card faces the camera and reads it.
 - `src/scatter/look.ts` - what every scattered object's material shares in TSL: reading and placing the object, the dissolves between rings, the sun and the sky at the camera; and the seam for a layer's look.
 - `src/scatter/rock-look.ts` - the rocks' materials: meshes, cards and shadow casters. A rock has the colour of the rock type it lies on.
-- `src/scatter/plant-look.ts` - the same for plants, trees and undergrowth alike, which bend in the wind on every ring, let sun through their leaves and carry snow.
-- `src/scatter/tree-look.ts` - the kinds of tree as forms of Stillpine's generator, their bark and leaves, and the shade inside and under a crown, kept in the vertex colours so that the cards baked from them have it too.
+- `src/scatter/plant-look.ts` - the same for plants, trees and undergrowth alike, which bend in the wind on every ring, let sun through their leaves, take light from the sky and the ground and carry snow.
+- `src/scatter/tree-look.ts` - the kinds of tree as forms of Stillpine's generator, their bark and leaves, the soil's colour at a stem's foot, and the shade inside and under a crown, kept in the vertex colours so that the cards baked from them have it too.
 - `src/scatter/undergrowth-look.ts` - the undergrowth's patches and colours.
 - `src/scatter/scatter.ts` - has the tiles round the camera built, grows new ones in, has the picker run and draws the lists.
 
