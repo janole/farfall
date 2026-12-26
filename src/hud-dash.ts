@@ -62,9 +62,6 @@ export function sweptLever(throttle: number, sweep: number): number
     return leverShare(throttle * sweep * (1 - run) + run);
 }
 
-/** The heights marked on the radar altimeter's scale. */
-export const radarMarks = [50, 200, 500, 1000] as const;
-
 /** Where a height is on the radar altimeter's scale, from 0 to 1, finer towards the ground. */
 export function radarPlace(height: number): number
 {

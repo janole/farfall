@@ -31,7 +31,7 @@ Grouped by feature, so each feature's modules sit together.
 ### HUD
 
 - `src/hud.ts` - puts the flight HUD together on three canvases: the marks in the world, wiped every frame, and the look's instruments over their backdrop, whose boxes the marks' names and arrows keep off. Changes the look, moves the instruments. Its keys, size and short notices, and its times for the checks.
-- `src/hud-marks.ts` - the flight's own marks in the world: horizon and pitch ladder, nose, velocity and the chevrons on traffic.
+- `src/hud-marks.ts` - the flight's own marks in the world: horizon and pitch ladder, nose, velocity and the chevrons on traffic. The ladder's numbers give way to the settlements' names.
 - `src/hud-flight.ts` - what the flight instruments show, read once per frame from the ship and the body below.
 - `src/hud-part.ts` - the seam for instruments with a fixed place: where a part sits, the box it stays in, what it reads and how it draws that.
 - `src/hud-instruments.ts` - which instruments each look has, on the canvas and on the backdrop: the one place where a look brings its own.

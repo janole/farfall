@@ -90,39 +90,96 @@ export function outOfTheWay(rect: Rect, edge: EdgeLimits, s: number): number
 
 // The height to centre the lines beside the mark on, moved above the nose mark (below when that
 // leaves the window) when they would cover it, so the aim stays clear.
-function clearOfSight(pen: HudPen, lines: string[], left: number, y: number, sight: { x: number; y: number } | null, s: number): number
+function clearOfSight(pen: HudPen, lines: string[], x: number, y: number, sight: { x: number; y: number } | null, s: number, align: Align): number
 {
     if (!sight) {return y;}
     const [clearX, clearY] = [sightClear.x * s, sightClear.y * s];
-    if (!overlap(linesRect(pen, lines, left, y, s), { left: sight.x - clearX, right: sight.x + clearX, top: sight.y - clearY, bottom: sight.y + clearY })) {return y;}
+    if (!overlap(linesRect(pen, lines, x, y, s, align), { left: sight.x - clearX, right: sight.x + clearX, top: sight.y - clearY, bottom: sight.y + clearY })) {return y;}
     const height = linesHeight(pen, lines, s);
     const above = sight.y - clearY - height / 2;
     return above - height / 2 > -innerHeight / 2 + 100 * s ? above : sight.y + clearY + height / 2;
 }
 
-/**
- * Writes a mark's lines and returns the part of the HUD they take: beside the mark between the
- * tapes, clear of the ship below it and of the nose mark at `sight`; out past the tapes, under the
- * mark (over it near the bottom), so the lines never cross a tape.
- */
-export function writeBeside(pen: HudPen, lines: string[], px: number, py: number, half: number, s: number, edge: EdgeLimits, sight: { x: number; y: number } | null, role: HudRole): Rect
+/** Lines placed but not written yet. */
+interface PlacedLines
 {
-    if (Math.abs(px) < middle * s)
+    x: number;
+    y: number;
+    align: Align;
+    rect: Rect;
+}
+
+/** Lines on a side of a mark, level with it as far as the nose mark, the arc, the prompts and the instruments at the bottom allow. */
+function placeBeside(pen: HudPen, lines: string[], px: number, py: number, half: number, side: -1 | 1, s: number, edge: EdgeLimits, sight: { x: number; y: number } | null): PlacedLines
+{
+    const align = side > 0 ? "left" : "right";
+    const x = px + side * (half + 12 * s);
+    const beside = clearOfSight(pen, lines, x, py, sight, s, align);
+    const y = beside + outOfTheWay(linesRect(pen, lines, x, beside, s, align), edge, s);
+    return { x, y, align, rect: linesRect(pen, lines, x, y, s, align) };
+}
+
+/** Lines moved one way until they are clear of `taken`. */
+function pushed(placed: PlacedLines, [dx, dy]: readonly [number, number], taken: readonly Rect[], s: number): PlacedLines
+{
+    let { x, y, rect } = placed;
+    // One step takes them out of a box, into the next at worst.
+    for (let tries = 0; tries < 3; tries++)
     {
-        const left = px + half + 12 * s;
-        const beside = clearOfSight(pen, lines, left, py, sight, s);
-        const y = beside + outOfTheWay(linesRect(pen, lines, left, beside, s), edge, s);
-        writeLines(pen, lines, left, y, "left", s, role);
-        return linesRect(pen, lines, left, y, s);
+        const covering = taken.filter(other => overlap(rect, other));
+        if (covering.length === 0) {break;}
+        const step = 6 * s + Math.max(...covering.map(other =>
+            dx > 0 ? other.right - rect.left : dx < 0 ? rect.right - other.left : dy > 0 ? other.bottom - rect.top : rect.bottom - other.top));
+        x += dx * step;
+        y += dy * step;
+        rect = { left: rect.left + dx * step, right: rect.right + dx * step, top: rect.top + dy * step, bottom: rect.bottom + dy * step };
     }
+    return { ...placed, x, y, rect };
+}
+
+/** How far a place is from a part of the HUD. */
+function distanceTo({ left, right, top, bottom }: Rect, x: number, y: number): number
+{
+    return Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+}
+
+/** Lines under a mark, or over it near the bottom. */
+function placeUnder(pen: HudPen, lines: string[], px: number, py: number, half: number, s: number, edge: EdgeLimits): PlacedLines
+{
     const height = linesHeight(pen, lines, s);
     const under = py + half + 10 * s + height / 2;
     const free = under + height / 2 < innerHeight / 2 - edge.bottom * s && aboveFeet(linesRect(pen, lines, px, under, s, "center"), edge, s) === 0;
     const beside = free ? under : py - (half + 10 * s + height / 2);
     const room = linesRect(pen, lines, px, beside, s, "center");
     const y = beside + (belowPrompts(room, edge, s) || aboveFeet(room, edge, s));
-    writeLines(pen, lines, px, y, "center", s, role);
-    return linesRect(pen, lines, px, y, s, "center");
+    return { x: px, y, align: "center", rect: linesRect(pen, lines, px, y, s, "center") };
+}
+
+/**
+ * Writes a mark's lines and returns the part of the HUD they take: beside the mark between the
+ * tapes, clear of the ship below it and of the nose mark at `sight`; out past the tapes, under the
+ * mark (over it near the bottom), so the lines never cross a tape. Where they would run into one of
+ * the instruments in `taken`, they go to the nearest place clear of those, at its sides,
+ * above or below.
+ */
+export function writeBeside(pen: HudPen, lines: string[], px: number, py: number, half: number, s: number, edge: EdgeLimits, sight: { x: number; y: number } | null, role: HudRole, taken: readonly Rect[] = []): Rect
+{
+    const inner = Math.abs(px) < middle * s;
+    let placed = inner ? placeBeside(pen, lines, px, py, half, 1, s, edge, sight) : placeUnder(pen, lines, px, py, half, s, edge);
+    const covered = ({ rect }: PlacedLines): boolean => taken.some(other => overlap(rect, other));
+    if (covered(placed))
+    {
+        const start = placed;
+        const others = [
+            ...([-1, 1] as const).map(side => pushed(placeBeside(pen, lines, px, py, half, side, s, edge, sight), [side, 0], taken, s)),
+            // Between the tapes, above and below are the nose mark and the ship.
+            ...inner ? [] : ([[-1, 0], [1, 0], [0, -1], [0, 1]] as const).map(way => pushed(start, way, taken, s)),
+        ];
+        const free = others.filter(place => !covered(place) && place.rect.left > -innerWidth / 2 && place.rect.right < innerWidth / 2);
+        placed = free.sort((a, b) => distanceTo(a.rect, px, py) - distanceTo(b.rect, px, py))[0] ?? placed;
+    }
+    writeLines(pen, lines, placed.x, placed.y, placed.align, s, role);
+    return placed.rect;
 }
 
 /** Draws the look's brackets in the target's colour, shining in it where the look does. */
