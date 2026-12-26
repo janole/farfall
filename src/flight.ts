@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import { airShare, bankedTurn, bankTuning, smoothstep, wantedBank } from "./bank.ts";
-import type { Drive, Thrusters } from "./drive.ts";
+import type { BoostMeter, Drive, Thrusters } from "./drive.ts";
 import { commandThrust, driveTuning, fitThrust, makeBoost, stepBoost, thrusters, topSpeed } from "./drive.ts";
 import { features } from "./features.ts";
 import { horizonShare } from "./readings.ts";
@@ -26,7 +26,8 @@ import type { WorldVec } from "./world.ts";
 // The drive (src/drive.ts) sets the speed limit and the thrusters: the cruise drive's grow with the
 // height above the ground, the combat drive caps the speed, boosts above the cap and thrusts harder
 // ahead than any other way. Height, gravity and drag all measure from the reference body, chosen
-// afresh each step.
+// afresh each step. The player's ship is the one everything outside a step asks about; opponents
+// (src/opponents/) fly by the same rules, each with a state of its own.
 
 /** The simulation's fixed time step, in seconds. */
 export const fixedStep = 1 / 60;
@@ -94,8 +95,9 @@ const dragCoefficient = 1.5e-4;
 /** How far the ship's centre stays above the ground when it rests on it. */
 const clearance = 2;
 
-/** Assisted mode's top turn rates (pitch, yaw, roll) in rad/s, and how fast the thrusters reach any rate. */
-const maxRate = new Vector3(0.9, 0.6, 1.4);
+/** Assisted mode's top turn rates (pitch, yaw, roll) in rad/s. */
+export const maxRate: Readonly<Vector3> = new Vector3(0.9, 0.6, 1.4);
+/** How fast the thrusters reach any turn rate, in rad/s². */
 const maxAngularAcceleration = new Vector3(3, 2, 5);
 /** How quickly the flight computer reaches a commanded turn rate and a target velocity, in seconds. */
 const rateLag = 0.3;
@@ -129,54 +131,71 @@ const sitLag = 0.5;
 /** Sideways and vertical target speeds in assisted mode, as a share of the speed limit. */
 const slideShare = 0.25;
 
-let reference: Planet = home;
-let landed = false;
-const boost = makeBoost();
-let boosting = false;
-/** How fast the ship hit the ground in the last step, square to it, in m/s; 0 without a hit. */
-let impact = 0;
+/** What the flight model keeps about one ship from step to step, beside its motion. */
+export interface FlightState {
+    /** The body height, gravity and drag measure from. */
+    reference: Planet;
+    landed: boolean;
+    boost: BoostMeter;
+    boosting: boolean;
+    /** How fast the ship hit the ground in the last step, square to it, in m/s; 0 without a hit. */
+    impact: number;
+    /** How much left/right banked the ship in the last step rather than yawing it flat, from 0 to 1. */
+    banking: number;
+}
+
+/** The state of a ship in flight that nothing has happened to yet. */
+export function makeFlightState(): FlightState
+{
+    return { reference: home, landed: false, boost: makeBoost(), boosting: false, impact: 0, banking: 0 };
+}
+
+/** The player's ship, which everything outside a step asks about. */
+const own = makeFlightState();
+/** The ship being stepped. */
+let state = own;
 
 /** The boost meter: its charge from 0 to 1 and whether it is cooling down. */
 export function boostMeter(): { charge: number; cooling: boolean; active: boolean }
 {
-    return { charge: boost.charge, cooling: boost.cooling, active: boosting };
+    return { charge: state.boost.charge, cooling: state.boost.cooling, active: state.boosting };
 }
 
 /** The top speed for a ship's height in a drive as of the last step, boost included, in m/s. */
 export function shipTopSpeed(position: WorldVec, settings: FlightSettings): number
 {
-    return topSpeed(heightAboveGround(position), settings.drive ?? "cruise", boosting);
+    return topSpeed(heightAboveGround(position), settings.drive ?? "cruise", state.boosting);
 }
 
 /** How fast the last step ran the ship into the ground, square to its slope, in m/s; 0 when it didn't. */
 export function groundImpact(): number
 {
-    return impact;
+    return state.impact;
 }
 
 /** Whether the ship sits on the ground. */
 export function isLanded(): boolean
 {
-    return landed;
+    return state.landed;
 }
 
 /** The body height, gravity and drag measure from: the one whose surface is nearest the ship. */
 export function referenceBody(): Planet
 {
-    return reference;
+    return state.reference;
 }
 
 /** Chooses the reference body for a world position, keeping the current one until another is clearly nearer. */
 export function settleReference(position: WorldVec): Planet
 {
-    reference = chooseReference(position, reference);
-    return reference;
+    state.reference = chooseReference(position, state.reference);
+    return state.reference;
 }
 
 /** The height of a world position above the reference body's ground under it, in metres. */
 export function heightAboveGround(position: WorldVec): number
 {
-    return centreDistance(reference, position) - reference.radius - groundHeight(reference, position);
+    return centreDistance(state.reference, position) - state.reference.radius - groundHeight(state.reference, position);
 }
 
 /** The air's density relative to the ground's at a height, zero at the atmosphere's top. */
@@ -190,9 +209,9 @@ export function airDensity(height: number): number
 // Gravity from the reference body only, falling off with the inverse square of the distance to its centre.
 function gravityAt(position: WorldVec, target: Vector3): Vector3
 {
-    const { x, y, z } = relative(reference, position);
+    const { x, y, z } = relative(state.reference, position);
     const r = Math.hypot(x, y, z);
-    const pull = -reference.gravity * reference.radius * reference.radius / (r * r * r);
+    const pull = -state.reference.gravity * state.reference.radius * state.reference.radius / (r * r * r);
     return target.set(x * pull, y * pull, z * pull);
 }
 
@@ -223,7 +242,7 @@ const matrix = new Matrix4();
 /** The unit vector straight up from the reference body's centre at a world position. */
 function upAt(position: WorldVec, target: Vector3): Vector3
 {
-    const { x, y, z } = relative(reference, position);
+    const { x, y, z } = relative(state.reference, position);
     return target.set(x, y, z).normalize();
 }
 
@@ -236,12 +255,10 @@ export function bankAngle(ship: Ship): number
     return Math.atan2(-right.dot(up), shipUp.dot(up));
 }
 
-let banking = 0;
-
 /** How much left/right banks the ship rather than yawing it flat, from 0 to 1, as of the last step. */
 export function bankingShare(): number
 {
-    return banking;
+    return state.banking;
 }
 
 /** The roll rate, about the ship's backward axis, that brings the wings back to level near the ground without air to bank in. */
@@ -281,7 +298,7 @@ function turnBySpin(ship: Ship, dt: number): void
 // stops the turn as in assisted flight; only the velocity is left alone.
 function steerUnassisted(ship: Ship, input: FlightInput, dt: number): void
 {
-    banking = 0;
+    state.banking = 0;
     ship.turnRate = 0;
     ship.lean = 0;
     const { spin } = ship;
@@ -313,18 +330,18 @@ function findFooting(ship: Ship, input: FlightInput, settings: FlightSettings, d
 {
     const bank = bankAngle(ship);
     forward.set(0, 0, -1).applyQuaternion(ship.orientation);
-    const air = settings.air ? airShare(reference, ship.position) : 0;
+    const air = settings.air ? airShare(state.reference, ship.position) : 0;
     const flying = smoothstep(bankTuning.hoverSpeed, bankTuning.flyingSpeed, ship.velocity.dot(forward));
     // With the nose near straight up or down the horizon gives no bank to speak of.
     const upright = smoothstep(bankTuning.steepest, bankTuning.steep, Math.hypot(right.dot(up), shipUp.dot(up)));
     if (settings.steering === "classic")
     {
         ship.lean = 0;
-        banking = air * flying * upright;
+        state.banking = air * flying * upright;
         return { bank, horizon: 1, carried: air * flying, air };
     }
-    banking = flying;
-    const horizon = horizonShare(heightAboveGround(ship.position) / reference.radius) * upright * (1 - looping(bank, input));
+    state.banking = flying;
+    const horizon = horizonShare(heightAboveGround(ship.position) / state.reference.radius) * upright * (1 - looping(bank, input));
     const pull = horizon < 1 ? 1 - Math.exp(-dt * bankTuning.horizonPull * horizon / (1 - horizon)) : 1;
     ship.lean = halfTurn(ship.lean + pull * halfTurn(bank - ship.lean));
     return { bank: ship.lean, horizon, carried: flying, air };
@@ -336,8 +353,8 @@ function findFooting(ship: Ship, input: FlightInput, settings: FlightSettings, d
 function carryLevel(ship: Ship, input: FlightInput, dt: number): void
 {
     ship.lean -= ship.spin.z * dt;
-    const free = input.roll === 0 ? 1 - banking : 1;
-    const wanted = banking * (wantedBank(input.yaw, input.pitch) + ship.spin.z * bankTuning.bankLag);
+    const free = input.roll === 0 ? 1 - state.banking : 1;
+    const wanted = state.banking * (wantedBank(input.yaw, input.pitch) + ship.spin.z * bankTuning.bankLag);
     ship.lean += free * (wanted - ship.lean) * Math.min(1, dt / bankTuning.freeRollLag);
 }
 
@@ -357,17 +374,17 @@ function steerAssisted(ship: Ship, input: FlightInput, settings: FlightSettings,
 
     const { spin } = ship;
     spin.x = approach(spin.x, input.pitch * maxRate.x, rateLag, maxAngularAcceleration.x, dt);
-    spin.y = approach(spin.y, -input.yaw * maxRate.y * (1 - banking), rateLag, maxAngularAcceleration.y, dt);
+    spin.y = approach(spin.y, -input.yaw * maxRate.y * (1 - state.banking), rateLag, maxAngularAcceleration.y, dt);
     if (input.roll === 0)
     {
-        const top = mix(maxRate.z, bankTuning.rollRate, banking);
-        const rate = (1 - carried) * levelRoll(bankAngle(ship), heightAboveGround(ship.position)) + banking * bankRoll(bank, input);
-        spin.z = approach(spin.z, Math.max(-top, Math.min(top, rate)), mix(rateLag, bankTuning.rollLag, banking), mix(maxAngularAcceleration.z, bankTuning.rollAcceleration, banking), dt);
+        const top = mix(maxRate.z, bankTuning.rollRate, state.banking);
+        const rate = (1 - carried) * levelRoll(bankAngle(ship), heightAboveGround(ship.position)) + state.banking * bankRoll(bank, input);
+        spin.z = approach(spin.z, Math.max(-top, Math.min(top, rate)), mix(rateLag, bankTuning.rollLag, state.banking), mix(maxAngularAcceleration.z, bankTuning.rollAcceleration, state.banking), dt);
     }
     else {spin.z = approach(spin.z, -input.roll * maxRate.z, rateLag, maxAngularAcceleration.z, dt);}
 
     // A free roll flies straight on, so a barrel roll doesn't weave, unless left/right is held too.
-    const turning = banking * (input.roll === 0 ? 1 : Math.abs(input.yaw));
+    const turning = state.banking * (input.roll === 0 ? 1 : Math.abs(input.yaw));
     // Without air the turn follows the bank the ship is rolling to, so a free roll coasts out straight.
     const ahead = settings.steering === "plane" ? (1 - air) * spin.z * bankTuning.bankLag : 0;
     ship.turnRate = approach(ship.turnRate, turning * bankedTurn(bank - ahead, ship.velocity.length(), air), bankTuning.turnLag, Infinity, dt);
@@ -396,7 +413,7 @@ const rateFeed = new Vector3();
 // against the horizon, as in plane-style flight, so handing back levels the wings as letting go would.
 function steerGuided(ship: Ship, steer: Steer, dt: number): void
 {
-    banking = 0;
+    state.banking = 0;
     ship.turnRate = 0;
     forward.copy(steer.forward).normalize();
     right.crossVectors(forward, steer.up);
@@ -417,7 +434,7 @@ function steerGuided(ship: Ship, steer: Steer, dt: number): void
     spin.y = approach(spin.y, target(error.y, rateFeed.y, maxRate.y), rateLag, maxAngularAcceleration.y, dt);
     spin.z = approach(spin.z, target(error.z, rateFeed.z, maxRate.z), rateLag, maxAngularAcceleration.z, dt);
     turnBySpin(ship, dt);
-    ship.lean = horizonShare(heightAboveGround(ship.position) / reference.radius) * bankAngle(ship);
+    ship.lean = horizonShare(heightAboveGround(ship.position) / state.reference.radius) * bankAngle(ship);
 }
 
 /** Whether the pilot leaves the throttle, lift and slide alone. */
@@ -460,7 +477,7 @@ function climbNeeded(ship: Ship, height: number): number
 function assistedThrust(ship: Ship, input: FlightInput, height: number, density: number, limit: number, steer?: Steer): void
 {
     if (steer) {wanted.copy(steer.velocity).clampLength(0, limit);}
-    else {wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, boosting ? -limit : -input.throttle * limit).applyQuaternion(ship.orientation);}
+    else {wanted.set(input.strafe * slideShare * limit, input.lift * slideShare * limit, state.boosting ? -limit : -input.throttle * limit).applyQuaternion(ship.orientation);}
     upAt(ship.position, up);
     const sink = -wanted.dot(up) - (sinkSpeed + cushion * Math.max(height, 0));
     if (sink > 0) {wanted.addScaledVector(up, sink);}
@@ -481,7 +498,7 @@ function assistedThrust(ship: Ship, input: FlightInput, height: number, density:
 // slow the ship but not speed it up.
 function newtonianThrust(ship: Ship, input: FlightInput, limit: number): void
 {
-    commandThrust(thrust.set(input.strafe, input.lift, boosting ? -1 : -input.throttle), limits).applyQuaternion(ship.orientation);
+    commandThrust(thrust.set(input.strafe, input.lift, state.boosting ? -1 : -input.throttle), limits).applyQuaternion(ship.orientation);
     const speed = ship.velocity.length();
     const along = speed > 0 ? thrust.dot(ship.velocity) / speed : 0;
     if (speed >= limit && along > 0) {thrust.addScaledVector(ship.velocity, -along / speed);}
@@ -491,27 +508,40 @@ function newtonianThrust(ship: Ship, input: FlightInput, limit: number): void
 function push(ship: Ship, input: FlightInput, settings: FlightSettings, guided?: Steer): number
 {
     const height = heightAboveGround(ship.position);
-    const density = settings.air ? reference.air * airDensity(height) : 0;
+    const density = settings.air ? state.reference.air * airDensity(height) : 0;
     if (settings.gravity) {gravityAt(ship.position, gravity);}
     else {gravity.set(0, 0, 0);}
     const drive = settings.drive ?? "cruise";
-    const limit = topSpeed(height, drive, boosting);
-    thrusters(height, drive, settings.air ? airShare(reference, ship.position) : 0, boosting, limits);
+    const limit = topSpeed(height, drive, state.boosting);
+    thrusters(height, drive, settings.air ? airShare(state.reference, ship.position) : 0, state.boosting, limits);
     if (settings.mode === "assisted") {assistedThrust(ship, input, height, density, limit, guided);}
     else {newtonianThrust(ship, input, limit);}
     return density;
 }
 
-/** Advances the ship by one fixed step; in assisted mode a steer, when given, flies instead of the input. */
+/** Advances the player's ship by one fixed step; in assisted mode a steer, when given, flies instead of the input. */
 export function stepShip(ship: Ship, input: FlightInput, settings: FlightSettings, dt = fixedStep, steer?: Steer): void
+{
+    advance(ship, input, settings, dt, steer);
+}
+
+/** Advances another ship by one fixed step by the same rules, its state being its own. */
+export function stepOther(ship: Ship, other: FlightState, input: FlightInput, settings: FlightSettings, dt = fixedStep): void
+{
+    state = other;
+    try {advance(ship, input, settings, dt);}
+    finally {state = own;}
+}
+
+function advance(ship: Ship, input: FlightInput, settings: FlightSettings, dt: number, steer?: Steer): void
 {
     settleReference(ship.position);
     const assisted = settings.mode === "assisted";
     const guided = assisted ? steer : undefined;
-    impact = 0;
-    landed &&= !guided && staysLanded(ship, input, assisted);
-    boosting = stepBoost(boost, settings.drive === "combat" && input.boost === true && !guided && !landed, dt);
-    if (landed)
+    state.impact = 0;
+    state.landed &&= !guided && staysLanded(ship, input, assisted);
+    state.boosting = stepBoost(state.boost, settings.drive === "combat" && input.boost === true && !guided && !state.landed, dt);
+    if (state.landed)
     {
         sit(ship, input, dt);
         return;
@@ -546,7 +576,7 @@ function liftOut(ship: Ship): Vector3 | null
 /** The unit vector square to the ground at a world position, from its height a few metres around. */
 function slopeAt(position: WorldVec): Vector3
 {
-    const here = groundHeight(reference, position);
+    const here = groundHeight(state.reference, position);
     right.set(up.y, up.z, up.x).cross(up).normalize();
     forward.crossVectors(up, right);
     slope.copy(up);
@@ -555,7 +585,7 @@ function slopeAt(position: WorldVec): Vector3
         ahead.x = position.x + way.x * slopeReach;
         ahead.y = position.y + way.y * slopeReach;
         ahead.z = position.z + way.z * slopeReach;
-        slope.addScaledVector(way, (here - groundHeight(reference, ahead)) / slopeReach);
+        slope.addScaledVector(way, (here - groundHeight(state.reference, ahead)) / slopeReach);
     }
     return slope.normalize();
 }
@@ -569,7 +599,7 @@ function touch(ship: Ship, idle: boolean): void
     const into = -ship.velocity.dot(normal);
     if (into > bumpSpeed)
     {
-        impact = into;
+        state.impact = into;
         ship.velocity.copy(normal).multiplyScalar(0.2 * into);
         ship.spin.set(0, 0, 0);
         ship.turnRate = 0;
@@ -577,9 +607,9 @@ function touch(ship: Ship, idle: boolean): void
     }
     if (into > 0) {ship.velocity.addScaledVector(normal, into);}
     // The gas giant's floor holds the ship up but is nothing to stand on.
-    if (idle && ship.velocity.length() < settleSpeed && reference.terrain.kind !== "gas")
+    if (idle && ship.velocity.length() < settleSpeed && state.reference.terrain.kind !== "gas")
     {
-        landed = true;
+        state.landed = true;
         ship.velocity.set(0, 0, 0);
     }
 }
@@ -592,7 +622,7 @@ function sit(ship: Ship, input: FlightInput, dt: number): void
     ship.spin.set(0, 0, 0);
     ship.turnRate = 0;
     ship.lean = 0;
-    banking = 0;
+    state.banking = 0;
     if (input.yaw !== 0)
     {
         upAt(ship.position, up);

@@ -1,8 +1,10 @@
 import type { Quaternion } from "three/webgpu";
 import { Vector3 } from "three/webgpu";
 
+import { contactRole } from "./hud-callouts.ts";
 import type { HudDrawing, HudPart } from "./hud-part.ts";
 import type { HudPen, Look, ScannerStyle } from "./looks.ts";
+import type { HudRole } from "./palette.ts";
 import { scannerRange } from "./readings.ts";
 import type { Contact } from "./traffic.ts";
 
@@ -91,11 +93,10 @@ function drawOwnMark(pen: HudPen): void
     }, "hudInk", 0.9);
 }
 
-function drawContact(pen: HudPen, x: number, y: number, rise: number, locked: boolean, alpha: number): void
+function drawContact(pen: HudPen, x: number, y: number, rise: number, locked: boolean, alpha: number, role: HudRole): void
 {
     const top = y - rise;
     const half = pen.style().scanner.mark / 2;
-    const role = "hudTraffic";
     pen.line(path =>
     {
         path.moveTo(x, y);
@@ -157,7 +158,7 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
             let scale = 2000;
             let full = true;
             let found: Spot & { caption: string } | null = null;
-            let marks: (Spot & { locked: boolean })[] = [];
+            let marks: (Spot & { locked: boolean; role: HudRole })[] = [];
             const place = (position: Vector3, ship: Vector3): Spot =>
             {
                 offset.subVectors(position, ship).divideScalar(scale);
@@ -188,7 +189,7 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
                     // The ground map names the place where it lies.
                     found = ground && { ...place(ground.position, ship), caption: map ? "" : ground.caption };
                     // Behind first, so marks nearer the viewer cover those further off.
-                    marks = contacts.map(contact => ({ ...place(contact.position, ship), locked: contact === lockedContact })).sort((a, b) => a.y - b.y);
+                    marks = contacts.map(contact => ({ ...place(contact.position, ship), locked: contact === lockedContact, role: contactRole(contact.kind) })).sort((a, b) => a.y - b.y);
                     return JSON.stringify([full, scale, found, marks]);
                 },
                 draw: pen =>
@@ -203,7 +204,7 @@ function scannerPart({ depth, caption }: ScannerStyle, discBelow: boolean): HudP
                         else if (found.caption) {pen.text(found.caption, 0, under, caption, "hudTarget", { kept: discBelow });}
                     }
                     if (!discBelow) {drawOwnMark(pen);}
-                    for (const mark of marks) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha);}
+                    for (const mark of marks) {drawContact(pen, mark.x, mark.y, mark.rise, mark.locked, mark.alpha, mark.role);}
                 },
             };
         },

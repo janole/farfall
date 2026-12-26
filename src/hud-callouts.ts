@@ -1,5 +1,7 @@
 import type { HudPen } from "./looks.ts";
 import type { HudRole } from "./palette.ts";
+import type { TrafficKind } from "./routes.ts";
+import { isHostile } from "./routes.ts";
 
 // What the HUD's marks in the world share: the brackets round one, its lines beside it, and the
 // arrow with lines at the window's edge towards one out of view, all kept off the instruments and
@@ -12,6 +14,12 @@ const sightClear = { x: 60, y: 45 };
 const middle = 200;
 /** How far a name on a plate is raised over the lines under it, in HUD units. */
 const plateLift = 4;
+
+/** The colour of everything about a contact: pirates have their own. */
+export function contactRole(kind: TrafficKind): HudRole
+{
+    return isHostile(kind) ? "hudHostile" : "hudTraffic";
+}
 
 /** Which side of its place a text is on. */
 export type Align = "left" | "center" | "right";

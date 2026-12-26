@@ -10,7 +10,7 @@ import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { CloudDebug } from "./clouds.ts";
 import type { WeaponsView } from "./combat/combat.ts";
-import { blasts, clearCombat, incoming, isDown, markSpot, order, stepCombat, switchGun, takeEvents, toggleDrone, volley, weapons } from "./combat/combat.ts";
+import { blasts, clearCombat, incoming, isDown, markSpot, nearestPirate, order, stepCombat, switchGun, takeEvents, toggleDrone, volley, weapons } from "./combat/combat.ts";
 import type { Vitals } from "./combat/damage.ts";
 import { drawCombat } from "./combat/effects.ts";
 import type { Action } from "./controls.ts";
@@ -21,7 +21,7 @@ import { features } from "./features.ts";
 import type { FlightInput, FlightSettings, Ship, Steering } from "./flight.ts";
 import { bankingShare, boostMeter, copyShip, fixedStep, heightAboveGround, interpolate, isLanded, makeShip, referenceBody, settleReference, shipTopSpeed, stepShip } from "./flight.ts";
 import type { Candidate, FollowState } from "./follow.ts";
-import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
+import { followState, guiding, lockedRoute, lockRoute, pressFollow, pressFormation, pressLock, releaseLock, stationDrift, stationError, stepFollow, takeOver } from "./follow.ts";
 import { updateGiant } from "./giant.ts";
 import type { GroundMapState } from "./ground-map.ts";
 import { groundMapOn, setGroundMap } from "./ground-map.ts";
@@ -38,6 +38,8 @@ import type { MenuMapState } from "./menu-map.ts";
 import { createMenuMap } from "./menu-map.ts";
 import type { Setting } from "./menu-settings.ts";
 import { createSettingsPanel } from "./menu-settings.ts";
+import type { Crew } from "./opponents/encounters.ts";
+import { opponentsNow, startFight } from "./opponents/opponents.ts";
 import { placeBodies, toScene } from "./origin.ts";
 import type { LookName } from "./palette.ts";
 import { dressPage, startPause } from "./pause.ts";
@@ -70,6 +72,7 @@ import { updateShadows } from "./shadows.ts";
 import { headlightMount, switchHeadlight, updateShipLight } from "./ship-light.ts";
 import type { ShipDesignName } from "./ship-model.ts";
 import { makeShipModel, shipDesignNames } from "./ship-model.ts";
+import { updateShuttles } from "./shuttles.ts";
 import { updateSite } from "./site-frame.ts";
 import { atmosphereShown, cloudsShown, setAtmosphere, setCloudDebug, setClouds, setSunAngle, sunAngleNow, updateSky } from "./sky.ts";
 import { loadSoil } from "./soil.ts";
@@ -225,11 +228,14 @@ interface CheckHandle {
     };
     /** Sets the player's shields, hull and heat or a contact's shields and hull by route id, so the combat HUD can be seen as in a fight. */
     setVitals: (change: { own?: Partial<OwnVitals>; contact?: { id: number; vitals: Vitals | null } }) => void;
-    /** The fight: the weapons and whether the ship is destroyed, and ways to put many shots in flight and set off explosions ahead for timing them. */
+    /** The fight: the weapons and whether the ship is destroyed, ways to put many shots in flight and set off explosions ahead for timing them, and to start a fight and follow it. */
     combat: {
         weapons: () => WeaponsView & { down: boolean };
         volley: (count: number) => void;
         blasts: (count: number) => void;
+        /** Starts a fight against ships of one's choice some metres ahead. */
+        fight: (crews: readonly Crew[], distance?: number) => void;
+        opponents: typeof opponentsNow;
     };
 }
 
@@ -473,7 +479,13 @@ function toggleDrive(): void
 function actOnLock(action: Action): boolean
 {
     const time = clock.play - accumulator;
-    if (action === "lock") {announce(pressLock(candidates()));}
+    if (action === "lock")
+    {
+        // In a fight there is no need to look for the next pirate first.
+        const seen = candidates();
+        const pirate = settings.drive === "combat" && seen.length === 0 && !lockedRoute() ? nearestPirate() : null;
+        announce(pirate ? lockRoute(pirate) : pressLock(seen));
+    }
     else if (action === "follow")
     {
         // Following keeps up with traffic only in the cruise drive.
@@ -795,6 +807,7 @@ function updatePrompts(dt: number): void
 
 function draw(dt: number, time: number): void
 {
+    updateShuttles(ship.position, time);
     contacts = updateTraffic(time);
     const drawn = drawnPlayer();
     places = updatePlaces(drawn);
@@ -1042,6 +1055,6 @@ window.farfall = {
     },
     onFoot: { state: () => onFootState(ship), door: () => { act("door"); }, steer: steerWalk },
     setVitals,
-    combat: { weapons: () => ({ ...weapons(), down: isDown() }), volley: count => { volley(ship, count); }, blasts: count => { blasts(ship, count, clock.play - accumulator); } },
+    combat: { weapons: () => ({ ...weapons(), down: isDown() }), volley: count => { volley(ship, count); }, blasts: count => { blasts(ship, count, clock.play - accumulator); }, fight: (crews, distance) => { startFight(ship, crews, clock.play - accumulator, distance); }, opponents: opponentsNow },
 };
 requestAnimationFrame(frame);

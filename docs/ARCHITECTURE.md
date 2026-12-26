@@ -86,13 +86,13 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 
 ### Ships
 
-- `src/ship-model.ts` - four ships built from lofted hulls, framed canopies, bevelled wings, layered engine housings and lights, batched by finish.
+- `src/ship-model.ts` - four ships built from lofted hulls, framed canopies, bevelled wings, layered engine housings and lights, batched by finish; ships of one design share their parts and materials.
 - `src/ship-paint.ts` - generates the panel and livery atlas in code and fades paint and roughness detail by pixel footprint.
 - `src/ship-light.ts` - ship finishes with a Fresnel rim and a shared sky and planet gradient for reflections.
 
 ### Combat (the `combat` feature)
 
-`src/combat/combat.ts` is the game's side of it and `src/combat/battle.ts` the fight itself, which knows neither the player nor traffic: whoever takes part is a `Body` with boxes, a pose at the start and end of the step, strength and health. Opponents join as more bodies, and fire, launch and drop flares through the same `Battle`. The simulation says what happened as events, and the picture is made from those alone.
+`src/combat/combat.ts` is the game's side of it and `src/combat/battle.ts` the fight itself, which knows neither the player nor traffic: whoever takes part is a `Body` with boxes, a pose at the start and end of the step, strength and health. Opponents are more bodies, and fire, launch and drop flares through the same `Battle`. The simulation says what happened as events, and the picture is made from those alone.
 
 - `src/combat/combat.ts` - the player's weapons, collisions, being destroyed and coming back, stepped after the flight model, and what the HUD and the picture take from it. Runs in Node.
 - `src/combat/battle.ts` - shots, missiles and flares in flight, what they hit, and ships running into each other. Runs in Node.
@@ -107,11 +107,19 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 - `src/hud-weapons.ts` - the gun in use, the missiles and the flares left, over the ship's bars.
 - `src/hud-incoming.ts` - the warning of missiles coming for the ship.
 
+### Opponents (the `opponents` feature)
+
+- `src/opponents/encounters.ts` - where there are groups of pirates and patrols and who is in them, from each planet's seed, found cell by cell round the ship. Runs in Node.
+- `src/opponents/pilot.ts` - one pilot's mind: patrol, close in, attack, break off, evade, flank and flee, in three skills, answering with the same stick, throttle and trigger as the player's. Runs in Node.
+- `src/opponents/opponents.ts` - wakes the one group near the player and lets it sleep again, flies its ships with the player's flight model, hands out targets, fires their weapons and keeps count of losses. Runs in Node.
+
 ### Traffic and following
 
-- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, with their velocity, acceleration and a smoothed frame along the way.
-- `src/traffic-roster.ts` - every route that can be met, the practice drone's among them, and which are away after being destroyed. No three.js drawing, so it runs in Node.
-- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies peaceful HUD contacts, and those a little beyond for the lock.
+- `src/routes.ts` - seeded orbits, freight lanes and aircraft circuits sampled at scene time, and courses that something else flies (opponents, shuttles), with their velocity, acceleration and a smoothed frame along the way.
+- `src/traffic-roster.ts` - every route that can be met, the practice drone's, the fighters' and the shuttles' among them, and which are away after being destroyed. No three.js drawing, so it runs in Node.
+- `src/shuttle-course.ts` - a shuttle's round over one landing pad: gliding in, sinking, standing, rising and climbing away, by scene time alone. Runs in Node.
+- `src/shuttles.ts` - gives the works near the ship a shuttle each, the `shuttles` feature.
+- `src/traffic.ts` - places nearby traffic, switches distant models to lights and supplies the HUD's contacts, and those a little beyond for the lock.
 - `src/traffic-model.ts` - solar arrays, relays and cargo racks alongside the generated ships.
 - `src/follow.ts` - the lock on a contact and its states: choosing and cycling it, following, trailing or alongside, handing back on deliberate input and losing it out of range.
 - `src/guidance.ts` - flies assisted flight to a station behind or beside a route like a pilot would: a curving approach that settles with a small overshoot, a clear path round the contact, banking and nosing into corrections, a slight lag into turns, staying off the ground, and giving up when it is too fast or can't close.

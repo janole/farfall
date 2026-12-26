@@ -2,7 +2,7 @@ import { Vector3 } from "three/webgpu";
 
 import type { Ship } from "./flight.ts";
 import type { Rect } from "./hud-callouts.ts";
-import { overlap } from "./hud-callouts.ts";
+import { contactRole, overlap } from "./hud-callouts.ts";
 import type { HudPen } from "./looks.ts";
 import { worded } from "./looks.ts";
 import type { Vec } from "./readings.ts";
@@ -201,7 +201,7 @@ export function drawContact(pen: HudPen, { position, kind, distance, span }: Con
     const px = x * innerWidth / 2;
     const py = -y * innerHeight / 2 + Math.max(12 * s, focalLength() * span * 0.55 / Math.max(distance, 1));
     const { chevron, text } = pen.style().marks;
-    const role = "hudTraffic";
+    const role = contactRole(kind);
     pen.line(path =>
     {
         path.moveTo(px - chevron.reach * s, py);

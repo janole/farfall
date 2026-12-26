@@ -9,7 +9,7 @@ import type { Battle, Body } from "./battle.ts";
 import type { Gun } from "./guns.ts";
 import { missileTuning } from "./missiles.ts";
 
-// The practice drone: something to shoot at until there are opponents. It circles ahead of the ship
+// The practice drone: something to shoot at anywhere and any time. It circles ahead of the ship
 // and minds its own business until it is hit, then shoots back, badly aimed bolts in bursts and now
 // and then a missile, enough to try out shields and flares on. It flies a route like any contact, so
 // lock, scanner and lead need nothing new. No drawing, so it runs in Node.

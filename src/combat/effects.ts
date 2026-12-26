@@ -114,6 +114,12 @@ function explode(time: number, at: Vector3, velocity: Vector3, reach: number, de
     flash = { at: at.clone(), velocity: velocity.clone(), born: time, life: 0.7 * slow, strength: 900 * reach * reach };
 }
 
+/** Whether the player or a patrol fired it, by which its colour tells. */
+function friendly(owner: number): boolean
+{
+    return owner === ownId || roster[owner]?.kind === "Patrol";
+}
+
 function reachFor(id: number): number
 {
     const kind = roster[id]?.kind;
@@ -194,7 +200,7 @@ function showEvent(event: TimedEvent): void
         add("beam", time, 0.13, event.from, "beamLight", { velocity: event.to.clone().sub(event.from), drift: event.velocity, size: 2.6, strength: 4 });
         add("glow", time, 0.07, event.from, "beamLight", { drift: event.velocity, size: 2, grown: 1, strength: 2 });
     }
-    else if (event.type === "shot") {add("glow", time, 0.06, event.at, event.owner === ownId ? "cannonLight" : "hostileLight", { drift: event.velocity, size: 2.6, grown: 1.4, strength: 3 });}
+    else if (event.type === "shot") {add("glow", time, 0.06, event.at, friendly(event.owner) ? "cannonLight" : "hostileLight", { drift: event.velocity, size: 2.6, grown: 1.4, strength: 3 });}
     else if (event.type === "launch") {add("fire", time, 1, event.at, "burntSmoke", { drift: event.velocity, size: 0.6, grown: 3.5, strength: 0.6 });}
     else if (event.type === "blast") {explode(time, event.at, event.velocity, 7, 0);}
     else if (event.type === "destroyed") {explode(time, event.at, event.velocity, reachFor(event.id), 34);}
@@ -285,7 +291,7 @@ function drawFlight(time: number, lead: number): void
     {
         back(position, velocity);
         there.copy(here).addScaledVector(way, -Math.min(34, Math.max(0, age - lead) * gun.speed));
-        streakLights.put(here, there, 4.4, lightOf(owner === ownId ? "cannonLight" : "hostileLight"), 3.2, 0.05, 0.8);
+        streakLights.put(here, there, 4.4, lightOf(friendly(owner) ? "cannonLight" : "hostileLight"), 3.2, 0.05, 0.8);
     }
     for (const { position, velocity, nose, target } of inFlight.missiles)
     {
