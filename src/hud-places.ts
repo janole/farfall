@@ -8,8 +8,8 @@ import type { PlaceMark, PlacesView } from "./settlements/places.ts";
 
 // The settlements on the HUD: brackets round the one the pilot means, with its name, kind and
 // distance, or an arrow at the window's edge when it is out of view; near its landing pad, the pad
-// instead. The full HUD also puts a small mark and a name on a stalk over the others in sight, the
-// bigger ones first, as far as their names don't cover each other.
+// instead, until the ship is down over it. The full HUD also puts a small mark and a name on a stalk
+// over the others in sight, the bigger ones first, as far as their names don't cover each other.
 
 /** The brackets' smallest and largest half width, in HUD units. */
 const smallest = 13;
@@ -26,12 +26,11 @@ export function placeCaption({ picked, pad }: PlacesView, look: Look): string
     return `${worded(look, name)} · ${worded(look, kind)}`;
 }
 
-function placeLines({ picked, pad }: PlacesView, full: boolean, look: Look): string[]
+function placeLines({ picked, pad }: PlacesView, look: Look): string[]
 {
     const { name, kind, distance } = pad ?? picked;
     const { value, unit } = distanceReading(distance);
-    const lines = [worded(look, name), `${worded(look, kind)} · ${value} ${unit}`];
-    return pad && full ? [...lines, `${worded(look, picked.name)} · ${worded(look, picked.kind)}`] : lines;
+    return [worded(look, name), `${worded(look, kind)} · ${value} ${unit}`];
 }
 
 function drawOther(pen: HudPen, { name, kind, position }: PlaceMark, taken: Rect[], s: number, edge: EdgeLimits): boolean
@@ -63,16 +62,17 @@ export function drawPlaces(pen: HudPen, view: PlacesView, s: number, full: boole
     const { position, distance, radius } = view.pad ?? view.picked;
     const { x, y, ahead } = viewBearing(position);
     const [px, py] = [x * innerWidth / 2, -y * innerHeight / 2];
-    const lines = placeLines(view, full, pen.style());
+    const lines = placeLines(view, pen.style());
     const taken = [...instruments];
+    const down = view.pad !== null && distance < radius;
     if (sight) {taken.push({ left: sight.x - 60 * s, right: sight.x + 60 * s, top: sight.y - 20 * s, bottom: sight.y + 20 * s });}
-    if (ahead && inReach(px, py, s, edge))
+    if (!down && ahead && inReach(px, py, s, edge))
     {
         const half = Math.min(Math.max(focalLength() * radius / Math.max(distance, 1), smallest * s), largest * s);
         drawBrackets(pen, px, py, half, s);
         taken.push({ left: px - half, right: px + half, top: py - half, bottom: py + half }, writeBeside(pen, lines, px, py, half, s, edge, sight, "hudTarget"));
     }
-    else {drawEdge(pen, px, py, lines.slice(0, 2), s, edge, "hudTarget", target);}
+    else if (!down) {drawEdge(pen, px, py, lines, s, edge, "hudTarget", target);}
     if (!full) {return;}
     let named = 0;
     for (const other of view.others)

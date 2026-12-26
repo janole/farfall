@@ -61,7 +61,7 @@ Grouped by feature, so each feature's modules sit together.
 
 #### Combat HUD (the `combatHud` feature)
 
-- `src/hud-scanner.ts` - the 3D scanner in the lower left corner, an instrument of its own: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring with its name.
+- `src/hud-scanner.ts` - the 3D scanner in the lower left corner, an instrument of its own: contacts on a tilted disc in the ship's level, on stalks to their height, the locked one boxed, and the settlement or landing pad ahead as a ring, with its name while no ground map shows it.
 - `src/hud-status.ts` - the ship's own shields, hull and heat as bars beside the scanner, amber and red at their caution and critical levels, with a warning sign in the looks after the green one; the hologram draws them on its visor.
 - `src/hud-lead.ts` - the lead indicator: the pipper where to aim so a cannon shot meets the locked contact, bright when the nose is on it.
 - `src/lead.ts` - where a shot at a fixed speed meets a moving target. No three.js, so it runs in Node.
