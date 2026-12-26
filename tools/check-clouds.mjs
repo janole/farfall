@@ -1,7 +1,7 @@
-import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { launchBrowser } from "./launch-browser.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 // Poses the built game at each fixed cloud view (`window.farfall.cloudPose`) on WebGL 2, at the
@@ -53,7 +53,7 @@ mkdirSync(out, { recursive: true });
 
 const server = await serveDist();
 const gamePage = server.origin + "/index.html";
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await launchBrowser();
 try {
     const context = await browser.newContext({ viewport });
     await context.route(url => url.origin !== server.origin, route => route.abort());
