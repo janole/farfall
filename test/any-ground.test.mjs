@@ -112,6 +112,45 @@ test("bodies and the walker fall with the world's gravity", t =>
     }
 });
 
+test("a walk goes on in another world without a jolt", t =>
+{
+    const run = { ...forward, run: true };
+    const start = { x: 2, z: 14, yaw: 0.2, pitch: 0.1 };
+    const shift = { x: -4, z: -9 };
+    // The other world has the same ground elsewhere, a little higher, as another grid of samples gives it.
+    const there = (x, z) => rolling(x - shift.x, z - shift.z) + 0.03;
+    const [first, second, straight] = [world(t, rolling), world(t, there), world(t, rolling)];
+    const [from, whole] = [first, straight].map(({ physics, ground }) => physicsWalker(physics, ground, start, { ...instant, momentum: true, ease: true }));
+    const to = physicsWalker(second.physics, second.ground, { x: 0, z: 0, yaw: 0, pitch: 0 }, { ...instant, momentum: true, ease: true });
+    // Between two fixed steps, as a frame mostly is.
+    const go = (walker, seconds) =>
+    {
+        const path = [];
+        for (let i = 0; i < seconds * 100; i++)
+        {
+            walker.move(noLook, run, 1 / 100);
+            path.push(walker.eye());
+        }
+        return path;
+    };
+    const wanted = go(whole, 4);
+    go(from, 2);
+    const eye = from.eye();
+    const { feet: [x, y, z], before: [bx, by, bz], ...rest } = from.stride();
+    to.resume({ ...rest, feet: [x + shift.x, y, z + shift.z], before: [bx + shift.x, by, bz + shift.z] });
+    to.eye().forEach((at, i) => assert.ok(Math.abs(at - eye[i] - [shift.x, 0, shift.z][i]) < 1e-5, `the eye moved to ${at} from ${eye[i]}`));
+    assert.deepEqual([to.pose().yaw, to.pose().pitch, to.grounded()], [start.yaw, start.pitch, true]);
+    let last = eye[1];
+    for (const [i, [px, py, pz]] of go(to, 2).entries())
+    {
+        const [wx, , wz] = wanted[200 + i];
+        assert.ok(Math.hypot(px - shift.x - wx, pz - shift.z - wz) < 0.02, `${i} frames on it was ${Math.hypot(px - shift.x - wx, pz - shift.z - wz)} m off the walk`);
+        assert.ok(Math.abs(py - last) < 0.02, `the eye jumped by ${py - last} m`);
+        last = py;
+    }
+    for (const walker of [from, whole, to]) {walker.dispose();}
+});
+
 test("on a slope of 35° the walker climbs, on one of 45° it does not", t =>
 {
     for (const [degrees, climbs] of [[35, true], [45, false]])

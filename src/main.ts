@@ -10,7 +10,7 @@ import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
 import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { CloudDebug } from "./clouds.ts";
 import type { Action } from "./controls.ts";
-import { centreMouse, gamepadName, heldControls, mouseCaptured, padInUse, pilotIntent, readInput, setThrottle, startControls, takeActions, throttleLever } from "./controls.ts";
+import { centreMouse, gamepadName, heldControls, mouseCaptured, padInUse, pilotIntent, readInput, readWalk, releaseControls, setThrottle, startControls, takeActions, takeLook, throttleLever } from "./controls.ts";
 import type { Delivery } from "./deliveries.ts";
 import { deliveries } from "./deliveries.ts";
 import { features } from "./features.ts";
@@ -21,7 +21,7 @@ import { followState, guiding, lockedRoute, pressFollow, pressFormation, pressLo
 import { updateGiant } from "./giant.ts";
 import type { GroundMapState } from "./ground-map.ts";
 import { groundMapOn, setGroundMap } from "./ground-map.ts";
-import { announce, debugShown, drawHud, groundMapState, hudLook, hudMode, hudScale, hudState, resetHudState, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
+import { announce, debugShown, drawHud, groundMapState, hudLook, hudMode, hudScale, hudState, resetHudState, restHud, setHud, setHudLook, setHudScale, startHud } from "./hud.ts";
 import { upAt } from "./hud-flight.ts";
 import type { LockView } from "./hud-lock.ts";
 import type { HudMode } from "./hud-modes.ts";
@@ -80,6 +80,7 @@ import type { ViewMode } from "./view.ts";
 import { placeView, setView, viewMode } from "./view.ts";
 import type { OwnVitals, Vitals } from "./vitals.ts";
 import { contactVitals, setVitals, stepOwnVitals } from "./vitals.ts";
+import { attendShip, onFoot, onFootState, placeWalkView, player, steerWalk, stepOnFoot, useDoor } from "./walking/on-foot.ts";
 import { startWarmUp } from "./warm-up.ts";
 import type { WorldVec } from "./world.ts";
 import { addBody } from "./world.ts";
@@ -90,6 +91,7 @@ import { addBody } from "./world.ts";
 // above Home's, the moon's and the desert planet's north pole, N picks the next target, 9 jumps to it, T moves the sun and K swaps the ship
 // for the next design. L, J and U lock onto traffic, follow it and fly alongside (src/follow.ts);
 // each step's guidance runs at that step's scene time, and traffic is drawn at the drawn pose's.
+// On foot (src/walking/on-foot.ts) the walker steps instead of the ship, which stays as it was left.
 // While the menu is open (src/pause.ts) nothing steps, and frames are drawn only for a moment after
 // the window has changed size or a setting the picture.
 
@@ -207,6 +209,13 @@ interface CheckHandle {
     press: (action: "lock" | "follow" | "formation") => void;
     /** The lock: its route's place in the timetable and kind, what it does, its range in metres, the distance to the guidance's station and the speed relative to the contact. */
     lock: () => { id: number; kind: string; state: FollowState; range: number; error: number | null; drift: number | null; relative: number } | null;
+    /** Getting out and walking: gets out or in as the key does, and tells how the walk goes. */
+    onFoot: {
+        state: () => ReturnType<typeof onFootState>;
+        door: () => void;
+        /** Walks by this input instead of the keys, looking along a yaw or at a world position; null hands back to the keys. */
+        steer: typeof steerWalk;
+    };
     /** Sets the player's shields, hull and heat or a contact's shields and hull by route id, so the combat HUD can be seen as in a fight. */
     setVitals: (change: { own?: Partial<OwnVitals>; contact?: { id: number; vitals: Vitals | null } }) => void;
 }
@@ -232,7 +241,7 @@ function abovePole(body: Planet, height: number): WorldVec
     return { x: body.position.x, y: body.position.y + body.radius + height, z: body.position.z };
 }
 
-const menuMap = createMenuMap(() => pose, () => looks[hudLook()]);
+const menuMap = createMenuMap(drawnPlayer, () => looks[hudLook()]);
 const preferences = loadPreferences();
 const settings: FlightSettings = { mode: "assisted", drive: "cruise", steering: preferences.steering, gravity: true, air: true };
 const ship = makeShip(abovePole(home, jumpHeights[4]), noseDown);
@@ -264,12 +273,23 @@ function nextShipDesign(): void
     announce(`SHIP ${design.toUpperCase()}`);
 }
 
+/** The ship's drawn pose, or the player's on foot: where the player is, for whatever is told, named or drawn round them. */
+function drawnPlayer(): Ship
+{
+    return onFoot() ? player : pose;
+}
+
 // Puts the model at the drawn pose, behind it the camera, and sets the engines and lights.
 function placeShip(dt: number): void
 {
     modelBody.position = pose.position;
     model.object.quaternion.copy(pose.orientation);
-    placeView(pose, model.object, dt);
+    if (onFoot())
+    {
+        placeWalkView();
+        model.object.visible = true;
+    }
+    else {placeView(pose, model.object, dt);}
     updateShipLight(referenceBody(), pose.position, atmosphereShown());
     model.update(throttle, clock.play, toScene(pose.position).length());
 }
@@ -467,8 +487,41 @@ function actOnLock(action: Action): boolean
 /** What was asked for since the key prompts last looked. */
 const asked: Action[] = [];
 
+// Out of the ship or back in: the view cuts, and keys held for one count for the other only once pressed anew.
+function changeOver(change: () => string | null): void
+{
+    const before = onFoot();
+    const notice = change();
+    if (notice) {announce(notice);}
+    if (onFoot() === before) {return;}
+    releaseControls();
+    setThrottle(0);
+    throttle = 0;
+    copyShip(ship, previous);
+    copyShip(ship, pose);
+    restHud(onFoot());
+    chooseView(viewMode());
+}
+
+/** What the keys may still do on foot; those that move the ship put the player back in it first. */
+function allowedOnFoot(action: Action): boolean
+{
+    if (action.startsWith("jump") || action.startsWith("planet"))
+    {
+        changeOver(() => useDoor(ship, isLanded(), true));
+        return true;
+    }
+    return action === "sun";
+}
+
 function act(action: Action): void
 {
+    if (action === "door")
+    {
+        changeOver(() => useDoor(ship, isLanded()));
+        return;
+    }
+    if (onFoot() && !allowedOnFoot(action)) {return;}
     asked.push(action);
     if (actOnLock(action)) {return;}
     if (action === "gravity") {settings.gravity = !settings.gravity;}
@@ -664,6 +717,11 @@ function updatePrompts(dt: number): void
 {
     const used = [...asked.splice(0), ...heldControls()];
     if (!promptList) {return;}
+    if (onFoot())
+    {
+        promptList.show([], padInUse());
+        return;
+    }
     const { steer, translate } = pilotIntent();
     const onPad = padInUse();
     promptList.show(choosePrompts({ mode: hudMode(), captured: mouseCaptured(), onPad, flying: steer || translate, used, landed: isLanded(), approach: overPads(), lock: followState(), step: dt }), onPad);
@@ -672,17 +730,19 @@ function updatePrompts(dt: number): void
 function draw(dt: number, time: number): void
 {
     contacts = updateTraffic(time);
-    places = updatePlaces(pose);
+    const drawn = drawnPlayer();
+    places = updatePlaces(drawn);
     const arrival = arriveAtPad(ship.position, isLanded());
     if (arrival) {announce(arrival);}
     updatePrompts(dt);
-    drawHud(pose, throttle, settings, contacts, lockView(time), places, time, promptList?.room());
+    drawHud(drawn, throttle, settings, contacts, lockView(time), places, time, promptList?.room());
     drawScene(dt);
 }
 
 function drawScene(dt: number): void
 {
-    updateSpaceFeel(pose.velocity, heightAboveGround(pose.position), dt);
+    const { velocity, position } = drawnPlayer();
+    updateSpaceFeel(velocity, heightAboveGround(position), dt);
     updatePlanet();
     updateNightLights();
     updateGroundCover();
@@ -734,6 +794,22 @@ function frame(now: number): void
     advanceClock(dt);
     accumulator += dt;
     for (const action of takeActions()) {act(action);}
+    if (onFoot()) {walkOn(dt);}
+    else {flyOn(dt);}
+    placeShip(dt);
+    writeDebug();
+    draw(dt, clock.play - fixedStep);
+    requestAnimationFrame(frame);
+}
+
+function walkOn(dt: number): void
+{
+    accumulator %= fixedStep;
+    stepOnFoot(takeLook(), readWalk(), dt);
+}
+
+function flyOn(dt: number): void
+{
     const input = readInput(dt, bankingShare(), preferences.planePitch);
     const intent = pilotIntent();
     while (accumulator >= fixedStep)
@@ -742,10 +818,7 @@ function frame(now: number): void
         accumulator -= fixedStep;
     }
     interpolate(previous, ship, accumulator / fixedStep, pose);
-    placeShip(dt);
-    writeDebug();
-    draw(dt, clock.play - fixedStep);
-    requestAnimationFrame(frame);
+    changeOver(() => attendShip(ship, referenceBody(), heightAboveGround(ship.position), isLanded()));
 }
 
 function drawShip(): void
@@ -899,6 +972,7 @@ window.farfall = {
         const range = Math.hypot(lockMotion.position.x - x, lockMotion.position.y - y, lockMotion.position.z - z);
         return { id: route.id, kind: route.kind, state: followState(), range, error: stationError(), drift: stationDrift(), relative: lockMotion.velocity.distanceTo(ship.velocity) };
     },
+    onFoot: { state: () => onFootState(ship), door: () => { act("door"); }, steer: steerWalk },
     setVitals,
 };
 requestAnimationFrame(frame);

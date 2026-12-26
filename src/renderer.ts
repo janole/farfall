@@ -9,7 +9,7 @@ import { color } from "./palette.ts";
 // fallback, so both paths can be compared on one machine.
 //
 // Depth: one frame holds a ship a couple of metres away and planets millions of kilometres off, so
-// the near plane is 1 m and the far plane, at ten billion kilometres beyond the sun and the stars,
+// the near plane is 1 m (0.1 m on foot) and the far plane, at ten billion kilometres beyond the sun and the stars,
 // is as good as infinite. A reversed depth buffer (a 32-bit float depth target, 1 at the near plane
 // falling towards 0 as near / distance) keeps about the same relative precision at every distance,
 // which is enough for that range on both backends. On WebGL 2 it needs EXT_clip_control; without it
@@ -34,6 +34,23 @@ scene.background = new Color(color("space"));
 
 /** The camera the frame is drawn from. It stays at the scene's origin and only rotates. */
 export const camera = new PerspectiveCamera(60, 1, 1, 1e13);
+
+/** What the camera sees through: its vertical angle in degrees and the nearest it shows, in metres. */
+export interface Lens {
+    fov: number;
+    near: number;
+}
+
+/** The lens in flight. */
+export const flightLens: Lens = { fov: camera.fov, near: camera.near };
+
+/** Changes the camera's lens. */
+export function setLens({ fov, near }: Lens): void
+{
+    if (camera.fov === fov && camera.near === near) {return;}
+    Object.assign(camera, { fov, near });
+    camera.updateProjectionMatrix();
+}
 
 // Above two device pixels per CSS pixel the extra fill cost buys nothing visible.
 const maxPixelRatio = 2;

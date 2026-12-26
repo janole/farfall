@@ -1,4 +1,5 @@
 import type { Action, Held } from "./controls.ts";
+import { features } from "./features.ts";
 
 // Every key and gamepad button in one table: src/controls.ts takes its actions from here, the menu
 // lists it and the key prompts take their caps from it, so they can't drift apart. Keys are `KeyboardEvent.code`s and gamepad buttons
@@ -26,6 +27,16 @@ export interface ControlGroup {
 
 /** The gamepad button that opens and closes the menu. */
 export const padStart = 9;
+
+const onFoot: ControlGroup = {
+    title: "On foot",
+    controls: [
+        { does: "Get out of the landed ship / back in", keys: ["KeyE"], actions: ["door"] },
+        { does: "Look around", keys: ["Mouse"] },
+        { does: "Walk", keys: ["KeyW", "KeyA", "KeyS", "KeyD"] },
+        { does: "Run, hold", keys: ["Shift"] },
+    ],
+};
 
 /** Every control, in the order the menu lists them. */
 export const controlGroups: readonly ControlGroup[] = [
@@ -76,6 +87,7 @@ export const controlGroups: readonly ControlGroup[] = [
             { does: "Jump to the target planet", keys: ["Digit9"], actions: ["jumpTarget"] },
         ],
     },
+    ...features.onFoot ? [onFoot] : [],
 ];
 
 const keyNames: Partial<Record<string, string>> = { ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc" };

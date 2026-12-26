@@ -1,4 +1,4 @@
-import type { GaitFeel } from "./gait.ts";
+import type { Gait, GaitFeel } from "./gait.ts";
 import { standing, stepGait } from "./gait.ts";
 import type { Physics } from "./physics.ts";
 import { layerMoving } from "./physics.ts";
@@ -55,8 +55,37 @@ const wallRise = 0.3;
 // Below this the eye has caught up with the feet.
 const easeDone = 1e-4;
 
+/** A walk in mid-step, in its world's coordinates, so that it can go on in another world without a jolt. */
+export interface Stride
+{
+    /** Where the feet are after the last fixed step. */
+    feet: readonly [number, number, number];
+    /** The feet before that step, with the eye's lag in the height. */
+    before: readonly [number, number, number];
+    /** How far the eye still lags behind the feet, in metres. */
+    lag: number;
+    /** Seconds walked since the last fixed step. */
+    carry: number;
+    yaw: number;
+    pitch: number;
+    gait: Gait;
+    /** Upward speed while off walkable ground, else zero. */
+    rise: number;
+    grounded: boolean;
+}
+
+/** A walker that can hand its walk on to another one, and must be disposed of. */
+export interface PhysicsWalker extends Walker
+{
+    /** The walk as it is now. */
+    stride: () => Stride;
+    /** Goes on from a walk begun elsewhere, keeping its speed. Ground that lies a little higher or lower here is eased over by the eye. */
+    resume: (stride: Stride) => void;
+    dispose: () => void;
+}
+
 /** The `physics` walker in a world, standing at `start`. */
-export function physicsWalker(physics: Pick<Physics, "jolt" | "world" | "gravity">, ground: Ground, start: Pose, feel: GaitFeel): Walker & { dispose: () => void }
+export function physicsWalker(physics: Pick<Physics, "jolt" | "world" | "gravity">, ground: Ground, start: Pose, feel: GaitFeel): PhysicsWalker
 {
     const { jolt, world, gravity } = physics;
     const { height, radius, maxSlope, stepUp, stickDown, padding, slideAngle, slideShare, easeTime } = characterShape;
@@ -188,6 +217,24 @@ export function physicsWalker(physics: Pick<Physics, "jolt" | "world" | "gravity
     };
     place(start);
 
+    const resume = (stride: Stride): void =>
+    {
+        const [x, y, z] = stride.feet;
+        position.Set(x, stride.grounded ? y + placeLift : y, z);
+        character.SetPosition(position);
+        velocity.Set(stride.gait.vx, stride.rise, stride.gait.vz);
+        character.SetLinearVelocity(velocity);
+        if (stride.grounded) {character.StickToFloor(settle, broadPhase, objects, bodyFilter, shapeFilter, allocator);}
+        character.RefreshContacts(broadPhase, objects, bodyFilter, shapeFilter, allocator);
+        look = { yaw: stride.yaw, pitch: stride.pitch };
+        gait = stride.gait;
+        base = feet()[1];
+        lag = stride.lag + y - base;
+        current = [x, base + lag, z];
+        previous = [...stride.before];
+        carry = stride.carry;
+    };
+
     const blended = (): [number, number, number] =>
     {
         const t = carry / stepSeconds;
@@ -236,6 +283,17 @@ export function physicsWalker(physics: Pick<Physics, "jolt" | "world" | "gravity
             carry = Math.min(Math.max(carry, 0), stepSeconds);
         },
         grounded: onGround,
+        stride: () => ({
+            feet: [current[0], base, current[2]],
+            before: previous,
+            lag,
+            carry,
+            ...look,
+            gait,
+            rise: onGround() ? 0 : character.GetLinearVelocity().GetY(),
+            grounded: onGround(),
+        }),
+        resume,
         dispose: () =>
         {
             for (const object of [character, update, broadPhase, objects, bodyFilter, shapeFilter, fall, velocity, position, settle]) {jolt.destroy(object);}

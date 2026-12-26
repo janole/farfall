@@ -106,8 +106,8 @@ export function faceDirection(face: number, u: number, v: number, out: number[])
     return out;
 }
 
-/** The square of a level that a unit direction lies in: faceDirection turned round. */
-export function squareAt(x: number, y: number, z: number, level: number): GroundSquare
+/** The face a unit direction points at and its coordinates there, in [-1, 1]: faceDirection turned round. */
+export function facePlace(x: number, y: number, z: number): { face: number; u: number; v: number }
 {
     const face = faceOf(x, y, z);
     const [, a, b] = faces[face] ?? faces[0];
@@ -115,9 +115,16 @@ export function squareAt(x: number, y: number, z: number, level: number): Ground
     const [p2, q2] = [p * p, q * q];
     const apart = 2 * (p2 - q2);
     const root = Math.sqrt(Math.max(0, (apart + 3) ** 2 - 24 * p2));
+    return { face, u: p * Math.sqrt(12 / (3 + apart + root)), v: q * Math.sqrt(12 / (3 - apart + root)) };
+}
+
+/** The square of a level that a unit direction lies in. */
+export function squareAt(x: number, y: number, z: number, level: number): GroundSquare
+{
+    const { face, u, v } = facePlace(x, y, z);
     const cells = 2 ** level;
-    const cell = (along: number, part: number): number => Math.min(cells - 1, Math.max(0, Math.floor((along * Math.sqrt(12 / (part + root)) + 1) / 2 * cells)));
-    return { face, level, x: cell(p, 3 + apart), y: cell(q, 3 - apart) };
+    const cell = (along: number): number => Math.min(cells - 1, Math.max(0, Math.floor((along + 1) / 2 * cells)));
+    return { face, level, x: cell(u), y: cell(v) };
 }
 
 // The face a direction points at.

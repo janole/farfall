@@ -23,7 +23,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/bank.ts` - bank to turn: how much a planet's air carries the ship, the bank the stick asks for, the turn a bank gives, and every tuning value of it in one place. No three.js, so it runs in Node.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
-- `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions.
+- `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions; on foot the same keys and mouse walk and look.
 - `src/preferences.ts` - pitch, steering, the HUD's mode, size, look and map and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
 - `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it, the menu lists it and the key prompts take their caps from it.
 - `src/view.ts` - the chase and cockpit camera.
@@ -105,8 +105,8 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 - `src/groundwork.ts` - the seam for whoever levels ground: an earthwork's share and height at a point, and how a planet's works change the height, the slopes and the share of natural relief left. No three.js.
 - `src/surface.ts` - the climate noise a vertex carries for the ground's colour, the home planet's climate rules shared with the shader and the biome they give at a point, and the level its shading stops getting finer at. No three.js.
 - `src/quadtree.ts` - a planet's per-face quadtrees, the split and merge of levels for a camera position, the horizon test and the patch budget.
-- `src/planet-worker.ts` - the worker that builds patches and scatter tiles; bundled as its own file.
-- `src/ground-worker.ts` - the main thread's end of that worker: requests out, patches and tiles back to whoever asked.
+- `src/planet-worker.ts` - the worker that builds patches, scatter tiles and the squares of ground a walker stands on; bundled as its own file.
+- `src/ground-worker.ts` - the main thread's end of that worker: requests out, patches, tiles and squares back to whoever asked.
 - `src/soil-types.ts` - what the ground is made of from place to place (the `soilTypes` feature): every planet's four rock types with the colours of their soil and sand, the fields that lay them out and the patches between surface types, the rock type at a point, and where scree and cracked earth lie and keep plants off. The worker, the shader and the scatter share it. No three.js.
 - `src/relief.ts` - the height function of `src/terrain.ts` again in TSL, per pixel: it adds the noise octaves, craters, rifts and dunes that lie between what a patch's vertices carry and what a pixel can show.
 - `src/ground-colour.ts` - a pixel's colour per kind of body in TSL, from its relief, latitude and climate: seas and lakes tinted by depth, beaches, biomes, snow (`snowyPeaks`) and ice caps on the home planet, grey ground with dark basins and bright craters on the moon, red sand, dunes and banded canyons on the desert planet, ice sheets, crevasses and floes on the ice world, basalt, sulphur and glowing lava on the volcanic one. Rock, soil and sand take the colours of the rock type there, and a list of surface types (bare soil, clay, mud, gravel, scree, cracked earth, rippled sand, rock) gives both the colour and the scans' shares, so the two agree at every height.
@@ -127,13 +127,21 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 
 - `src/stillpine/` - trees, forest floor, water, the pause menu's shell, the HUD's pen and the walker with its Jolt physics made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
 
-The walker and its physics are identical copies and not in the game yet:
+The walker and its physics are identical copies, in the game only with the `onFoot` feature:
 
 - `src/stillpine/walker.ts` - poses, what a walker needs to know about the ground, and a simple walker gliding over it.
 - `src/stillpine/gait.ts`, `src/stillpine/head.ts` - how the walking body gets going, stops and turns, and how the head rides on it.
 - `src/stillpine/character.ts` - the walker in the physics world: a capsule with a slope limit, steps up and a slide round trunks.
 - `src/stillpine/physics.ts`, `src/stillpine/solids.ts` - the Jolt world, with ground streamed in tiles, any gravity, a fixed step and rays, and the shapes it collides with.
 - `src/stillpine/jolt.ts` - fetches Jolt when called, as a chunk of its own.
+
+### On foot (the `onFoot` feature, off until it is finished)
+
+- `src/walking/on-foot.ts` - getting out of the landed ship and back in, and the frame loop's one way into the modules below: fetches Jolt on the way down, brings the ground round the ship in, puts the ship in the way as a box, sets the camera and its lens, and stands in for the ship wherever the game asks where the player is.
+- `src/walking/walk.ts` - one walk: Stillpine's walker, gait and head in the frame round the walker, and the change to the next frame.
+- `src/walking/frame.ts` - the flat frame a walk happens in: metres across a plane that touches the planet, and the height above it along the planet's radius. A new one keeps the last one's bearings. No page, so it runs in Node.
+- `src/walking/walk-ground.ts` - one frame's Jolt world: asks for the squares round the walker, adds at most one per frame and says where one can stand.
+- `src/walking/footing.ts` - a square of ground to stand on, sampled in the worker from the triangles that are drawn there, with the water over it. No three.js.
 
 ### Scatter (the `scatter` feature)
 
@@ -248,7 +256,7 @@ Works are sites of their own kinds (plant, mine, geothermal) in a last grid of t
 
 ## Frame
 
-Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose, place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, place the ash columns and set how the gas giant is seen and lit, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, interpolate the ship's pose between the last two steps, place the camera from that pose (on foot the ship rests, no step of the flight model runs, and the walker moves and places the camera instead), place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, place the ash columns and set how the gas giant is seen and lit, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
 
 ## Invariants
 
@@ -279,7 +287,8 @@ Each animation frame, unless the menu is open: advance the clock, apply the acti
 - Roads and layouts follow from the planet's seed alone too: a road from the two sites it joins, a layout from its site, the ground and the roads through it. Workers and the main thread each work them out, or hand them over, and must agree. Streets have no beds; they lie on the site's levelled land. A landing pad is levelled last, over the roads' banks, and its place comes from its site's layout, which never reads the pads' ground.
 - A chart lies on the plane that touches the planet at its middle. A patch's offset on it is worked out in 64 bits and handed to the shader per object, so lines don't tremble; a pixel wider than a chart's `margin` allows is left to the next coarser chart, as its cell may not list all it covers.
 - A pixel looks up night lights only in its own cell, and a point its site's land, so both must end before the cell's edge: `siteRoom` in `src/settlements/sites.ts` is the room they have.
-- The depth buffer is reversed (32-bit float, near plane 1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.
+- The depth buffer is reversed (32-bit float, near plane 1 m, on foot 0.1 m, far plane 10^13 m, as good as infinite) on both backends, so it holds from the ship to the sun.
+- A walk's numbers stay small: Jolt works in a frame within a few hundred metres of the walker, which a new one replaces only once all its ground is there. The two differ by a shift along the plane alone, so stride, gait and view carry over and nothing jumps. What a walker stands on is the deepest patches' triangles, not the smooth height between their corners.
 
 ## Ground colour from afar
 

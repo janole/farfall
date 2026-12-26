@@ -44,9 +44,11 @@ export interface Features {
     outerWorlds: boolean;
     /** Shadows on the ground near the camera (src/shadows.ts), cast by what `scatter` and `industry` put there. */
     groundShadows: boolean;
+    /** Getting out of the landed ship and walking (src/walking/); a trial. */
+    onFoot: boolean;
 }
 
-const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true };
+const defaults: Features = { livelyFollow: true, combatDrive: true, combatHud: true, keyPrompts: true, settlements: true, roads: true, placeNames: true, groundMap: true, menuMap: true, landingPads: true, industry: true, scatter: true, forests: true, soilTypes: true, scannedSoil: true, snowyPeaks: true, livingWater: true, outerWorlds: true, groundShadows: true, onFoot: false };
 
 function fromPage(): Features
 {
