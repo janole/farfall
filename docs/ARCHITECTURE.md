@@ -189,7 +189,7 @@ The sheets a map needs, and the ground map on the HUD (the `groundMap` feature),
 - `src/map/map-view.ts` - what a map reads each frame: its sheet, the ship on it and north; asks for the next sheet before the map comes to the edge. No page, so it runs in Node.
 - `src/map/map-worker.ts` - draws up the sheets off the main thread; `src/map/ask.ts` is the main thread's end of it and of the next one.
 - `src/map/paint.ts`, `src/map/paint-worker.ts` - paint a sheet's water and roads as a picture, off the main thread.
-- `src/map/ground-map.ts` - what the ground map decides: how far it reaches, when it shows, which way is up, when its picture is painted again and which settlements are named. No page, so it runs in Node.
+- `src/map/ground-map.ts` - what the ground map decides: how far it reaches, when it shows, which way is up, how far it has moved, when its picture is painted again and which settlements are named. No page, so it runs in Node.
 - `src/ground-map.ts` - the ground map's picture: moves, turns and scales it under the ship by a CSS transform in a round clip, so no frame draws the ground, and has the next one made.
 - `src/hud-map.ts` - what stands upright over it, as instruments: rim, settlements, names, pad, ship, north, range and the arrow to a target beyond the rim.
 

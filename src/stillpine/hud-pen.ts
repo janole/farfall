@@ -84,6 +84,8 @@ export function createPen<Role extends string, Style extends PenStyle<Role> = Pe
 {
     let style = first;
     let unit = 1;
+    /** Where `place` put the origin, in device pixels, and how many of them a length of 1 has. */
+    let origin = { x: 0, y: 0, scale: 1 };
     const widths = new Map<string, number>();
     /** The pictures of texts, the one used last at the end. */
     const pictures = new Map<string, Picture>();
@@ -194,16 +196,16 @@ export function createPen<Role extends string, Style extends PenStyle<Role> = Pe
     /** Shows pictures of texts from their left ends on, centred on y. */
     const show = (texts: readonly { value: string; left: number }[], y: number, size: number, role: Role, strong: boolean, glow: boolean, alpha: number): void =>
     {
-        const at = context.getTransform();
+        const { x, y: top, scale } = origin;
         // On whole device pixels, so that the pictures stay sharp.
         context.setTransform(1, 0, 0, 1, 0, 0);
         context.globalAlpha = alpha;
         for (const { value, left } of texts)
         {
-            const picture = pictureOf(value, size, role, strong, glow, at.a);
-            if (picture) {context.drawImage(picture.image, Math.round(at.e + (left - picture.margin) * at.a), Math.round(at.f + (y - size / 2 - picture.margin) * at.a));}
+            const picture = pictureOf(value, size, role, strong, glow, scale);
+            if (picture) {context.drawImage(picture.image, Math.round(x + (left - picture.margin) * scale), Math.round(top + (y - size / 2 - picture.margin) * scale));}
         }
-        context.setTransform(at);
+        context.setTransform(scale, 0, 0, scale, x, top);
     };
     /** The width every figure gets. */
     const cellOf = (size: number): number =>
@@ -330,8 +332,13 @@ export function createPen<Role extends string, Style extends PenStyle<Role> = Pe
             cells.clear();
             pictures.clear();
         },
-        /** Says how many CSS pixels a length of 1 is, so the dark edge keeps its thickness; 1 at first. */
-        setUnit: (next: number): void => { unit = next; },
+        /** Puts the origin at a device pixel and says how many device and CSS pixels a length of 1 is, the latter so that the dark edge keeps its thickness. Texts kept as pictures and large figures need it; asking the canvas instead is slow. */
+        place: (x: number, y: number, scale: number, css: number): void =>
+        {
+            origin = { x, y, scale };
+            unit = css;
+            context.setTransform(scale, 0, 0, scale, x, y);
+        },
     };
 }
 

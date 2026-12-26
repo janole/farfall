@@ -20,8 +20,6 @@ import { unit } from "./settlements/sites.ts";
 const margin = { side: 26, bottom: 30 } as const;
 /** The room beside the rim for the north mark and an arrow, and below it for the range. */
 const beyond = { side: 17, top: 19, bottom: 25 } as const;
-/** Marks move in steps of a quarter of a HUD unit, too fine to see. */
-const steps = 4;
 /** A settlement's mark needs this much room to the rim. */
 const markRoom = 8;
 /** How far over its mark a name is, and the height it takes. */
@@ -34,7 +32,7 @@ const northAside = 22;
 /** The sizes of texts. */
 const sizes = { picked: 16, other: 14, north: 18, plate: 15, range: 15 } as const;
 
-/** The ground below the ship, as the map shows it in a frame. */
+/** The ground below the ship, as the map shows it in a frame; another object only once it looks different. */
 export interface GroundView extends MapView {
     /** How strongly the map shows, up to 1. */
     share: number;
@@ -83,6 +81,13 @@ function rimPart({ map }: Look): HudPart
 
 /** Where a place is on the disc, right and down from its middle, both as if the disc faced the pilot. */
 type Spot = readonly [x: number, y: number];
+
+/** How far down the name of a mark goes: over the mark, or under it where the name would cover the ship. */
+function nameHeight(mark: number, middle: number, half: number): number
+{
+    const covers = Math.abs(middle) < half + shipRoom.wide && mark > nameLift - shipRoom.high + 3 && mark < nameLift + shipRoom.high;
+    return covers ? mark + nameLift : mark - nameLift;
+}
 
 /** Draws what stands on the ground, and an arrow towards the picked settlement when that lies beyond the rim. Returns the arrow's angle, if there is one, and which settlements are named, given those that were. */
 function drawMarks(pen: HudPen, ground: GroundView, named: Set<number>): { named: Set<number>; arrow: number | null }
@@ -145,10 +150,7 @@ function drawMarks(pen: HudPen, ground: GroundView, named: Set<number>): { named
         const chosen = id === picked.id;
         const most = Math.max(0, radius + beyond.side - half);
         const middle = Math.max(-most, Math.min(most, x));
-        const mark = y * tilt;
-        // Under its mark where it would cover the ship.
-        const covers = Math.abs(middle) < half + shipRoom.wide && mark > nameLift - shipRoom.high + 3 && mark < nameLift + shipRoom.high;
-        pen.text(name, middle, covers ? mark + nameLift : mark - nameLift, chosen ? sizes.picked : sizes.other, chosen ? "hudTarget" : "hudInk", { alpha, kept: true });
+        pen.text(name, middle, nameHeight(y * tilt, middle, half), chosen ? sizes.picked : sizes.other, chosen ? "hudTarget" : "hudInk", { alpha, kept: true });
     }
     const goal = spot(onSheet(sheet.frame, unit(picked.centre)));
     const arrow = inside(goal, markRoom) ? null : Math.atan2(goal[1], goal[0]);
@@ -208,8 +210,10 @@ function marksPart({ map }: Look): HudPart
         create: () =>
         {
             let ground: GroundView | null = null;
+            /** The view read before, and how many there were. */
+            let before: GroundView | null = null;
+            let views = 0;
             let named = new Set<number>();
-            let range = "";
             const box: HudDrawing["box"] = [-radius - beyond.side, -radius * tilt - beyond.top, radius + beyond.side, radius * tilt + beyond.bottom];
             return {
                 origin: size => mapOrigin(map, size),
@@ -222,16 +226,14 @@ function marksPart({ map }: Look): HudPart
                         named = new Set();
                         return undefined;
                     }
-                    const { sheet, shown, x, y, turn, north, share, places } = ground;
-                    const { value, unit: of } = distanceReading(Math.round(shown / 100) * 100);
-                    range = `${value} ${of}`;
-                    const fine = [x * radius / shown, y * radius / shown, turn * radius, north.turn * radius, radius * sheet.reach / shown].map(v => Math.round(v * steps));
-                    return [range, ...fine, share.toFixed(2), north.sure.toFixed(2), sheet.frame.middle.join(), places?.picked.id, places?.others.length].join("|");
+                    if (ground !== before) {views++;}
+                    before = ground;
+                    return String(views);
                 },
                 draw: pen =>
                 {
                     if (!ground) {return;}
-                    const { share, turn, north } = ground;
+                    const { share, shown, turn, north } = ground;
                     const marks = drawMarks(pen, ground, named);
                     named = marks.named;
                     pen.fill(path =>
@@ -244,7 +246,9 @@ function marksPart({ map }: Look): HudPart
                         path.closePath();
                     }, "hudInk", share);
                     if (north.sure > 0) {drawNorth(pen, north.turn - turn, marks.arrow, share * north.sure);}
-                    pen.text(range, 0, radius * tilt + 17, sizes.range, "hudInk", { alpha: share, kept: true });
+                    // Not kept as a picture: it changes too often on the way up or down.
+                    const { value, unit: of } = distanceReading(Math.round(shown / 100) * 100);
+                    pen.text(`${value} ${of}`, 0, radius * tilt + 17, sizes.range, "hudInk", { alpha: share });
                 },
             };
         },

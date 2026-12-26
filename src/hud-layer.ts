@@ -94,8 +94,7 @@ export function createHudLayer(context: CanvasRenderingContext2D, first: readonl
         context.beginPath();
         context.rect(...area);
         context.clip();
-        context.setTransform(scale * own, 0, 0, scale * own, x * scale, y * scale);
-        pen.setUnit(unit * own);
+        pen.place(x * scale, y * scale, scale * own, unit * own);
         entry.drawing.draw(pen);
         context.restore();
     };

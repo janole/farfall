@@ -77,6 +77,22 @@ export function fromShip([x, y]: SheetPoint, ship: { x: number; y: number; turn:
     return [dx * c - dy * s, dx * s + dy * c];
 }
 
+/** What a map shows of its sheet: the ship's place on it in metres and turn, and how far the map reaches. */
+export interface MapPose
+{
+    x: number;
+    y: number;
+    turn: number;
+    shown: number;
+}
+
+/** How far anything on a map with a radius has moved between two poses on the same sheet, at most, in the radius's unit. */
+export function mostMoved(before: MapPose, now: MapPose, radius: number): number
+{
+    const along = Math.hypot(now.x - before.x, now.y - before.y) / now.shown;
+    return radius * (along + Math.abs(now.turn - before.turn) + Math.abs(before.shown / now.shown - 1));
+}
+
 /** A settlement that may be named, with where its mark is from the map's middle, both ways along the ground, and half its name's width. */
 export interface NameCandidate {
     id: number;

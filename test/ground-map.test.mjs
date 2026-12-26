@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { followNose, fromShip, mapReach, mapReady, mapShare, needsPicture, pickNames } from "../src/map/ground-map.ts";
+import { followNose, fromShip, mapReach, mapReady, mapShare, mostMoved, needsPicture, pickNames } from "../src/map/ground-map.ts";
 import { paintGround } from "../src/map/paint.ts";
 
 // The ground map on the HUD only moves a painted picture, so what changes in steps, the picture, the
@@ -63,6 +63,29 @@ test("the map turns with the nose in level flight, and keeps its last way straig
     }
     assert.ok(dot(way, nose(0.02, Math.PI)) > 0.999);
     assert.ok(most < 60 * degrees, `${(most / degrees).toFixed(0)}° in one frame`);
+});
+
+test("nothing on the map moves further than reckoned between two poses", () =>
+{
+    const radius = 136;
+    const before = { x: 300, y: -200, turn: 0.4, shown: 6000 };
+    for (const change of [{ x: 330 }, { y: -260 }, { turn: 0.43 }, { shown: 6100 }, { shown: 5900 }, { x: 280, y: -150, turn: 0.35, shown: 6050 }])
+    {
+        const now = { ...before, ...change };
+        const most = mostMoved(before, now, radius);
+        let seen = 0;
+        for (let angle = 0; angle < 6.3; angle += 0.05)
+        {
+            // What was at the rim or halfway to it.
+            for (const share of [0.5, 1])
+            {
+                const [at, to] = [before, now].map(pose => fromShip([before.x + share * before.shown * Math.cos(angle), before.y + share * before.shown * Math.sin(angle)], pose).map(v => v * radius / pose.shown));
+                seen = Math.max(seen, Math.hypot(to[0] - at[0], to[1] - at[1]));
+            }
+        }
+        assert.ok(seen <= most * 1.0001 && most < 2 * seen, `${JSON.stringify(change)}: ${seen} of ${most}`);
+    }
+    assert.equal(mostMoved(before, before, radius), 0);
 });
 
 test("a place ahead of the nose is up on the map", () =>

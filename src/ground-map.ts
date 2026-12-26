@@ -6,7 +6,7 @@ import { mapOrigin } from "./hud-map.ts";
 import { overlayElement } from "./hud-overlay.ts";
 import type { Look } from "./looks.ts";
 import { askPicture, askSheet } from "./map/ask.ts";
-import { followNose, fromShip, mapReach, mapReady, mapShare, needsPicture } from "./map/ground-map.ts";
+import { followNose, fromShip, mapReach, mapReady, mapShare, mostMoved, needsPicture } from "./map/ground-map.ts";
 import { makeMapView } from "./map/map-view.ts";
 import type { GroundInk } from "./map/paint.ts";
 import type { MapSheet } from "./map/sheet.ts";
@@ -51,6 +51,8 @@ export interface GroundMapState extends GroundView
 const use = { over: 1.6, cells: 128 } as const;
 /** The largest side of a picture, in pixels; in very large windows it is a little soft instead. */
 const largestSide = 2048;
+/** The map stays as it is until something on it has moved this many device pixels or its strength has changed this much, neither of which can be seen. */
+const finest = { move: 0.5, share: 0.02 } as const;
 /** How quickly the map's reach follows the ship's height, per second. */
 const reachRate = 3;
 
@@ -76,6 +78,25 @@ function inkOf(look: Look, { terrain: { kind } }: Planet): GroundInk
     return { water, highway: colours.hud, lane: colours.hudInk, edge: colours.hudEdge, glow, bold };
 }
 
+function sameSize(a: HudSize, b: HudSize): boolean
+{
+    return a.width === b.width && a.height === b.height && a.unit === b.unit && a.ratio === b.ratio;
+}
+
+/** Whether both name the same settlements in the same order. */
+function samePlaces(a: PlacesView | null, b: PlacesView | null): boolean
+{
+    return a === b || a !== null && b !== null && a.picked.id === b.picked.id && a.others.length === b.others.length && a.others.every(({ id }, i) => id === b.others[i]?.id);
+}
+
+/** Whether a map would look the same in another view, with so many device pixels to its radius. */
+function looksSame(before: GroundView, now: GroundView, radius: number): boolean
+{
+    return before.sheet === now.sheet && samePlaces(before.places, now.places)
+        && mostMoved(before, now, radius) < finest.move && Math.abs(now.north.turn - before.north.turn) * radius < finest.move
+        && Math.abs(now.north.sure - before.north.sure) < finest.share && Math.abs(now.share - before.share) < finest.share;
+}
+
 /** Makes the map, whose ground is shown in the page's own element for it. */
 export function createGroundMap()
 {
@@ -96,9 +117,8 @@ export function createGroundMap()
     let arrived: Picture[] = [];
     let painting = false;
     let last: { view: GroundView; look: Look; size: HudSize; picture: Picture } | null = null;
-    /** What the elements' styles were last set for. */
+    /** What the disc's style was last set for. */
     let placed = "";
-    let moved = "";
 
     const paint = async (sheet: MapSheet, on: Planet): Promise<void> =>
     {
@@ -161,7 +181,8 @@ export function createGroundMap()
         {
             placed = wish;
             const [left, top] = mapOrigin(map, size);
-            const mask = soft < 1 ? `radial-gradient(closest-side, #000 ${String(soft * 100)}%, transparent)` : "none";
+            // A mask that hides nothing gives the disc a layer of its own; without one, turning the ground in the round clip costs the browser some 2 ms a frame.
+            const mask = soft < 1 ? `radial-gradient(closest-side, #000 ${String(soft * 100)}%, transparent)` : "linear-gradient(#000, #000)";
             Object.assign(disc.style, {
                 left: `${String(left * size.unit - inner)}px`, top: `${String(top * size.unit - inner)}px`, width: `${String(2 * inner)}px`, height: `${String(2 * inner)}px`,
                 transform: `scaleY(${String(tilt)})`, opacity: String(alpha), maskImage: mask,
@@ -172,14 +193,11 @@ export function createGroundMap()
         const scale = radius * size.unit * sheet.reach / shown / inner;
         const [c, s] = [scale * Math.cos(turn), scale * Math.sin(turn)];
         const [atX, atY] = [x * inner / sheet.reach, -y * inner / sheet.reach];
-        const next = `matrix(${[c, -s, s, c].map(v => v.toFixed(5)).join()},${(-c * atX - s * atY).toFixed(2)},${(s * atX - c * atY).toFixed(2)})`;
-        if (next === moved) {return;}
-        moved = next;
-        canvas.style.transform = next;
+        canvas.style.transform = `matrix(${[c, -s, s, c].map(v => v.toFixed(5)).join()},${(-c * atX - s * atY).toFixed(2)},${(s * atX - c * atY).toFixed(2)})`;
     };
 
     return {
-        /** Shows the ground below the ship's drawn pose at a height above it, `now` in milliseconds; call it in every frame that shows the map. Returns what there is to show, or null. */
+        /** Shows the ground below the ship's drawn pose at a height above it, `now` in milliseconds; call it in every frame that shows the map. Returns what there is to show, or null; the same view again while it looks the same. */
         update: (ship: Ship, height: number, places: PlacesView | null, wear: Look, size: HudSize, now: number): GroundView | null =>
         {
             const seconds = Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
@@ -199,6 +217,7 @@ export function createGroundMap()
             const share = mapShare(height);
             if (!drawn || share === 0) {return hide();}
             const view: GroundView = { ...found, share, shown, places };
+            if (last?.picture === drawn && last.look === wear && sameSize(last.size, size) && looksSame(last.view, view, wear.map.radius * sharpness)) {return last.view;}
             place(view, wear, size);
             last = { view, look: wear, size, picture: drawn };
             return view;

@@ -26,7 +26,7 @@ function fakeContext()
     const calls = [];
     const own = {
         calls, canvas: { width: 0, height: 0 }, measureText: text => ({ width: text.length * 16 }),
-        getTransform: () => ({ a: 1, e: 0, f: 0 }), createRadialGradient: () => ({ addColorStop: () => {} }),
+        createRadialGradient: () => ({ addColorStop: () => {} }),
     };
     return new Proxy(own, {
         get: (target, key) => key in target ? target[key] : (...args) => { calls.push([key, ...args]); },
@@ -186,7 +186,7 @@ test("flying straight and level draws nothing again in any look, and a climb onl
     }
 });
 
-test("the ground map shows on the full HUD only, and draws again only when it has visibly moved", () =>
+test("the ground map shows on the full HUD only, and draws again only for another view", () =>
 {
     for (const name of lookNames)
     {
@@ -195,7 +195,7 @@ test("the ground map shows on the full HUD only, and draws again only when it ha
         show({ ground });
         assert.ok(visibleIn(layer).includes("map"), name);
         layer.resetCounts();
-        show({ ground: { ...ground, x: 2, turn: 0.0005 } });
+        show({ ground, now: quiet.now + 5000 });
         assert.equal(layer.state().map.draws, 0, name);
         show({ ground: { ...ground, x: 60 } });
         assert.equal(layer.state().map.draws, 1, name);
