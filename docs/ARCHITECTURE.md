@@ -124,7 +124,15 @@ A modal `<dialog>` with real buttons, styled by `menu.css` in the colours, typef
 
 ### From Stillpine
 
-- `src/stillpine/` - trees, forest floor, water, the pause menu's shell and the HUD's pen made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
+- `src/stillpine/` - trees, forest floor, water, the pause menu's shell, the HUD's pen and the walker with its Jolt physics made for another game, kept apart from this one so they can become a library: nothing in it imports from the rest of the game. Its [README](../src/stillpine/README.md) says where each module came from and what changed.
+
+The walker and its physics are identical copies and not in the game yet:
+
+- `src/stillpine/walker.ts` - poses, what a walker needs to know about the ground, and a simple walker gliding over it.
+- `src/stillpine/gait.ts`, `src/stillpine/head.ts` - how the walking body gets going, stops and turns, and how the head rides on it.
+- `src/stillpine/character.ts` - the walker in the physics world: a capsule with a slope limit, steps up and a slide round trunks.
+- `src/stillpine/physics.ts`, `src/stillpine/solids.ts` - the Jolt world, with ground streamed in tiles, any gravity, a fixed step and rays, and the shapes it collides with.
+- `src/stillpine/jolt.ts` - fetches Jolt when called, as a chunk of its own.
 
 ### Scatter (the `scatter` feature)
 
