@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { drawEdge, outOfTheWay, overlap } from "../src/hud-callouts.ts";
+import { drawEdge, outOfTheWay, overlap, writeBeside } from "../src/hud-callouts.ts";
 import { mapOrigin } from "../src/hud-map.ts";
 import { lookNames, looks } from "../src/looks.ts";
 
@@ -105,6 +105,27 @@ test("an arrow and its lines keep off the ground map in the corner in every look
             const [x, y] = [Math.cos(turn * Math.PI / 180) * 3000, Math.sin(turn * Math.PI / 180) * 3000];
             const rect = drawEdge(listPen(name), x, y, target, s, { ...free, feet: [disc] }, "hudTarget");
             assert.ok(!overlap(rect, disc), `${name} at ${turn}°`);
+        }
+    }
+});
+
+test("lines beside a mark keep off the instruments, near the mark, and elsewhere where they were", () =>
+{
+    // The large figures with the ruler and the lines under them, about as in the rally look.
+    const instruments = [-1, 1].flatMap(side => [[324, 612, -56, 88], [326, 670, 95, 203]].map(([inner, outer, top, bottom]) =>
+        ({ left: Math.min(side * inner, side * outer) * s, right: Math.max(side * inner, side * outer) * s, top: top * s, bottom: bottom * s })));
+    for (const name of lookNames)
+    {
+        for (let x = -590; x <= 590; x += 5)
+        {
+            for (let y = -200; y <= 200; y += 20)
+            {
+                const write = taken => writeBeside(listPen(name), place, x, y, 13 * s, s, free, null, "hudTarget", taken);
+                const [rect, alone] = [write(instruments), write([])];
+                assert.ok(!instruments.some(other => overlap(rect, other)), `${name} at ${x}, ${y}`);
+                assert.ok(Math.hypot(Math.max(rect.left - x, 0, x - rect.right), Math.max(rect.top - y, 0, y - rect.bottom)) < 150 * s, `${name} at ${x}, ${y}`);
+                if (!instruments.some(other => overlap(alone, other))) {assert.deepEqual(rect, alone);}
+            }
         }
     }
 });

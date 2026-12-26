@@ -1,5 +1,5 @@
 import { radarShare } from "./hud-columns.ts";
-import { centred, centredScale, climbText, compassDepth, compassParts, drawBoost, inRows, keptPaths, leverZero, limitText, markText, radarMarks, radarPlace, radarText, readBoost, readoutParts, stillPart, sweptLever, throttleText, withMinus } from "./hud-dash.ts";
+import { centred, centredScale, climbText, compassDepth, compassParts, drawBoost, inRows, keptPaths, leverZero, limitText, markText, radarPlace, radarText, readBoost, readoutParts, stillPart, sweptLever, throttleText, withMinus } from "./hud-dash.ts";
 import type { FlightReadings } from "./hud-flight.ts";
 import type { HudDrawing, HudFrame, HudPart } from "./hud-part.ts";
 import type { GaugeView } from "./hud-status.ts";
@@ -47,8 +47,6 @@ interface VisorSide
     from: number;
     /** What the band inside it is lit between, as shares of its length, and how strongly it shows. */
     lit: (frame: HudFrame) => { from: number; to: number; alpha: number };
-    /** What stands beside the band: heights by their place on it. */
-    beside: readonly (readonly [share: number, text: string])[];
 }
 
 const middleOf = (side: Side): number => side > 0 ? 0 : Math.PI;
@@ -69,7 +67,7 @@ function bandPieces(path: CanvasPath, side: Side, first: number, last: number): 
 }
 
 /** What of a side never moves: the arc, its pointer and name, the dimmed band and the shade behind. */
-function sideBackdrop({ name, label, side, lit, beside }: VisorSide): HudPart
+function sideBackdrop({ name, label, side, lit }: VisorSide): HudPart
 {
     return {
         name: `${name}Arc`,
@@ -99,7 +97,6 @@ function sideBackdrop({ name, label, side, lit, beside }: VisorSide): HudPart
                     pen.text(label, x, y - 2, 15, "hud", { align: side < 0 ? "right" : "left" });
                     if (alpha === 0) {return;}
                     pen.line(path => { bandPieces(path, side, 0, band.segments); }, "hud", band.width, { alpha: 0.2 * alpha, cap: "butt" });
-                    for (const [share, text] of beside) {pen.text(text, ...spot(side, (2 * share - 1) * band.reach, 366), 14, "hudInk", { align: "right", alpha });}
                 },
             };
         },
@@ -200,12 +197,10 @@ function sidePart({ name, side, value: valueOf, reading: readingOf, least, from,
 const speed: VisorSide = {
     name: "speed", label: "SPD", side: -1, value: flight => flight.speed, reading: speedReading, least: 10, from: 0,
     lit: ({ flight, sweep }) => ({ from: leverZero, to: sweptLever(flight.throttle, sweep), alpha: 1 }),
-    beside: [],
 };
 const altitude: VisorSide = {
     name: "altitude", label: "ALT", side: 1, value: flight => flight.altitude, reading: distanceReading, least: 20, from: -Infinity,
     lit: ({ flight, sweep }) => ({ from: 0, to: radarPlace(flight.height) * sweep, alpha: radarShare(flight.height) }),
-    beside: radarMarks.map(mark => [radarPlace(mark), String(mark)] as const),
 };
 
 /** The visor's own ring, faint, ties its four arcs together. */
@@ -245,8 +240,8 @@ const throttlePart: HudPart = {
     },
 };
 
-/** Where the lines under the arcs begin, and their spacing. */
-const under = { x: 372, y: 182, spacing: 21 };
+/** Where the lines under the arcs begin, clear of the wingtips in the chase view, and their spacing. */
+const under = { x: 416, y: 182, spacing: 21 };
 
 /** The top and the bottom of the box of lines under an arc, counted from 0, `last` not included; those of the next lines begin below it. */
 const rowsBox = (side: Side, first: number, last: number, wide = 228): HudDrawing["box"] => sideBox(side, under.x - 4, under.x + wide, under.y + first * under.spacing - 9.5, under.y + last * under.spacing - 12);
