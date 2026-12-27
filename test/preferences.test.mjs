@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { hudModes, nextHudMode } from "../src/hud-modes.ts";
 import { loadPreferences, readPreferences, readVisit, savePreferences } from "../src/preferences.ts";
 
-const defaults = { planePitch: true, steering: "plane", hud: "full", hudSize: 100, map: true, look: "hologram", pixels: 2 };
+const defaults = { planePitch: true, steering: "plane", hud: "full", hudSize: 100, map: true, look: "hologram", pixels: "auto" };
 
 test("stored settings come back as they were", () =>
 {
@@ -21,10 +21,17 @@ test("missing or broken settings give the defaults, each on its own", () =>
 {
     for (const text of [null, "", "null", "{", "5", "[]", "\"off\"", "{}"]) {assert.deepEqual(readPreferences(text), defaults, String(text));}
     assert.deepEqual(readPreferences("{\"planePitch\":\"no\",\"steering\":7,\"hud\":\"huge\",\"pixels\":\"1.5\"}"), defaults);
-    for (const pixels of [0, -1, 0.4, 3, null, {}]) {assert.equal(readPreferences(JSON.stringify({ pixels })).pixels, 2);}
+    for (const pixels of [0, -1, 0.4, 3, null, {}]) {assert.equal(readPreferences(JSON.stringify({ pixels })).pixels, "auto");}
     for (const hudSize of [0, 79, 500, "90"]) {assert.equal(readPreferences(JSON.stringify({ hudSize })).hudSize, 100);}
     for (const look of ["", "neon", "Rally", 2, null, {}, "toString"]) {assert.equal(readPreferences(JSON.stringify({ look })).look, "hologram");}
     assert.deepEqual(readPreferences("{\"hud\":\"off\",\"pixels\":99}"), { ...defaults, hud: "off" });
+});
+
+test("the resolution is automatic unless one was chosen, also for those who never limited it", () =>
+{
+    for (const pixels of ["auto", "full", 1, 1.5]) {assert.equal(readPreferences(JSON.stringify({ pixels })).pixels, pixels);}
+    assert.equal(readPreferences("{\"pixels\":2}").pixels, "auto");
+    for (const pixels of ["auto", "full", 1, 2]) {assert.deepEqual(readVisit(`?pixels=${String(pixels)}`), { pixels });}
 });
 
 test("the address sets the HUD, its size, its look and the resolution limit, and nothing it can't read", () =>

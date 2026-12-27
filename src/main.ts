@@ -48,14 +48,14 @@ import type { LookName } from "./palette.ts";
 import { dressPage, startPause } from "./pause.ts";
 import type { PlanetStats } from "./planet.ts";
 import { groundShown, planetStats, resetPlanetStats, startPlanets, updatePlanet } from "./planet.ts";
-import type { Preferences } from "./preferences.ts";
+import type { Pixels, Preferences } from "./preferences.ts";
 import { loadPreferences, readVisit, savePreferences } from "./preferences.ts";
 import { startPromptList } from "./prompt-list.ts";
 import type { Approach, PromptId } from "./prompts.ts";
 import { createPrompts } from "./prompts.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
 import type { Backend, PictureSize } from "./renderer.ts";
-import { camera, canvas, depthReversed, finishFrame, pixelLimit, prepareFrame, scene, setPictureSize, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
+import { camera, canvas, depthReversed, finishFrame, paceResolution, prepareFrame, resolution, scene, setPictureSize, setResolution, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import type { ScatterStats } from "./scatter/scatter.ts";
 import { scatterStats, setScatter, startScatter, updateScatter } from "./scatter/scatter.ts";
@@ -202,8 +202,8 @@ interface CheckHandle {
     hudState: () => ReturnType<typeof hudState>;
     /** Starts hudState's numbers afresh. */
     resetHudState: () => void;
-    /** Limits the picture to a number of device pixels per CSS pixel, 2 at most, without remembering it. */
-    setPixelLimit: (limit: number) => void;
+    /** Sets the picture's resolution, without remembering it: a number of device pixels per CSS pixel, 2 at most, "full" or "auto". */
+    setResolution: (pixels: Pixels) => void;
     /** Every ship design's name, the player's first. */
     shipDesigns: readonly ShipDesignName[];
     /** Flies the ship of a design. */
@@ -684,7 +684,7 @@ setHud(visit.hud ?? preferences.hud);
 setHudScale((visit.hudSize ?? preferences.hudSize) / 100);
 setGroundMap(preferences.map);
 const backend = await startRenderer();
-setPixelLimit(visit.pixels ?? preferences.pixels);
+setResolution(visit.pixels ?? preferences.pixels);
 startScatter(backend);
 startPlanets(backend);
 const debug = document.querySelector<HTMLElement>("#debug");
@@ -729,9 +729,9 @@ const pause = startPause(canvas, createSettingsPanel({
         remember({ map });
     }),
     sun: shown(sunAngleNow, setSunAngle),
-    pixels: shown(pixelLimit, pixels =>
+    pixels: shown(resolution, pixels =>
     {
-        setPixelLimit(pixels);
+        setResolution(pixels);
         remember({ pixels });
     }),
 }), menuMap.entry);
@@ -785,6 +785,7 @@ function writeDebug(): void
         `Gravity   ${onOff(settings.gravity)} · air ${onOff(settings.air)}`,
         `Gamepad   ${gamepadName() ?? "none"}`,
         `Backend   ${backendName}${depthReversed() ? "" : " · standard depth"}`,
+        `Picture   ${String(canvas.width)} × ${String(canvas.height)} · ${String(resolution())}`,
         `Sun       ${sunAngleNow().toFixed(0)}° from overhead at Home's pole${atmosphereShown() ? "" : " · no air"}${cloudsShown() ? "" : " · no clouds"}`,
         `Terrain   ${String(terrain.patches)} patches · ${(terrain.triangles / 1000).toFixed(0)}k triangles`,
     ].join("\n");
@@ -893,6 +894,7 @@ function frame(now: number): void
     }
     // A background tab can hand back seconds at once; motion shouldn't leap.
     const dt = Math.min((now - (last ?? now)) / 1000, 0.1);
+    paceResolution(last === null ? null : now - last);
     last = now;
     advanceClock(dt);
     accumulator += dt;
@@ -1067,7 +1069,7 @@ window.farfall = {
     setLook: wearLook,
     hudState,
     resetHudState,
-    setPixelLimit,
+    setResolution,
     shipDesigns: shipDesignNames,
     setShipDesign,
     cloudPose,
