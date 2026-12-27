@@ -56,9 +56,32 @@ export function setLens({ fov, near }: Lens): void
 const maxPixelRatio = 2;
 let limit: number = maxPixelRatio;
 
+/** The picture's size in CSS pixels. */
+export interface PictureSize {
+    width: number;
+    height: number;
+}
+
+let fixedSize: PictureSize | null = null;
+
+/** Gives the picture a size of its own, at one device pixel per CSS pixel, or lets it fill the window again with null; wipes the canvas. For the checks. */
+export function setPictureSize(size: PictureSize | null): void
+{
+    fixedSize = size;
+    canvas.style.width = size ? `${String(size.width)}px` : "";
+    canvas.style.height = size ? `${String(size.height)}px` : "";
+    resize();
+}
+
+function pictureSize(): PictureSize
+{
+    return fixedSize ?? { width: innerWidth, height: innerHeight };
+}
+
 /** How many device pixels the frame has per CSS pixel. */
 export function framePixelRatio(): number
 {
+    if (fixedSize) {return 1;}
     return Math.min(devicePixelRatio, limit);
 }
 
@@ -78,8 +101,9 @@ export function setPixelLimit(next: number): void
 function resize(): void
 {
     renderer.setPixelRatio(framePixelRatio());
-    renderer.setSize(innerWidth, innerHeight, false);
-    camera.aspect = innerWidth / innerHeight;
+    const { width, height } = pictureSize();
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
 }
 
@@ -118,10 +142,10 @@ export function viewBearing(position: Vector3): { x: number; y: number; ahead: b
     return { x: inView.x, y: inView.y, ahead: true };
 }
 
-/** How far from the window's centre a direction is seen, in CSS pixels per unit of the tangent of its angle from the view's. */
+/** How far from the picture's centre a direction is seen, in CSS pixels per unit of the tangent of its angle from the view's. */
 export function focalLength(): number
 {
-    return innerHeight / 2 / Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
+    return pictureSize().height / 2 / Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
 }
 
 const viewProjection = new Matrix4();

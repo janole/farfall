@@ -37,53 +37,61 @@ and the WebGL 2 picker draws exactly the objects its rings call for, and works l
 ground with everything inside the fence, clear of roads and the pad, and are the same
 from near and far, stored settings that are old, missing or broken fall back to the defaults, in every look of the HUD a part is redrawn only when what it shows has changed and stays in its box, the boxes keep clear of each other and the typeface has every character, labels at the window's edge make way for each other and for the key prompts, those beside a mark for the instruments, each key prompt shows when it helps and names the key that does it, the arc of a climb or landing shows on the way to and from space but not on flights between towns, places lie on a map sheet at their true distance and direction, at the poles too, a new sheet moves nothing on the map, the ground map on the HUD repaints its picture only when it is visibly stretched, stays as it is until something on it has visibly moved, keeps its way up while the nose is straight up or down and its names while it turns, the map in the pause menu is there only near ground, names places without touching and shows its old picture until the new one is there, shores are at the water's level and roads and pads where the settlements have them, a walker keeps to streamed ground across its tiles, falls with the world's gravity and stops at trunks, steep slopes and where it may not stand, a walk over a planet stands on the ground that is drawn, goes on without a jump when its frame moves and stops at the water and at the ship, and the modules in `src/stillpine/` import nothing from the game, and Jolt only when asked to load it.
 
-**No headless browser locally.** The checks below open the built game in
-a headless browser, which has no GPU: it draws on the CPU, takes every core for
-minutes and makes the machine unusable. They refuse to start anywhere but on
-GitHub's runners. Don't work around that, and don't start a headless browser of
-your own, with Playwright or otherwise.
+**No headless browser locally.** A headless browser has no GPU: it draws on
+the CPU, takes every core for minutes and makes the machine unusable.
+`boot:check` needs one, so it refuses to start anywhere but on GitHub's
+runners. Don't work around that, and don't start a headless browser of your
+own, with Playwright or otherwise.
 
 Check in a real browser instead: `pnpm run build && pnpm run preview`, on the
 real GPU, with the `window.farfall` hooks. Close the page when done, as a page
-left open goes on drawing. When a change touches what one of the checks covers,
-look at that by hand, scaled to the change, and say in the PR what you looked at.
+left open goes on drawing.
 
-- `boot:check` runs in CI on every push and pull request. Don't wait for it; if it goes
-  red after a merge, fix it in a follow-up straight away.
-- `descent:check`, `travel:check` and `clouds:check` are paused: they take too long for a
-  hosted runner as well.
+`boot:check` runs in CI on every push and pull request. Don't wait for it; if it
+goes red after a merge, fix it in a follow-up straight away. It covers startup,
+the renderer setup, the page, the pause menu, the key prompts and the build. It
+opens the built page, served locally with every other request blocked, on the
+default backend and on the forced WebGL 2 fallback. It also checks that the
+pause menu stops the ship and the scene clock and keeps its keys to itself, and
+that the key prompts show at the start and go once used.
 
-What each covers:
+**The checks in the page** (`src/checks/`) fly and look at the built game in the
+browser it is open in. Load the page afresh for each backend, on WebGPU and with
+`?renderer=webgl`, and in the console or through a browser tool:
 
-- `boot:check` - when a change touches startup, the renderer setup, the page,
-  the pause menu, the key prompts or the build. It opens the built page, served locally with every other
-  request blocked, on the default backend and on the forced WebGL 2 fallback. It also
-  checks that the pause menu stops the ship and the scene clock and keeps its keys to itself,
-  and that the key prompts show at the start and go once used.
-- `descent:check` - when a change touches the flight model, the planet, its
+```js
+await farfall.checks.start("descent"); // or "travel" or "clouds"; returns once it runs
+farfall.checks.state();                // ask again until status is no longer "running"
+farfall.checks.stop();
+```
+
+`state()` gives `passed`, `failed` with the reasons, or `stopped`, and a report of
+what was measured; put it in the PR. Each takes from a quarter of a minute to
+about a minute on a quiet machine and is given up after three. The picture is 960 × 540 meanwhile,
+whatever the window. All of them fail on a page error. Nothing is drawn
+afterwards until `farfall.hold(false)`. Only one runs at a time on a machine:
+the preview and dev servers hand out the turn (`tools/check-turn.mjs`), and
+`start` refuses while another worktree's check has it.
+
+- `descent` - when a change touches the flight model, the planet, its
   worker, the camera or the `window.farfall` hooks. It flies from 2,000 km
-  down to 50 m on WebGL 2 and fails on page errors, a state that is not a
-  number, a hole in the ground, patches or triangles over the budget, or a
-  ground point ahead of the resting ship moving more than half a pixel. It
-  takes a few minutes.
-- `travel:check` - when a change touches the speed limit, the reference
-  body, several planets at once, or the same as `descent:check`. It flies
-  from 50 m above the home planet to 50 m above the desert planet and back
-  on WebGL 2, fails as `descent:check` does (jitter measured at each end)
-  and when the reference body doesn't hand over exactly once per leg, and
-  prints each leg's time.
-- `clouds:check` - when a change touches the clouds or the sky; it poses each fixed cloud view
-  (`window.farfall.cloudPose`) on WebGL 2 at the start sun and at sunset,
-  saves screenshots of the picture and every cloud debug view to `--out
-  <dir>` (default a new tmp folder; never commit them), and prints per view
-  the frame time with clouds on and off (only indicative in software) and
-  the jump where the volume fades into the painted far clouds (30 to 50 km), the sky/ground alpha difference along
-  silhouettes, the deck's luminance spread from `tops` and the ghosting
-  while flying through `descent` and while hovering at `under`, `tops` and
-  `ground` as the clouds move: frame to frame, and the last moving frame
-  against the settled picture. Every picture is taken after the clouds'
-  history has settled. It fails only on page errors and takes
-  about a quarter of an hour.
+  down to 50 m and fails on a state that is not a number, a hole in the ground,
+  patches that never arrive, patches or triangles over the budget, or a
+  ground point ahead of the resting ship moving more than half a pixel.
+- `travel` - when a change touches the speed limit, the reference
+  body, several planets at once, or the same as `descent`. It flies
+  from 50 m above the home planet to 50 m above the desert planet and back,
+  fails as `descent` does and when the reference body doesn't hand over
+  exactly once per leg, and reports each leg's time.
+- `clouds` - when a change touches the clouds or the sky. It poses each fixed
+  cloud view at the start sun and at sunset and reports the frame time with
+  clouds on and off, the jump where the volume fades into the painted far
+  clouds, the sky/ground alpha difference along silhouettes, the deck's
+  luminance spread and the ghosting while flying and hovering. The measures
+  have no limits: compare them with `main`'s. It fails when a view's ground
+  never finishes loading. For pictures, pose a view with
+  `farfall.cloudPose(name, { sun })`, pick a debug view with
+  `farfall.setCloudDebug(mode)`, draw about 16 times and take a screenshot.
 
 CI runs `pnpm run qa:ci`, which is `qa` plus `boot:check` (the qa build is reused).
 
@@ -95,7 +103,7 @@ Farfall is one browser game in a single root package, not a workspace:
 
 - `src/` - strict TypeScript modules.
 - `index.html`, `style.css` - the source page; it only runs through Vite.
-- `tools/` - Node scripts for the checks, run against the built game.
+- `tools/` - Node scripts: the boot check run against the built game, the size report, the checks' turn.
 - `test/` - Node tests of the pure modules, part of the gate.
 
 ## Ground Rules
@@ -131,7 +139,7 @@ Farfall is one browser game in a single root package, not a workspace:
   device pixels per CSS pixel, or at the player's own lower limit.
 - Only `src/renderer.ts` talks to the GPU and owns the camera's projection.
 - Modules share nothing through globals; `window.farfall` exists only for
-  the checks in `tools/`.
+  the checks in `tools/` and `src/checks/`.
 
 ## Working Agreement
 
