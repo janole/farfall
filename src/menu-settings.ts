@@ -4,7 +4,8 @@ import type { HudMode } from "./hud-modes.ts";
 import { hudModes, readHudMode } from "./hud-modes.ts";
 import { defaultLook, lookNames, looks, readLook } from "./looks.ts";
 import type { LookName } from "./palette.ts";
-import { hudSizeRange, limitedPixels, pixelsRange } from "./preferences.ts";
+import type { Pixels } from "./preferences.ts";
+import { hudSizeRange } from "./preferences.ts";
 import type { Row } from "./stillpine/menu-rows.ts";
 import { button, choiceRow, element, sliderRow, switchRow } from "./stillpine/menu-rows.ts";
 import type { ViewMode } from "./view.ts";
@@ -33,13 +34,14 @@ export interface GameSettings {
     map: Setting<boolean>;
     /** The sun's angle from overhead at the home planet's north pole, in degrees. */
     sun: Setting<number>;
-    /** The most device pixels the picture is drawn with per CSS pixel. */
-    pixels: Setting<number>;
+    pixels: Setting<Pixels>;
 }
 
 const always = (): boolean => true;
-/** Whether the screen has more pixels than the limit lets through. */
-const limitShows = (): boolean => devicePixelRatio > limitedPixels;
+/** The resolutions offered, by the option's name; the numbers are device pixels per CSS pixel. */
+const resolutions = { auto: "auto", full: "full", medium: 1.5, low: 1 } as const satisfies Record<string, Pixels>;
+type ResolutionName = keyof typeof resolutions;
+const resolutionNames = Object.keys(resolutions) as ResolutionName[];
 
 function note(text: string): HTMLElement
 {
@@ -49,7 +51,6 @@ function note(text: string): HTMLElement
 /** Builds the page; `refresh` shows the values again after the game or a key changed them. */
 export function createSettingsPanel({ planePitch, steering, view, look, hud, hudSize, map, sun, pixels }: GameSettings): { panel: HTMLElement; refresh: () => void }
 {
-    const limitNote = note("");
     const pages: Record<string, (Row | HTMLElement)[]> = {
         Flying: [
             choiceRow({
@@ -88,13 +89,13 @@ export function createSettingsPanel({ planePitch, steering, view, look, hud, hud
         Picture: [
             sliderRow({ name: "sun", title: "Sun's angle", min: 0, max: 355, step: 5, text: value => `${value.toFixed(0)}°`, ...sun, picture: always }),
             note("At Home's north pole: 0° noon, 90° sunset, 180° midnight."),
-            switchRow({
-                name: "pixels", title: "Limit resolution",
-                get: () => pixels.get() < pixelsRange.max,
-                set: on => { pixels.set(on ? limitedPixels : pixelsRange.max); },
-                picture: limitShows,
+            choiceRow({
+                name: "pixels", title: "Resolution", options: resolutionNames.map(name => [name, name.charAt(0).toUpperCase() + name.slice(1)] as const),
+                get: () => resolutionNames.find(name => resolutions[name] === pixels.get()) ?? "",
+                set: value => { pixels.set(resolutions[value as ResolutionName]); },
+                picture: always,
             }),
-            limitNote,
+            note("Auto keeps the game smooth: slow frames lower the picture's resolution. The HUD stays sharp."),
         ],
     };
 
@@ -136,9 +137,6 @@ export function createSettingsPanel({ planePitch, steering, view, look, hud, hud
     const refresh = (): void =>
     {
         for (const row of rows) {row.refresh();}
-        limitNote.textContent = limitShows()
-            ? "A softer picture, but faster. The HUD stays sharp."
-            : "Changes nothing here: this screen has few enough pixels.";
     };
     const panel = element("div", "settings", [element("header", "", [element("h2", "", ["Settings"])]), tabs, ...sheets.map(({ sheet }) => sheet)]);
     return { panel, refresh };

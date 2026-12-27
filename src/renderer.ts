@@ -2,7 +2,10 @@ import { Fn, outputStruct, property } from "three/tsl";
 import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, Object3D } from "three/webgpu";
 import { Color, DepthTexture, FloatType, Group, HalfFloatType, Matrix4, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
+import type { FullPicture } from "./auto-resolution.ts";
+import { createAutoResolution } from "./auto-resolution.ts";
 import { color } from "./palette.ts";
+import type { Pixels } from "./preferences.ts";
 
 // The one place that talks to the GPU. three.js's WebGPURenderer draws with WebGPU where the
 // browser has it and falls back to WebGL 2 where it doesn't; `?renderer=webgl` forces the
@@ -54,7 +57,7 @@ export function setLens({ fov, near }: Lens): void
 
 // Above two device pixels per CSS pixel the extra fill cost buys nothing visible.
 const maxPixelRatio = 2;
-let limit: number = maxPixelRatio;
+let chosen: Pixels = "auto";
 
 /** The picture's size in CSS pixels. */
 export interface PictureSize {
@@ -78,28 +81,45 @@ function pictureSize(): PictureSize
     return fixedSize ?? { width: innerWidth, height: innerHeight };
 }
 
+function fullPicture(): FullPicture
+{
+    return { width: innerWidth, height: innerHeight, ratio: Math.min(devicePixelRatio, maxPixelRatio) };
+}
+
+const auto = createAutoResolution(fullPicture());
+
 /** How many device pixels the frame has per CSS pixel. */
 export function framePixelRatio(): number
 {
     if (fixedSize) {return 1;}
-    return Math.min(devicePixelRatio, limit);
+    if (chosen === "auto") {return auto.ratio();}
+    return Math.min(devicePixelRatio, chosen === "full" ? maxPixelRatio : chosen, maxPixelRatio);
 }
 
-/** The most device pixels per CSS pixel the frame may have. */
-export function pixelLimit(): number
+/** The picture's resolution as it was set. */
+export function resolution(): Pixels
 {
-    return limit;
+    return chosen;
 }
 
-/** Limits the frame's device pixels per CSS pixel, up to two; wipes the canvas, so draw a frame after it. */
-export function setPixelLimit(next: number): void
+/** Sets the picture's resolution; wipes the canvas, so draw a frame after it. */
+export function setResolution(next: Pixels): void
 {
-    limit = Math.min(next, maxPixelRatio);
+    chosen = next;
+    auto.rest();
     resize();
+}
+
+/** Tells the resolution set to "auto" how long the last frame took, in milliseconds, or null after a break. To be called before a frame is drawn, as it may wipe the canvas. */
+export function paceResolution(ms: number | null): void
+{
+    if (ms === null || fixedSize || chosen !== "auto") {auto.rest();}
+    else if (auto.frame(ms)) {resize();}
 }
 
 function resize(): void
 {
+    auto.fit(fullPicture());
     renderer.setPixelRatio(framePixelRatio());
     const { width, height } = pictureSize();
     renderer.setSize(width, height, false);

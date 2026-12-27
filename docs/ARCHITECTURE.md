@@ -12,6 +12,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
 - `src/system.ts` - the sun and the bodies (home, moon, desert, and with the `outerWorlds` feature an ice, a volcanic and an ocean world and a ringed gas giant with two moons), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
+- `src/auto-resolution.ts` - finds the resolution the machine keeps up with from the time between frames; shared with Stillpine. Runs in Node.
 - `src/warm-up.ts` - compiles the shaders of what comes into view in flight in the background, one at a time and what is in view first, and says when each can be drawn: the grounds, their stand-in and their cross-fades, everything scattered, the works, the traffic's hulls, the gas giant and the ash.
 - `src/palette.ts` - every colour under a role name.
 - `src/next-task.ts` - gives way to the page's other tasks, at full speed in a background tab too.
@@ -25,7 +26,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions; on foot the same keys and mouse walk and look.
-- `src/preferences.ts` - pitch, steering, the HUD's mode, size, look and map and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
+- `src/preferences.ts` - pitch, steering, the HUD's mode, size, look and map and the resolution, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
 - `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it, the menu lists it and the key prompts take their caps from it.
 - `src/view.ts` - the chase and cockpit camera.
 
