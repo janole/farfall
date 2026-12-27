@@ -12,6 +12,8 @@ const tau = Math.PI * 2;
 const up = new Vector3(0, 1, 0);
 /** How much of a spray's own side its leaves' normals keep, against the crown's. */
 const ownSide = 0.7;
+/** A spray is a square of its own. */
+const sprayCorners = 4;
 
 /** How finely a tree is built: everything, without the fine forks, or a post and its leaves for shadows. */
 export type TreeDetail = "near" | "mid" | "far";
@@ -122,7 +124,7 @@ class Surface
     {
         const [position, normal] = [g.getAttribute("position"), g.getAttribute("normal")];
         const [low, high] = [new Vector3().setScalar(Infinity), new Vector3().setScalar(-Infinity)];
-        const [p, own] = [new Vector3(), new Vector3()];
+        const [p, own, corner] = [new Vector3(), new Vector3(), new Vector3()];
         const leaves = this.leaves.flatMap((leaf, i) => leaf ? [i] : []);
         for (const i of leaves)
         {
@@ -132,14 +134,25 @@ class Surface
         }
         const middle = low.clone().add(high).multiplyScalar(0.5);
         const half = high.clone().sub(low).multiplyScalar(0.5);
-        for (const i of leaves)
+        const outwards = (from: Vector3): Vector3 =>
         {
-            p.fromBufferAttribute(position, i).sub(middle).divide(half).divide(half).normalize();
-            p.y += 0.25;
-            p.normalize();
+            from.sub(middle).divide(half).divide(half).normalize();
+            from.y += 0.25;
+            return from.normalize();
+        };
+        let side = 0;
+        for (const [n, i] of leaves.entries())
+        {
             own.fromBufferAttribute(normal, i);
-            // A spray has two sides; the outer one counts.
-            p.addScaledVector(own, own.dot(p) < 0 ? -ownSide : ownSide).normalize();
+            if (n % sprayCorners === 0)
+            {
+                // A spray has two sides; the outer one counts, for the whole of it.
+                p.setScalar(0);
+                for (let c = 0; c < sprayCorners; c++) {p.add(corner.fromBufferAttribute(position, i + c));}
+                side = own.dot(outwards(p.divideScalar(sprayCorners))) < 0 ? -ownSide : ownSide;
+            }
+            outwards(p.fromBufferAttribute(position, i));
+            p.addScaledVector(own, side).normalize();
             normal.setXYZ(i, p.x, p.y, p.z);
         }
     }

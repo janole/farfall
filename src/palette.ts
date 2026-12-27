@@ -26,7 +26,7 @@ const roles = {
     tundra: 0x7b785c,
     pineLeaves: 0x4b633b,
     spruceLeaves: 0x324c36,
-    birchLeaves: 0x677c42,
+    birchLeaves: 0x5d7344,
     oakLeaves: 0x49673a,
     acaciaLeaves: 0x707d44,
     grassBlades: 0x6b9443,

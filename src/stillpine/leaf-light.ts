@@ -7,7 +7,7 @@ import { MeshLambertNodeMaterial, PhongLightingModel } from "three/webgpu";
 // lights the crown's rim and gaps and leaves the inside dark. From Stillpine; see README.md.
 
 /** Light a leaf passes through to its far side is yellower than what it reflects. */
-const passed = [1.3, 1.15, 0.45] as const;
+const passed = [1.18, 1.1, 0.6] as const;
 
 /** How a leaf passes light on, per pixel. */
 export interface Leaf {

@@ -1,4 +1,4 @@
-import { attribute, Discard, dot, float, Fn, mix, normalGeometry, normalize, positionGeometry, positionWorld, property, smoothstep, varying, vec2, vec3 } from "three/tsl";
+import { attribute, Discard, dot, float, Fn, mix, normalGeometry, normalize, positionGeometry, positionWorld, property, smoothstep, varying, vec2 } from "three/tsl";
 import type { BufferGeometry, Node } from "three/webgpu";
 import { DoubleSide, MeshBasicNodeMaterial } from "three/webgpu";
 
@@ -112,14 +112,15 @@ export function makePlantLook({ layer, shapes, wind, transmission, texels, flat 
         const out = blown(centre, turned(turn, offset));
         const [where, share, width, spin] = [varying(at), varying(radii), varying(focal.mul(2).div(radii)), varying(turn)];
         // Trees that far take no shadows from each other; the lower they are lit, the more would stand in the way.
-        const open = flat ? sunlit : sunlit.mul(mix(1, smoothstep(-0.7, 0.5, dot(offset, vec3(0, 1, 0))), smoothstep(1, 0.1, dot(upwards, toSun)).mul(0.7).add(0.3)));
-        const [shade, white, sunned] = [varying(tint), varying(frost), varying(open)];
+        const [height, blocked] = [varying(offset.y), varying(smoothstep(1, 0.1, dot(upwards, toSun)).mul(0.4).add(0.4))];
+        const open = (): Float => flat ? varying(sunlit) : varying(sunlit).mul(mix(1, smoothstep(-0.7, 0.7, height), blocked));
+        const [shade, white] = [varying(tint), varying(frost)];
         const material = leafy(() =>
         {
             const seen = readCard(atlas, where, width);
             Discard(seen.cover.lessThan(cutout));
             keepRing("card", rings, share);
-            return finish(seen, turned(spin, seen.normal), shade, white, sunned);
+            return finish(seen, turned(spin, seen.normal), shade, white, open());
         });
         const place = centre.add(out.mul(radius));
         // Drawn nearer by a radius and smaller to match, so the ground in front doesn't hide its lower half.

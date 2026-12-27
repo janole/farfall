@@ -139,7 +139,7 @@ export function makeWorksMaterial(): MeshStandardNodeMaterial
         glow.addAssign(base.mul(skyFill).mul(daylight));
         glow.addAssign(base.mul(lamplight).mul(night).mul(dead.oneMinus()).mul(low.mul(0.5).add(exp(height.max(0).div(-40)).mul(0.07))).mul(stains.mul(0.6).add(0.9)));
 
-        surfaceNormal.assign(sunless(normal, sunUp));
+        surfaceNormal.assign(sunless(normal, sunUp).normalize());
         surfaceGlow.assign(glow);
         surfaceRough.assign(rough.clamp(0.05, 1));
         surfaceMetal.assign(metal);

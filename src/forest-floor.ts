@@ -33,7 +33,7 @@ export function openLight(normal: Vec3): Vec3
 /** The shade of leaves by their tint, 0 dark and cool to 1 light and warm. */
 export function leafShade(tint: Float): Vec3
 {
-    return vec3(tint.mul(0.5).add(0.72), tint.mul(0.36).add(0.77), tint.mul(-0.1).add(0.88));
+    return vec3(tint.mul(0.46).add(0.71), tint.mul(0.36).add(0.77), tint.mul(-0.08).add(0.93));
 }
 
 /** How directly a pixel at a place in the scene is seen against the sun, 0 to 1: leaves there let more of its light through to the eye. */
