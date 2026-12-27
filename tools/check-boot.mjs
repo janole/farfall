@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { launchBrowser } from "./launch-browser.mjs";
 import { serveDist } from "./serve-dist.mjs";
 
 // Opens the built game, served locally with every other request blocked, and fails on page
@@ -13,7 +13,7 @@ const viewport = { width: 960, height: 540 };
 const server = await serveDist();
 const gamePage = server.origin + "/index.html";
 // Software WebGL, so the check also runs on machines without a GPU, such as CI.
-const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+const browser = await launchBrowser();
 try {
     const context = await browser.newContext({ viewport });
     await context.route(url => url.origin !== server.origin, route => route.abort());
@@ -87,7 +87,10 @@ try {
     await pause();
     const forced = await open("?renderer=webgl");
     if (forced.backend !== "webgl") throw new Error(`?renderer=webgl opened on "${forced.backend}".`);
-    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, the key prompts come and go, the menu pauses, no page errors`);
+    // The passes over the scene are features: without them the scene alone must still reach the canvas.
+    await open("?renderer=webgl&features=-clouds");
+    await open("?renderer=webgl&features=-clouds,-bloom");
+    console.log(`boot: ok, ${first.width} × ${first.height}, ${first.backend} by default with ${first.colours} colours, forced webgl with ${forced.colours} colours, it starts without clouds and bloom, the key prompts come and go, the menu pauses, no page errors`);
 } finally {
     await browser.close();
     await server.close();

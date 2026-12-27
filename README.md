@@ -67,11 +67,11 @@ It runs in a desktop browser and everything in it but its typefaces is made in c
 
 The sources are strict TypeScript modules under `src/`, built with [Vite](https://vite.dev). There is no game engine: [three.js](https://threejs.org) is the renderer, drawing with WebGPU where the browser has it and WebGL 2 where it doesn't. Add `?renderer=webgl` to the page's address to force WebGL 2, `?hud=full`, `minimal` or `off` to start with that HUD, `?hudsize=90` for its size in percent (80 to 110), `?look=hologram`, `blend`, `rally` or `green` for the look of the HUD and the menu, and `?pixels=1.5` to draw at most that many pixels per CSS pixel (0.5 to 2); none of these four is remembered.
 
-- Node 22 or newer and [pnpm](https://pnpm.io) (pinned in `package.json`; `corepack enable` picks it up). Run `pnpm install` once, then `pnpm exec playwright install chromium` for the browser checks.
+- Node 22 or newer and [pnpm](https://pnpm.io) (pinned in `package.json`; `corepack enable` picks it up). Run `pnpm install` once.
 - `pnpm run dev` starts a local dev server.
 - `pnpm run build` writes the playable game to `dist/` as a static site with relative paths, and `pnpm run preview` serves it. `dist/` is not committed.
 - `pnpm run ok` runs what a change must pass: build, a report of the gzipped size of `dist/`, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
-- `pnpm run boot:check` serves the built page locally, with every other request blocked, in headless Chromium and fails on page errors or a blank canvas; `pnpm run descent:check` flies the built game from orbit to the ground there and fails on holes, patches over budget or jitter; `pnpm run travel:check` flies from planet to planet and back and prints the leg times. CI runs only the boot check, since the flights take far longer than its time limit on a hosted runner; run the others by hand.
+- `pnpm run boot:check` opens the built page in headless Chromium and fails on page errors or a blank canvas. It draws on the CPU and takes every core, so it runs in CI and refuses to start elsewhere. The flight and cloud checks run in the built page itself, on your GPU: `await farfall.checks.start("descent")` in the console (or `"travel"`, `"clouds"`), then `farfall.checks.state()` for how it goes.
 - `.github/workflows/pages.yml` builds the game and publishes it to GitHub Pages on every push to `main`.
 
 `AGENTS.md` holds the rules for changes.

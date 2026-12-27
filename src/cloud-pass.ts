@@ -1,18 +1,18 @@
 import { abs, clamp, float, floor, Fn, fract, If, luminance, max, min, mix, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from "three/tsl";
-import type { Node, RenderTarget, Texture } from "three/webgpu";
-import { HalfFloatType, Matrix3, Matrix4, NodeMaterial, QuadMesh, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
+import type { Node, QuadMesh, RenderTarget, Texture } from "three/webgpu";
+import { HalfFloatType, Matrix3, Matrix4, RenderTarget as Target, Vector2, Vector3 } from "three/webgpu";
 
-import { makeBloom } from "./bloom.ts";
-import type { CloudDebug } from "./clouds.ts";
-import { cloudBody, cloudDrift, cloudProbe, cloudsBlown, mostSteps, weatherMap, weatherPicture } from "./clouds.ts";
+import type { CloudAir, CloudDebug, CloudLayer, CloudPasses } from "./cloud-layer.ts";
+import type { CloudProbe, CloudSight } from "./clouds.ts";
+import { cloudBody, cloudDrift, cloudFloor, cloudProbe, cloudsAlong, cloudsBlown, cloudShadow, cloudSpan, farClouds, mostSteps, setCloudBody, updateClouds, weatherMap, weatherPicture } from "./clouds.ts";
 import { eye } from "./origin.ts";
-import { camera, canvas, depthReversed, drawQuad, makeSceneTarget, makeScreenOutput, renderInto, twoOutputs } from "./renderer.ts";
-import { cloudDebugShown, cloudsDrawn, cloudsSeen, cloudStretch, farCloudsSeen, skyReach } from "./sky.ts";
+import { camera, depthReversed, drawQuad, screenQuad, twoOutputs } from "./renderer.ts";
 import type { Planet } from "./system.ts";
 import { home, relative } from "./system.ts";
 
-// The frame with clouds in it. The clouds are not part of the scene: the scene is drawn into a
-// target of its own, and three screen passes lay the clouds over it. Before them one face of the
+// The game's clouds behind the seam of src/cloud-layer.ts (`volumeClouds`), and their passes. The
+// clouds are not part of the scene: the scene is drawn into a target of its own (src/frame.ts), and
+// three screen passes lay the clouds over it. Before them one face of the
 // clouds' weather map (src/clouds.ts) is redrawn, as the wind moves the weather.
 //
 // - March: a target a quarter of the canvas each way. Each of its pixels stands for a 2x2 block of
@@ -92,7 +92,7 @@ function textureOf(target: RenderTarget, index: number): Texture
     return found;
 }
 
-// The scene's target is made with the passes; until then its textures stand in for themselves.
+// The scene's target comes with the passes; until then the march's textures stand in for its own.
 const sceneColour = texture(textureOf(marchTarget, 0));
 const sceneDepth = texture(textureOf(marchTarget, 0));
 const marchColour = texture(textureOf(marchTarget, 0));
@@ -111,26 +111,46 @@ function rayAt(at: Vec2): { direction: Vec3; slant: Float }
     return { direction: viewToScene.mul(inView.div(slant)), slant };
 }
 
+/** The clouds along a ray from the camera up to tMax (radii) and what they look like through the air in front of them; jitter (0-1) places the march's steps. */
+function cloudsSeen({ eye: from, sun, sunlight, seen }: CloudAir, direction: Vec3, tMax: Float, jitter: Float, probe: CloudProbe): { cloud: CloudSight; seen: Vec3 }
+{
+    const cloud = cloudsAlong(from, direction, tMax, sun, sunlight, jitter, probe);
+    return { cloud, seen: seen(direction, cloud.depth, cloud.light, cloud.alpha) };
+}
+
+/** The painted far clouds on a ray from the camera up to tMax (radii), as seen through the air in front of them: their light premultiplied by their alpha, and the alpha. */
+function farCloudsSeen({ eye: from, sun, sunlight, seen }: CloudAir, direction: Vec3, tMax: Float): Vec4
+{
+    const cloud = farClouds(from, direction, tMax, sun, sunlight);
+    const result = vec4(0).toVar();
+    // The air's tables are read only where there is cloud to see through it.
+    If(cloud.alpha.greaterThan(0.002), () =>
+    {
+        result.assign(vec4(seen(direction, cloud.depth, cloud.light, cloud.alpha), cloud.alpha));
+    });
+    return result;
+}
+
 /** How far the scene is along a ray, in radii, from its depth-buffer value; never beyond the planet's sphere. */
-function reachOf(depth: Float, direction: Vec3, slant: Float): Float
+function reachOf(air: CloudAir, depth: Float, direction: Vec3, slant: Float): Float
 {
     const along = depthToDistance.x.div(max(depth.mul(depthToDistance.y).add(depthToDistance.z), 1e-30));
-    return min(along.mul(slant).div(home.radius), skyReach(direction));
+    return min(along.mul(slant).div(home.radius), air.reach(direction));
 }
 
 /** The share of a ray's stretch through the cloud layer that the scene leaves open: 0 with the scene in front of the layer, 1 behind it. */
-function openOf(direction: Vec3, tMax: Float): Float
+function openOf(air: CloudAir, direction: Vec3, tMax: Float): Float
 {
-    const { start, end, any } = cloudStretch(direction);
+    const { start, end, any } = cloudSpan(air.eye, direction);
     return any.select(clamp(tMax.sub(start).div(max(end.sub(start), 1e-9)), 0, 1), 1);
 }
 
 /** The history pixel a march pixel marches this frame, and the scene's farthest depth-buffer value under it. */
-const marchRay = (): { pixel: Vec2; direction: Vec3; tMax: Float } =>
+const marchRay = (air: CloudAir): { pixel: Vec2; direction: Vec3; tMax: Float } =>
 {
     const pixel = floor(uv().mul(marchSize)).mul(2).add(marchOffset);
     const { direction, slant } = rayAt(pixel.add(0.5).add(rayShift).mul(2).div(fullSize));
-    return { pixel, direction, tMax: reachOf(farDepth(pixel), direction, slant) };
+    return { pixel, direction, tMax: reachOf(air, farDepth(pixel), direction, slant) };
 };
 
 /** The farthest of the scene's four depth-buffer values under a history pixel. */
@@ -145,32 +165,32 @@ function farDepth(pixel: Vec2): Float
  * The march: colour is the clouds as seen through the air in front, premultiplied, and their alpha;
  * aux is their mean distance in km, the open share of the layer, 0, and what a debug view counts.
  */
-function march(mode: CloudDebug): Node
+function march(air: CloudAir, mode: CloudDebug): Node
 {
     return twoOutputs(side =>
     {
-        const { pixel, direction, tMax } = marchRay();
+        const { pixel, direction, tMax } = marchRay(air);
         const shifted = pixel.add(jitterShift.mul(5.588_238));
         const jitter = fract(fract(shifted.x.mul(0.067_110_56).add(shifted.y.mul(0.005_837_15))).mul(52.982_918_9));
-        const { cloud, seen } = cloudsSeen(direction, tMax, jitter, cloudProbe(mode));
+        const { cloud, seen } = cloudsSeen(air, direction, tMax, jitter, cloudProbe(mode));
         // Where there is no cloud to measure, the middle of the layer's stretch stands in for reprojecting.
-        const { start, end, any } = cloudStretch(direction);
+        const { start, end, any } = cloudSpan(air.eye, direction);
         const empty = any.select(min(start.add(end).mul(0.5), tMax), farthest / toKm);
         const distance = min(cloud.alpha.greaterThan(0.002).select(cloud.depth, empty).mul(toKm), farthest);
         const counted = mode === "steps" ? (cloud.steps ?? float(0)).div(mostSteps) : float(0);
-        side.assign(vec4(distance, openOf(direction, tMax), 0, counted));
+        side.assign(vec4(distance, openOf(air, direction, tMax), 0, counted));
         return vec4(mode === "lighting" ? cloud.light : seen, cloud.alpha);
     });
 }
 
 /** The history: this frame's marched pixels, and for the others last frame's history where their clouds were. */
-const resolve = (): Node => twoOutputs(side =>
+const resolve = (air: CloudAir): Node => twoOutputs(side =>
 {
     const pixel = floor(uv().mul(historySize));
     const block = floor(pixel.mul(0.5));
     const marched = abs(pixel.sub(block.mul(2)).sub(marchOffset)).dot(vec2(1)).lessThan(0.5);
     const { direction, slant } = rayAt(pixel.mul(2).add(1).div(fullSize));
-    const open = openOf(direction, reachOf(farDepth(pixel), direction, slant));
+    const open = openOf(air, direction, reachOf(air, farDepth(pixel), direction, slant));
 
     // The marched pixels round this one: their range for clamping, and a blend of those with the
     // scene as far in front as here, for when there is no history.
@@ -288,17 +308,17 @@ function cloudsAt(here: Vec2, open: Float): { colour: Vec4; aux: Vec4 }
  * - history: the history's weight in green and what it lacks in red (all red after a reset), the
  *   clouds' alpha in blue.
  */
-function composite(mode: CloudDebug): Node
+function composite(air: CloudAir, mode: CloudDebug): Node
 {
     return Fn(() =>
     {
         const here = uv();
         const depth = sceneDepth.sample(here).r;
         const { direction, slant } = rayAt(here);
-        const tMax = reachOf(depth, direction, slant);
-        const { colour: near, aux } = cloudsAt(here, openOf(direction, tMax));
+        const tMax = reachOf(air, depth, direction, slant);
+        const { colour: near, aux } = cloudsAt(here, openOf(air, direction, tMax));
         // The painted far clouds lie behind the marched ones, and are left out where those hide them.
-        const far = farCloudsSeen(direction, near.a.greaterThan(0.98).select(0, tMax)).toVar();
+        const far = farCloudsSeen(air, direction, near.a.greaterThan(0.98).select(0, tMax)).toVar();
         const cloud = vec4(far.rgb.mul(float(1).sub(near.a)).add(near.rgb), float(1).sub(float(1).sub(near.a).mul(float(1).sub(far.a)))).toVar();
         const scene = sceneColour.sample(here);
         const picture = scene.rgb.mul(float(1).sub(cloud.a)).add(cloud.rgb);
@@ -321,51 +341,6 @@ function composite(mode: CloudDebug): Node
     })();
 }
 
-// A debug view marches and composites with shaders of its own, built when first shown, so the
-// normal ones are untouched.
-const marches = new Map<CloudDebug, NodeMaterial>();
-const composites = new Map<CloudDebug, Node>();
-
-function marchMaterial(mode: CloudDebug): NodeMaterial
-{
-    // Only these change the march; every other view shows the normal one differently.
-    const key = mode === "steps" || mode === "lighting" || mode === "nodither" ? mode : "off";
-    let material = marches.get(key);
-    if (!material)
-    {
-        material = new NodeMaterial();
-        material.fragmentNode = march(key);
-        marches.set(key, material);
-    }
-    return material;
-}
-
-function compositeNode(mode: CloudDebug): Node
-{
-    let node = composites.get(mode);
-    if (!node)
-    {
-        node = composite(mode);
-        composites.set(mode, node);
-    }
-    return node;
-}
-
-// Built at the first frame: the shaders depend on what the started renderer can do.
-function makePasses(): { sceneTarget: RenderTarget; weatherQuad: QuadMesh; marchQuad: QuadMesh; resolveQuad: QuadMesh; bloom: ReturnType<typeof makeBloom> }
-{
-    const sceneTarget = makeSceneTarget();
-    sceneColour.value = sceneTarget.texture;
-    if (sceneTarget.depthTexture) {sceneDepth.value = sceneTarget.depthTexture;}
-    const resolveMaterial = new NodeMaterial();
-    resolveMaterial.fragmentNode = resolve();
-    const weatherMaterial = new NodeMaterial();
-    weatherMaterial.fragmentNode = weatherPicture;
-    return { sceneTarget, weatherQuad: new QuadMesh(weatherMaterial), marchQuad: new QuadMesh(marchMaterial("off")), resolveQuad: new QuadMesh(resolveMaterial), bloom: makeBloom(sceneTarget, compositeNode("off")) };
-}
-
-let passes: ReturnType<typeof makePasses> | null = null;
-
 /** The face of the weather map drawn last, and how far the wind had blown when the whole map was last right, in metres. */
 let weatherFace = 0;
 let weatherBlown = Number.NaN;
@@ -383,7 +358,7 @@ function drawWeather(quad: QuadMesh): void
     weatherBody = drawQuad(quad, weatherMap, !whole) ? cloudBody() : null;
     weatherBlown = blown;
 }
-let debugScreen: ReturnType<typeof makeScreenOutput> | undefined;
+
 let shown: CloudDebug = "off";
 let frame = 0;
 /** Whether last frame left a history this one can read. */
@@ -406,22 +381,15 @@ function halton(index: number, base: number): number
     return result;
 }
 
-/** Makes the next frame start the clouds' history afresh; call when the view jumps. */
-export function resetCloudHistory(): void
-{
-    haveHistory = false;
-}
-
 function resize(sceneTarget: RenderTarget): void
 {
-    const [width, height] = [Math.max(canvas.width, 1), Math.max(canvas.height, 1)];
+    const { width, height } = sceneTarget;
     if (fullSize.value.x === width && fullSize.value.y === height) {return;}
     const half = [Math.ceil(width / 2), Math.ceil(height / 2)] as const;
     const quarter = [Math.ceil(half[0] / 2), Math.ceil(half[1] / 2)] as const;
     fullSize.value.set(width, height);
     historySize.value.set(...half);
     marchSize.value.set(...quarter);
-    sceneTarget.setSize(width, height);
     marchTarget.setSize(...quarter);
     for (const history of histories) {history.setSize(...half);}
     haveHistory = false;
@@ -439,31 +407,9 @@ function jumped(): boolean
     return moved > 0.25 * (toLayer + 500) || forward.dot(previousForward) < largestTurn;
 }
 
-/** Draws the scene, optional clouds and bloom, skipping bloom for cloud diagnostics. */
-export function drawFrame(): void
+// Sets the passes' uniforms for the frame's camera and picks the history to read and the one to write, which it returns.
+function pose(): RenderTarget
 {
-    passes ??= makePasses();
-    const { sceneTarget, weatherQuad, marchQuad, resolveQuad, bloom } = passes;
-    resize(sceneTarget);
-    if (!cloudsDrawn())
-    {
-        haveHistory = false;
-        renderInto(sceneTarget);
-        bloom(false);
-        return;
-    }
-    const mode = cloudDebugShown();
-    if (mode !== shown)
-    {
-        shown = mode;
-        marchQuad.material = marchMaterial(mode);
-        if (mode !== "off")
-        {
-            if (debugScreen) {debugScreen.show(compositeNode(mode));}
-            else {debugScreen = makeScreenOutput(compositeNode(mode));}
-        }
-        haveHistory = false;
-    }
     rotation.makeRotationFromQuaternion(camera.quaternion);
     forward.set(0, 0, -1).applyMatrix4(rotation);
     if (haveHistory && jumped()) {haveHistory = false;}
@@ -488,18 +434,74 @@ export function drawFrame(): void
     const blown = cloudsBlown() - previousBlown;
     eyeMove.value.set(eye.x - previousEye.x - cloudDrift[0] * blown, eye.y - previousEye.y - cloudDrift[1] * blown, eye.z - previousEye.z - cloudDrift[2] * blown);
     historyOn.value = haveHistory ? 1 : 0;
+    return write;
+}
 
-    drawWeather(weatherQuad);
-    renderInto(sceneTarget);
-    drawQuad(marchQuad, marchTarget);
-    haveHistory = drawQuad(resolveQuad, write);
-    if (mode === "off") {bloom(true);}
-    else {debugScreen?.render();}
-
+// Keeps what the next frame's history needs to know of this one.
+function remember(): void
+{
     clip.multiplyMatrices(camera.projectionMatrix, rotation.invert());
     previousClip.value.copy(clip);
     Object.assign(previousEye, eye);
     previousBlown = cloudsBlown();
     previousForward.copy(forward);
     frame++;
+}
+
+function makePasses(air: CloudAir, scene: RenderTarget): CloudPasses
+{
+    sceneColour.value = scene.texture;
+    if (scene.depthTexture) {sceneDepth.value = scene.depthTexture;}
+
+    // A debug view marches and composites with shaders of its own, built when first shown, so the
+    // normal ones are untouched.
+    const marches = new Map<CloudDebug, QuadMesh>();
+    const pictures = new Map<CloudDebug, Node>();
+    const marchQuad = (view: CloudDebug): QuadMesh =>
+    {
+        // Only these change the march; every other view shows the normal one differently.
+        const key = view === "steps" || view === "lighting" || view === "nodither" ? view : "off";
+        const quad = marches.get(key) ?? screenQuad(march(air, key));
+        marches.set(key, quad);
+        return quad;
+    };
+    const resolveQuad = screenQuad(resolve(air));
+    const weatherQuad = screenQuad(weatherPicture);
+    let write: RenderTarget = histories[0];
+
+    return {
+        before: view =>
+        {
+            resize(scene);
+            if (view !== shown) {haveHistory = false;}
+            shown = view;
+            write = pose();
+            drawWeather(weatherQuad);
+        },
+        after: () =>
+        {
+            drawQuad(marchQuad(shown), marchTarget);
+            haveHistory = drawQuad(resolveQuad, write);
+            remember();
+        },
+        picture: view =>
+        {
+            const node = pictures.get(view) ?? composite(air, view);
+            pictures.set(view, node);
+            return node;
+        },
+    };
+}
+
+/** The clouds of src/clouds.ts, a marched volume near the camera and a painting far off, laid over the scene by the passes here. */
+export function volumeClouds(air: CloudAir): CloudLayer
+{
+    return {
+        floor: cloudFloor,
+        shadow: point => cloudShadow(point, air.sun),
+        show: setCloudBody,
+        update: updateClouds,
+        reset: () => { haveHistory = false; },
+        passes: scene => makePasses(air, scene),
+    };
 }

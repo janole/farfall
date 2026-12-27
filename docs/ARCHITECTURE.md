@@ -12,8 +12,10 @@ Grouped by feature, so each feature's modules sit together.
 - `src/origin.ts` - the camera's world position and the one mapping from world positions to scene positions.
 - `src/system.ts` - the sun and the bodies (home, moon, desert, and with the `outerWorlds` feature an ice, a volcanic and an ocean world and a ringed gas giant with two moons), each a world position, a radius and its parameters, including how its air scatters light; ground heights in the world frame and the choice of reference body.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
+- `src/auto-resolution.ts` - finds the resolution the machine keeps up with from the time between frames; shared with Stillpine. Runs in Node.
 - `src/warm-up.ts` - compiles the shaders of what comes into view in flight in the background, one at a time and what is in view first, and says when each can be drawn: the grounds, their stand-in and their cross-fades, everything scattered, the works, the traffic's hulls, the gas giant and the ash.
 - `src/palette.ts` - every colour under a role name.
+- `src/next-task.ts` - gives way to the page's other tasks, at full speed in a background tab too.
 - `src/ask-worker.ts` - the main thread's end of a worker that answers questions, for the settlements' names and the maps.
 - `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons; workers that read a switch get the parameter as their name.
 
@@ -24,7 +26,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/drive.ts` - the cruise and combat drives, the `combatDrive` feature: top speed, per-axis thrusters (main engines strongest, fading to even thrust in thick air) and the boost meter with its cooldown. No three.js, so it runs in Node.
 - `src/speed.ts` - the speed limit and thrust by height above the ground, steepening far out so the trip between planets takes about two minutes, and the time to fly to a target at that limit. No three.js, so it runs in Node.
 - `src/controls.ts` - keyboard, mouse (pointer lock) and gamepad onto one set of flight axes, plus one-shot actions; on foot the same keys and mouse walk and look.
-- `src/preferences.ts` - pitch, steering, the HUD's mode, size, look and map and the resolution limit, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
+- `src/preferences.ts` - pitch, steering, the HUD's mode, size, look and map and the resolution, remembered in the browser; `?hud=`, `?hudsize=`, `?look=` and `?pixels=` override four of them for one visit. Runs in Node.
 - `src/key-table.ts` - every key and gamepad button in one table: `src/controls.ts` takes its actions from it, the menu lists it and the key prompts take their caps from it.
 - `src/view.ts` - the chase and cockpit camera.
 
@@ -266,24 +268,39 @@ Works are sites of their own kinds (plant, mine, geothermal) in a last grid of t
 ### Air and sky
 
 - `src/air.ts` - the light in one body's air as lookup tables, drawn by screen quads: the sunlight that reaches a height and the light scattered more than once, redrawn when the body changes, and what the camera sees through the air by direction and distance, redrawn every frame; and the reads of them.
-- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air: the sky shell and the haze every lit object gets through the scene's fog node, with the clouds' shadow in it, and the clouds of one view ray, marched or painted, as seen through the air in front of them; all read `src/air.ts`.
+- `src/sky.ts` - the sun's light and disc, from where the sun is, and the atmosphere of the nearest body with air: the sky shell and the haze every lit object gets through the scene's fog node, with the clouds' shadow in it; all read `src/air.ts`. It makes the clouds, gives them the sun and the air to be seen through, and keeps them up to date.
 
 - `src/shadows.ts` - the sun's shadows within 650 m of the camera (the `groundShadows` feature): three cascades of shadow maps, moved by whole texels of the world, that only casters on a layer of their own are drawn into.
 
 ### Clouds
 
+The `clouds` feature. The game reaches them only through `src/cloud-layer.ts`; the next three modules are the one implementation behind it.
+
+- `src/cloud-layer.ts` - the seam: what the clouds give the game (their shadow, their passes over the scene, their lowest height), what the sky gives them, and the one place that chooses the implementation, or none.
 - `src/clouds.ts` - the clouds of the home planet and the ocean world, whichever the camera is at, in TSL: weather from the noise, drifting with the wind, drawn into a map of the planet (cover and each column's base and top, by kind: sheets, heaps, towers); within 30 km a volume 2.3 to 8 km up carved by the shape and detail noise, marched along a view ray and lit by the sun through the cloud, the sky and the ground, lifted clear of high ground near the camera; beyond, fading in by 50 km and out to any distance, a painting on one sphere 3.6 km up (`farClouds`): the map read as coarsely as a pixel is wide plus finer octaves of the weather's noise that fade out before they are finer than a pixel, with made-up light (white where thick, clear where thin, shaded where the map's tops rise towards the sun, warm near the terminator); sunset tints and the clouds' shadow on the ground.
-- `src/cloud-noise.ts` - the clouds' noise, baked in code at load: the weather's four channels, a Perlin-Worley shape and a Worley detail volume.
-- `src/cloud-pass.ts` - the frame with clouds: the scene drawn into a target, the clouds marched at a quarter of the canvas each way up to the scene's depth, one pixel of each 2x2 block of a half-size history per frame, the rest reprojected from last frame, and the composite over the scene, which also paints the far clouds under them for every pixel of the canvas, with no history; and the cloud debug views, each a shader of its own built when first shown.
+- `src/cloud-noise.ts` - the clouds' noise, baked in code when first asked for: the weather's four channels, a Perlin-Worley shape and a Worley detail volume.
+- `src/cloud-pass.ts` - the implementation of the seam and its screen passes: the clouds marched at a quarter of the canvas each way up to the scene's depth, one pixel of each 2x2 block of a half-size history per frame, the rest reprojected from last frame, and the composite over the scene, which also paints the far clouds under them for every pixel of the canvas, with no history; and the cloud debug views, each a shader of its own built when first shown.
 - `src/cloud-poses.ts` - the fixed views of the home planet's clouds the checks and look comparisons use, from 30,000 km out down to 60 m: a spot, height, heading and pitch each, and the sun angle for its sunset.
 
-### Bloom
+### Frame and bloom
 
-- `src/bloom.ts` - soft halos from bright scene light transmitted through the clouds, blurred at five scales and added before display conversion.
+- `src/frame.ts` - one frame on the screen: the scene drawn into a target, the clouds' passes over it, bloom, the display's colours.
+- `src/bloom.ts` - the `bloom` feature: soft halos from bright scene light transmitted through the clouds, blurred at five scales and added before display conversion.
+
+### Checks in the page
+
+Fetched when `window.farfall.checks` is first asked for one, so a normal start neither loads nor runs them. They reach the game only through `window.farfall` and import nothing but types from it, or the build would split the game's script in two.
+
+- `src/checks/check.ts` - starts, watches and ends a check: it holds the frame loop, fixes the picture's size, catches page errors, keeps the time limit and holds the state and report to ask for.
+- `src/checks/turn.ts` - one check at a time on a machine, by asking the local server that `tools/check-turn.mjs` extends.
+- `src/checks/flying.ts` - what the flying checks share: every frame looked at for holes and the budget, waiting for the ground, watching a ground point from the resting ship.
+- `src/checks/descent.ts`, `src/checks/travel.ts` - the way down to the home planet, and the trip to the desert planet and back.
+- `src/checks/clouds.ts` - the measures of every fixed cloud view.
+- `src/checks/picture.ts` - reads the canvas back and measures the picture.
 
 ## Frame
 
-Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, each followed by a step of the fight (shots, hits, collisions, weapons), interpolate the ship's pose between the last two steps, place the camera from that pose (on foot the ship rests, no step of the flight model runs, and the walker moves and places the camera instead), place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, place the ash columns, draw what the fight left behind since the last frame, set how the gas giant is seen and lit, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite (`src/cloud-pass.ts`). Bloom follows with or without clouds. The HUD stays on its own canvas above the result.
+Each animation frame, unless the menu is open: advance the clock, apply the actions and read the controls, step the lock's guidance and the flight model in fixed 1/60 s steps at each step's own scene time, each followed by a step of the fight (shots, hits, collisions, weapons), interpolate the ship's pose between the last two steps, place the camera from that pose (on foot the ship rests, no step of the flight model runs, and the walker moves and places the camera instead), place traffic, find the settlements to name, make the delivery if the ship has come to rest on a pad, draw the HUD, move the dust and place the planet beacons, refine every planet's quadtrees, request and choose the patches to draw, ask for the scatter tiles still missing and pick the objects to draw and to cast shadows, ask for the settlement lights and the charts of roads and streets still missing, set the pads' lights, ask for the sites the debug dots show if they are on, place the ash columns, draw what the fight left behind since the last frame, set how the gas giant is seen and lit, update the sky's uniforms for the camera and redraw the air's view table (`src/air.ts`), place every body relative to the camera, draw: the shadow maps if anything near casts into them, where the sky has clouds one face of their weather map, then the scene, the cloud march, its history and the composite. Bloom follows with or without clouds (`src/frame.ts`). The HUD stays on its own canvas above the result.
 
 ## Invariants
 
@@ -303,7 +320,7 @@ Each animation frame, unless the menu is open: advance the clock, apply the acti
 - The first picture's shaders are compiled before it is drawn: `prepareFrame` in `src/renderer.ts` runs a frame that draws nothing and compiles what it would have drawn, while the page says that the game is starting. `window.farfall` is set after that. What asks `ready` with a need of "first" is compiled before the first picture too, everything else after it.
 - Until a planet's own ground shaders are compiled, its patches are drawn with `plainGround` in `src/ground.ts`, one small material for all planets. It reads the patches' own attributes, so a change of what those hold has to be made there too.
 - On WebGL `ready` can't keep every hitch away: some drivers finish a program only when it is first drawn, over half a second for a ground's. So there a planet has one ground program, the fading one, and keeps the stand-in until it is about a dozen pixels wide (`startPlanets` in `src/planet.ts`). More large programs mean more such hitches.
-- The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`resetCloudHistory`), turns more than 25 degrees in a frame or moves too far for it.
+- The clouds are no part of the scene: one screen pass draws them over it, for sky and ground alike, cut by the scene's depth. Their history follows the camera by its world move since the last frame, subtracted in 64 bits, and starts afresh whenever the view jumps (`CloudLayer.reset`), turns more than 25 degrees in a frame or moves too far for it.
 - The clouds' weather map is six cube faces side by side in one target, written and read with the same mapping, so it is the same on both backends; a face keeps the others' pixels when it is redrawn (`drawQuad` with `keep`). The map has mipmaps for the painting of far clouds, read no coarser than level 2, where a face's margin still keeps its neighbours out. The march trusts the map: it steps over clear air by less than half the way to the nearest column the map shows, so a column's top must not rise faster than about 1.5 m per metre.
 - A scattered object depends only on the planet's seed, its layer, its size class and its spot in the lattice, never on what is loaded or on the level of the ground under it, and stands on `groundHeight`'s ground. Patches and tiles share one worker, with at most four tiles waiting in it, so the ground never waits behind a long row of them.
 - Rings go by distance over radius, so objects of all sizes change over at the same size on screen. Both pickers must make the same choice, and neighbouring rings use the same dissolve with opposite signs, so a pixel shows exactly one of them.

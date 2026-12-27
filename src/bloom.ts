@@ -1,17 +1,10 @@
 import { max, smoothstep, texture, uniform, uv, vec2, vec4 } from "three/tsl";
-import type { Node } from "three/webgpu";
-import { HalfFloatType, NodeMaterial, QuadMesh, RenderTarget, Vector2 } from "three/webgpu";
+import type { Node, TextureNode } from "three/webgpu";
+import { HalfFloatType, RenderTarget, Vector2 } from "three/webgpu";
 
-import { drawQuad, makeScreenOutput } from "./renderer.ts";
+import { drawQuad, screenQuad } from "./renderer.ts";
 
 const strength = 0.2;
-
-function quad(colour: Node): QuadMesh
-{
-    const material = new NodeMaterial();
-    material.fragmentNode = colour;
-    return new QuadMesh(material);
-}
 
 function target(): RenderTarget
 {
@@ -27,7 +20,7 @@ function blur(source: RenderTarget, detail?: RenderTarget)
     const sample = (x: number, y: number) => input.sample(uv().add(step.mul(vec2(x, y)))).rgb;
     const spread = sample(-1, -1).add(sample(1, -1)).add(sample(-1, 1)).add(sample(1, 1)).mul(0.25);
     const colour = detail ? spread.mul(0.72).add(texture(detail.texture, uv()).rgb.mul(0.28)) : spread;
-    const pass = quad(vec4(colour, 1));
+    const pass = screenQuad(vec4(colour, 1));
     const result = target();
     const draw = (): void =>
     {
@@ -39,12 +32,15 @@ function blur(source: RenderTarget, detail?: RenderTarget)
     return { result, draw };
 }
 
-/** Adds soft halos to the linear picture before display conversion. The composite carries cloud transmission in alpha. */
-export function makeBloom(scene: RenderTarget, composite: Node): (clouds: boolean) => void
+/** Soft halos to add to the linear picture before display conversion, and what draws them. */
+export interface Bloom {
+    glow: Node<"vec3">;
+    draw: () => void;
+}
+
+/** Makes the halos of a scene's bright light. The picture is the scene with its clouds, which carries the light they let through in alpha. */
+export function makeBloom(scene: RenderTarget, picture: TextureNode): Bloom
 {
-    const compositePass = quad(composite);
-    const cloudy = target();
-    const picture = texture(cloudy.texture, uv());
     // Peak channel keeps saturated navigation lights. Only scene light that made it
     // through the clouds can bloom, even where the clouds themselves exceed white.
     const source = texture(scene.texture, uv()).rgb;
@@ -54,7 +50,7 @@ export function makeBloom(scene: RenderTarget, composite: Node): (clouds: boolea
     const hue = source.div(peak.max(1));
     const energy = hue.mul(hue).mul(peak.min(6)).mul(weight);
     const bright = target();
-    const extract = quad(vec4(energy, 1));
+    const extract = screenQuad(vec4(energy, 1));
 
     const passes: ReturnType<typeof blur>[] = [];
     const levels = [];
@@ -72,20 +68,12 @@ export function makeBloom(scene: RenderTarget, composite: Node): (clouds: boolea
         passes.push(up);
         current = up.result;
     }
-    const glow = texture(current.texture, uv()).rgb.mul(strength);
-    const screen = makeScreenOutput(vec4(picture.rgb.add(glow), 1));
 
-    return clouds =>
+    const draw = (): void =>
     {
-        if (clouds)
-        {
-            cloudy.setSize(scene.width, scene.height);
-            drawQuad(compositePass, cloudy);
-        }
-        picture.value = clouds ? cloudy.texture : scene.texture;
         bright.setSize(Math.ceil(scene.width / 2), Math.ceil(scene.height / 2));
         drawQuad(extract, bright);
         for (const pass of passes) {pass.draw();}
-        screen.render();
     };
+    return { glow: texture(current.texture, uv()).rgb.mul(strength), draw };
 }

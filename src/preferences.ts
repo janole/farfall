@@ -21,14 +21,14 @@ export interface Preferences {
     map: boolean;
     /** The look the HUD and the menu wear. */
     look: LookName;
-    /** The most device pixels the picture is drawn with per CSS pixel. */
-    pixels: number;
+    pixels: Pixels;
 }
 
-/** The limits on resolution that can be set; the highest is the game's own, so it limits nothing further. */
+/** The picture's resolution: the most device pixels per CSS pixel, all there are, or what the machine keeps up with. */
+export type Pixels = "auto" | "full" | number;
+
+/** The limits on resolution that can be set. */
 export const pixelsRange = { min: 0.5, max: 2 } as const;
-/** The limit the menu's switch sets. */
-export const limitedPixels = 1.5;
 
 /** The sizes the HUD can be set to, in percent; any larger and the scanner meets the flight's state above it. */
 export const hudSizeRange = { min: 80, max: 110 } as const;
@@ -40,6 +40,11 @@ const storageKey = "farfall.controls";
 function within(value: unknown, { min, max }: { min: number; max: number }): number | undefined
 {
     return typeof value === "number" && value >= min && value <= max ? value : undefined;
+}
+
+function readPixels(value: unknown): Pixels | undefined
+{
+    return value === "auto" || value === "full" ? value : within(value, pixelsRange);
 }
 
 /** The settings in a stored text, with the defaults for whatever is missing or broken. */
@@ -55,7 +60,8 @@ export function readPreferences(text: string | null): Preferences
         hudSize: within(stored.hudSize, hudSizeRange) ?? defaultHudSize,
         map: stored.map !== false,
         look: readLook(stored.look) ?? defaultLook,
-        pixels: within(stored.pixels, pixelsRange) ?? pixelsRange.max,
+        // Before there was "auto", 2 was stored for everyone who had set no limit.
+        pixels: stored.pixels === pixelsRange.max ? "auto" : readPixels(stored.pixels) ?? "auto",
     };
 }
 
@@ -66,7 +72,8 @@ export function readVisit(search: string): Partial<Pick<Preferences, "hud" | "hu
     const hud = readHudMode(query.get("hud"));
     const hudSize = within(Number(query.get("hudsize")), hudSizeRange);
     const look = readLook(query.get("look"));
-    const pixels = within(Number(query.get("pixels")), pixelsRange);
+    const asked = query.get("pixels");
+    const pixels = readPixels(asked) ?? readPixels(Number(asked));
     return { ...hud && { hud }, ...hudSize && { hudSize }, ...look && { look }, ...pixels && { pixels } };
 }
 

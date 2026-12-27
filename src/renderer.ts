@@ -1,8 +1,11 @@
 import { Fn, outputStruct, property } from "three/tsl";
-import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, NodeMaterial, Object3D, QuadMesh } from "three/webgpu";
-import { Color, DepthTexture, FloatType, Group, HalfFloatType, Matrix4, PerspectiveCamera, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
+import type { BufferAttribute, Camera, ComputeNode, Frustum, Material, Mesh, Node, Object3D } from "three/webgpu";
+import { Color, DepthTexture, FloatType, Group, HalfFloatType, Matrix4, NodeMaterial, PerspectiveCamera, QuadMesh, RenderPipeline, RenderTarget, Scene, Vector3, WebGPURenderer } from "three/webgpu";
 
+import type { FullPicture } from "./auto-resolution.ts";
+import { createAutoResolution } from "./auto-resolution.ts";
 import { color } from "./palette.ts";
+import type { Pixels } from "./preferences.ts";
 
 // The one place that talks to the GPU. three.js's WebGPURenderer draws with WebGPU where the
 // browser has it and falls back to WebGL 2 where it doesn't; `?renderer=webgl` forces the
@@ -54,32 +57,73 @@ export function setLens({ fov, near }: Lens): void
 
 // Above two device pixels per CSS pixel the extra fill cost buys nothing visible.
 const maxPixelRatio = 2;
-let limit: number = maxPixelRatio;
+let chosen: Pixels = "auto";
+
+/** The picture's size in CSS pixels. */
+export interface PictureSize {
+    width: number;
+    height: number;
+}
+
+let fixedSize: PictureSize | null = null;
+
+/** Gives the picture a size of its own, at one device pixel per CSS pixel, or lets it fill the window again with null; wipes the canvas. For the checks. */
+export function setPictureSize(size: PictureSize | null): void
+{
+    fixedSize = size;
+    canvas.style.width = size ? `${String(size.width)}px` : "";
+    canvas.style.height = size ? `${String(size.height)}px` : "";
+    resize();
+}
+
+function pictureSize(): PictureSize
+{
+    return fixedSize ?? { width: innerWidth, height: innerHeight };
+}
+
+function fullPicture(): FullPicture
+{
+    return { width: innerWidth, height: innerHeight, ratio: Math.min(devicePixelRatio, maxPixelRatio) };
+}
+
+const auto = createAutoResolution(fullPicture());
 
 /** How many device pixels the frame has per CSS pixel. */
 export function framePixelRatio(): number
 {
-    return Math.min(devicePixelRatio, limit);
+    if (fixedSize) {return 1;}
+    if (chosen === "auto") {return auto.ratio();}
+    return Math.min(devicePixelRatio, chosen === "full" ? maxPixelRatio : chosen, maxPixelRatio);
 }
 
-/** The most device pixels per CSS pixel the frame may have. */
-export function pixelLimit(): number
+/** The picture's resolution as it was set. */
+export function resolution(): Pixels
 {
-    return limit;
+    return chosen;
 }
 
-/** Limits the frame's device pixels per CSS pixel, up to two; wipes the canvas, so draw a frame after it. */
-export function setPixelLimit(next: number): void
+/** Sets the picture's resolution; wipes the canvas, so draw a frame after it. */
+export function setResolution(next: Pixels): void
 {
-    limit = Math.min(next, maxPixelRatio);
+    chosen = next;
+    auto.rest();
     resize();
+}
+
+/** Tells the resolution set to "auto" how long the last frame took, in milliseconds, or null after a break. To be called before a frame is drawn, as it may wipe the canvas. */
+export function paceResolution(ms: number | null): void
+{
+    if (ms === null || fixedSize || chosen !== "auto") {auto.rest();}
+    else if (auto.frame(ms)) {resize();}
 }
 
 function resize(): void
 {
+    auto.fit(fullPicture());
     renderer.setPixelRatio(framePixelRatio());
-    renderer.setSize(innerWidth, innerHeight, false);
-    camera.aspect = innerWidth / innerHeight;
+    const { width, height } = pictureSize();
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
 }
 
@@ -118,10 +162,10 @@ export function viewBearing(position: Vector3): { x: number; y: number; ahead: b
     return { x: inView.x, y: inView.y, ahead: true };
 }
 
-/** How far from the window's centre a direction is seen, in CSS pixels per unit of the tangent of its angle from the view's. */
+/** How far from the picture's centre a direction is seen, in CSS pixels per unit of the tangent of its angle from the view's. */
 export function focalLength(): number
 {
-    return innerHeight / 2 / Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
+    return pictureSize().height / 2 / Math.tan(camera.getEffectiveFOV() * Math.PI / 360);
 }
 
 const viewProjection = new Matrix4();
@@ -282,6 +326,14 @@ export function runCompute(kernel: ComputeNode, items: number): void
 export function readBuffer(buffer: BufferAttribute): Promise<ArrayBuffer>
 {
     return renderer.getArrayBufferAsync(buffer);
+}
+
+/** A screen-filling quad that a colour node, or a struct of several, is drawn with. */
+export function screenQuad(colour: Node): QuadMesh
+{
+    const material = new NodeMaterial();
+    material.fragmentNode = colour;
+    return new QuadMesh(material);
 }
 
 /** Draws a screen-filling quad into a target; with `keep`, what the target's scissor leaves out stays as it was. False if the frame is only being prepared. */
