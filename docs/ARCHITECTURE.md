@@ -14,6 +14,7 @@ Grouped by feature, so each feature's modules sit together.
 - `src/renderer.ts` - the GPU backend, the scene, the camera and its projection, and drawing the scene or a screen pass into a target.
 - `src/warm-up.ts` - compiles the shaders of what comes into view in flight in the background, one at a time and what is in view first, and says when each can be drawn: the grounds, their stand-in and their cross-fades, everything scattered, the works, the traffic's hulls, the gas giant and the ash.
 - `src/palette.ts` - every colour under a role name.
+- `src/next-task.ts` - gives way to the page's other tasks, at full speed in a background tab too.
 - `src/ask-worker.ts` - the main thread's end of a worker that answers questions, for the settlements' names and the maps.
 - `src/features.ts` - one on/off switch per feature, overridden by the page's `features` parameter (`?features=-livelyFollow`) for comparisons; workers that read a switch get the parameter as their name.
 
@@ -284,6 +285,17 @@ The `clouds` feature. The game reaches them only through `src/cloud-layer.ts`; t
 
 - `src/frame.ts` - one frame on the screen: the scene drawn into a target, the clouds' passes over it, bloom, the display's colours.
 - `src/bloom.ts` - the `bloom` feature: soft halos from bright scene light transmitted through the clouds, blurred at five scales and added before display conversion.
+
+### Checks in the page
+
+Fetched when `window.farfall.checks` is first asked for one, so a normal start neither loads nor runs them. They reach the game only through `window.farfall` and import nothing but types from it, or the build would split the game's script in two.
+
+- `src/checks/check.ts` - starts, watches and ends a check: it holds the frame loop, fixes the picture's size, catches page errors, keeps the time limit and holds the state and report to ask for.
+- `src/checks/turn.ts` - one check at a time on a machine, by asking the local server that `tools/check-turn.mjs` extends.
+- `src/checks/flying.ts` - what the flying checks share: every frame looked at for holes and the budget, waiting for the ground, watching a ground point from the resting ship.
+- `src/checks/descent.ts`, `src/checks/travel.ts` - the way down to the home planet, and the trip to the desert planet and back.
+- `src/checks/clouds.ts` - the measures of every fixed cloud view.
+- `src/checks/picture.ts` - reads the canvas back and measures the picture.
 
 ## Frame
 

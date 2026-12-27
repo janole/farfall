@@ -3,11 +3,13 @@ import "./scenery.ts";
 import { MathUtils, Matrix4, Quaternion, Vector3 } from "three/webgpu";
 
 import { updateAsh } from "./ash.ts";
+import type * as Checks from "./checks/check.ts";
+import type { CheckName, CheckState } from "./checks/check.ts";
 import type { SceneClock } from "./clock.ts";
 import { advanceClock, clock, setClock } from "./clock.ts";
 import type { CloudDebug } from "./cloud-layer.ts";
 import type { CloudPoseName, CloudSun } from "./cloud-poses.ts";
-import { cloudClock, cloudPoseFrame, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
+import { cloudClock, cloudPoseFrame, cloudPoses, cloudSunAngle, cloudSunElevation } from "./cloud-poses.ts";
 import type { WeaponsView } from "./combat/combat.ts";
 import { blasts, clearCombat, incoming, isDown, markSpot, nearestPirate, order, stepCombat, switchGun, takeEvents, toggleDrone, volley, weapons } from "./combat/combat.ts";
 import type { Vitals } from "./combat/damage.ts";
@@ -38,6 +40,7 @@ import type { MenuMapState } from "./menu-map.ts";
 import { createMenuMap } from "./menu-map.ts";
 import type { Setting } from "./menu-settings.ts";
 import { createSettingsPanel } from "./menu-settings.ts";
+import { nextTask } from "./next-task.ts";
 import type { Crew } from "./opponents/encounters.ts";
 import { opponentsNow, startFight } from "./opponents/opponents.ts";
 import { placeBodies, toScene } from "./origin.ts";
@@ -51,8 +54,8 @@ import { startPromptList } from "./prompt-list.ts";
 import type { Approach, PromptId } from "./prompts.ts";
 import { createPrompts } from "./prompts.ts";
 import { patchBudget, triangleBudget } from "./quadtree.ts";
-import type { Backend } from "./renderer.ts";
-import { camera, canvas, depthReversed, finishFrame, pixelLimit, prepareFrame, scene, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
+import type { Backend, PictureSize } from "./renderer.ts";
+import { camera, canvas, depthReversed, finishFrame, pixelLimit, prepareFrame, scene, setPictureSize, setPixelLimit, startRenderer, toScreen, viewBearing } from "./renderer.ts";
 import { makeMotion, sampleMotion, trafficSpans } from "./routes.ts";
 import type { ScatterStats } from "./scatter/scatter.ts";
 import { scatterStats, setScatter, startScatter, updateScatter } from "./scatter/scatter.ts";
@@ -105,7 +108,7 @@ import { addBody } from "./world.ts";
 // While the menu is open (src/pause.ts) nothing steps, and frames are drawn only for a moment after
 // the window has changed size or a setting the picture.
 
-/** What the checks in tools/ may touch; nothing else reads it. */
+/** What the checks in tools/ and src/checks/ may touch; nothing else reads it. */
 interface CheckHandle {
     canvas: HTMLCanvasElement;
     backend: Backend;
@@ -208,13 +211,18 @@ interface CheckHandle {
     /**
      * Holds the loop and poses a fixed cloud view (src/cloud-poses.ts) in the cockpit view, with the
      * clock and sun fixed, then draws until the planet has loaded; resolves to the sun's angle and its
-     * height above the spot's horizon in degrees. hold(false) lets the game run on from there.
+     * height above the spot's horizon in degrees. hold(false) lets the game run on from there. A check
+     * may wait for something of its own after each frame, and end the loading by throwing.
      */
-    cloudPose: (name: CloudPoseName, options?: { sun?: CloudSun }) => Promise<{ sunAngle: number; sunElevation: number; frames: number }>;
+    cloudPose: (name: CloudPoseName, options?: CloudPoseOptions) => Promise<{ sunAngle: number; sunElevation: number; frames: number }>;
+    /** Every fixed cloud view's name. */
+    cloudViews: readonly CloudPoseName[];
     /** Shows a cloud debug view, or "off". */
     setCloudDebug: (mode: CloudDebug) => void;
     /** Resolves once the GPU has finished the frames drawn so far, for timing them. */
     finish: () => Promise<void>;
+    /** Resolves in a task of its own, after those already queued; not slowed down in a background tab. */
+    nextTask: () => Promise<void>;
     /** Presses lock, follow or formation as the keys do. */
     press: (action: "lock" | "follow" | "formation") => void;
     /** The lock: its route's place in the timetable and kind, what it does, its place in the world and range in metres, the distance to the guidance's station and the speed relative to the contact. */
@@ -237,6 +245,20 @@ interface CheckHandle {
         fight: (crews: readonly Crew[], distance?: number) => void;
         opponents: typeof opponentsNow;
     };
+    /** Gives the picture a fixed size in pixels, or the window's again with null. */
+    setPictureSize: (size: PictureSize | null) => void;
+    /** The checks that run in this page (src/checks/), fetched with the first one. Start one, then ask for its state until it no longer says "running". */
+    checks: {
+        start: (name: CheckName) => Promise<CheckState>;
+        /** The last check started, or null. */
+        state: () => CheckState | null;
+        stop: () => void;
+    };
+}
+
+interface CloudPoseOptions {
+    sun?: CloudSun;
+    between?: () => Promise<void>;
 }
 
 declare global
@@ -909,12 +931,15 @@ function drawShip(): void
     draw(fixedStep, clock.play - accumulator);
 }
 
-async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}): Promise<{ sunAngle: number; sunElevation: number; frames: number }>
+/** How long a cloud view waits for its ground, in milliseconds. */
+const poseWait = 20_000;
+
+async function cloudPose(name: CloudPoseName, { sun = "37", between = nextTask }: CloudPoseOptions = {}): Promise<{ sunAngle: number; sunElevation: number; frames: number }>
 {
     held = true;
     accumulator = 0;
     setClock({ play: cloudClock });
-    const sunAngle = cloudSunAngle(name, options.sun ?? "37");
+    const sunAngle = cloudSunAngle(name, sun);
     setSunAngle(sunAngle);
     const { position, orientation } = cloudPoseFrame(name);
     ship.position = position;
@@ -925,11 +950,13 @@ async function cloudPose(name: CloudPoseName, options: { sun?: CloudSun } = {}):
     clouds?.reset();
     let frames = 0;
     // A few frames first, so the planet has asked for what this pose needs before it can be idle.
-    while (frames < 600 && (frames < 5 || planetStats().waiting > 0))
+    const start = performance.now();
+    while (frames < 5 || (planetStats().waiting > 0 && performance.now() - start < poseWait))
     {
         drawShip();
         frames++;
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await finishFrame();
+        await between();
     }
     return { sunAngle, sunElevation: cloudSunElevation(name, sunAngle), frames };
 }
@@ -958,6 +985,9 @@ async function prepare(): Promise<void>
     if (status) {status.textContent = "";}
 }
 await prepare();
+
+/** The checks' module once one was asked for. */
+let checks: typeof Checks | null = null;
 
 const idle: FlightInput = { pitch: 0, yaw: 0, roll: 0, strafe: 0, lift: 0, throttle: 0 };
 
@@ -1041,8 +1071,10 @@ window.farfall = {
     shipDesigns: shipDesignNames,
     setShipDesign,
     cloudPose,
+    cloudViews: Object.keys(cloudPoses) as CloudPoseName[],
     setCloudDebug,
     finish: finishFrame,
+    nextTask,
     press: action => { act(action); },
     lock: () =>
     {
@@ -1056,5 +1088,16 @@ window.farfall = {
     onFoot: { state: () => onFootState(ship), door: () => { act("door"); }, steer: steerWalk },
     setVitals,
     combat: { weapons: () => ({ ...weapons(), down: isDown() }), volley: count => { volley(ship, count); }, blasts: count => { blasts(ship, count, clock.play - accumulator); }, fight: (crews, distance) => { startFight(ship, crews, clock.play - accumulator, distance); }, opponents: opponentsNow },
+    setPictureSize,
+    checks: {
+        start: async name =>
+        {
+            checks ??= await import("./checks/check.ts");
+            if (!window.farfall) {throw new Error("The game hasn't started.");}
+            return checks.startCheck(window.farfall, name);
+        },
+        state: () => checks?.checkState() ?? null,
+        stop: () => { checks?.stopCheck(); },
+    },
 };
 requestAnimationFrame(frame);

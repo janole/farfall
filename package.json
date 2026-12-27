@@ -22,10 +22,7 @@
     "ok": "pnpm run build && pnpm run size:check && pnpm run typecheck && pnpm run lint:fix && pnpm run test",
     "qa": "pnpm run build && pnpm run size:check && pnpm run typecheck && pnpm run lint && pnpm run test",
     "qa:ci": "pnpm run qa && node tools/check-boot.mjs",
-    "boot:check": "node tools/check-boot.mjs",
-    "descent:check": "node tools/check-descent.mjs",
-    "travel:check": "node tools/check-travel.mjs",
-    "clouds:check": "node tools/check-clouds.mjs"
+    "boot:check": "node tools/check-boot.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

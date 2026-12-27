@@ -71,7 +71,7 @@ The sources are strict TypeScript modules under `src/`, built with [Vite](https:
 - `pnpm run dev` starts a local dev server.
 - `pnpm run build` writes the playable game to `dist/` as a static site with relative paths, and `pnpm run preview` serves it. `dist/` is not committed.
 - `pnpm run ok` runs what a change must pass: build, a report of the gzipped size of `dist/`, type check, lint with fixes and the Node tests. `pnpm run qa` is the same without fixing lint.
-- `pnpm run boot:check` opens the built page in headless Chromium and fails on page errors or a blank canvas. It draws on the CPU and takes every core, so it runs in CI and refuses to start elsewhere. The longer flight and cloud checks (`descent:check`, `travel:check`, `clouds:check`) are paused, as they take too long for a hosted runner too.
+- `pnpm run boot:check` opens the built page in headless Chromium and fails on page errors or a blank canvas. It draws on the CPU and takes every core, so it runs in CI and refuses to start elsewhere. The flight and cloud checks run in the built page itself, on your GPU: `await farfall.checks.start("descent")` in the console (or `"travel"`, `"clouds"`), then `farfall.checks.state()` for how it goes.
 - `.github/workflows/pages.yml` builds the game and publishes it to GitHub Pages on every push to `main`.
 
 `AGENTS.md` holds the rules for changes.
